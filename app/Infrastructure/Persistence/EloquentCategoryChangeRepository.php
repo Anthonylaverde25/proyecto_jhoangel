@@ -23,7 +23,8 @@ final class EloquentCategoryChangeRepository implements ICategoryChangeRepositor
         string $occurredOn,
         ?CategoryChangeSource $sourceType,
         ?int $sourceId,
-        ?int $userId
+        ?int $userId,
+        ?string $notes = null
     ): CategoryChangeEntity {
         /** @var CaravanCategoryChange $row */
         $row = CaravanCategoryChange::create([
@@ -38,6 +39,7 @@ final class EloquentCategoryChangeRepository implements ICategoryChangeRepositor
             'source_type' => $sourceType?->value,
             'source_id' => $sourceId,
             'registered_by_user_id' => $userId,
+            'notes' => $notes,
         ]);
 
         $row->load(['fromCategory', 'fromSubcategory', 'toCategory', 'toSubcategory', 'registeredBy']);
@@ -92,7 +94,8 @@ final class EloquentCategoryChangeRepository implements ICategoryChangeRepositor
             sourceId: $row->source_id ? (int) $row->source_id : null,
             registeredByUserId: $row->registered_by_user_id ? (int) $row->registered_by_user_id : null,
             registeredByUserName: $row->registeredBy?->name,
-            createdAt: $row->created_at?->format('Y-m-d H:i:s')
+            createdAt: $row->created_at?->format('Y-m-d H:i:s'),
+            notes: $row->notes
         );
     }
 }

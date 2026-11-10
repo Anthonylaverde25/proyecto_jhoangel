@@ -82,11 +82,11 @@ class SanitaryExposureAlertTest extends VeterinaryTestCase
         $this->cow('EXP-V-04');
         $bull = $this->bullIn('ANTHONY-TORO-TEST-006');
         $orderId = $this->startService([$bull->id]);
-        $this->diagnose($bull, 'TRITRICHOMONAS_FOETUS', '2026-12-01')->assertStatus(201);
+        $this->diagnose($bull, 'TRITRICHOMONAS_FOETUS', '2026-11-05')->assertStatus(201);
 
         $this->apiAs('POST', "/service-orders/{$orderId}/retire-bull", [
             'male_caravan_id' => $bull->id,
-            'retirement_date' => '2026-12-02',
+            'retirement_date' => '2026-11-06',
             'reason' => 'SANITARY_REJECTION',
             'destination_batch_id' => $this->bullPaddock->id,
         ])->assertStatus(200);
@@ -95,7 +95,7 @@ class SanitaryExposureAlertTest extends VeterinaryTestCase
         $this->assertCount(1, $alerts);
         $this->assertNull($alerts[0]['bull_active_order']);
         $detail = $this->apiAs('GET', "/sanitary-exposure-alerts/{$alerts[0]['id']}")->json();
-        $this->assertSame('2026-12-02', $detail['females'][0]['overlap_until']);
+        $this->assertSame('2026-11-06', $detail['females'][0]['overlap_until']);
     }
 
     public function test_females_are_reviewed_and_the_alert_is_resolved_with_a_note(): void

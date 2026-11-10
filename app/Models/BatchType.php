@@ -44,6 +44,12 @@ class BatchType extends Model
             ->withTimestamps();
     }
 
+    /** The animal categories this type is meant to receive (a suggestion, never a constraint). */
+    public function acceptedCategories(): HasMany
+    {
+        return $this->hasMany(BatchTypeCategory::class);
+    }
+
     public function batches(): HasMany
     {
         return $this->hasMany(Batch::class);

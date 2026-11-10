@@ -6,6 +6,8 @@ namespace App\Application\Mappers;
 
 use App\Models\BatchType;
 use App\Core\Entities\BatchTypeEntity;
+use App\Core\ValueObjects\AcceptedCategory;
+use App\Models\BatchTypeCategory;
 
 class BatchTypeMapper
 {
@@ -21,7 +23,16 @@ class BatchTypeMapper
             icon: $model->icon,
             isActive: isset($model->pivot?->is_enabled) ? (bool) $model->pivot->is_enabled : (bool) $model->is_active,
             activityId: $model->activity_id !== null ? (int) $model->activity_id : null,
-            isSelectable: (bool) ($model->is_selectable ?? true)
+            isSelectable: (bool) ($model->is_selectable ?? true),
+            acceptedCategories: $model->relationLoaded('acceptedCategories')
+                ? $model->acceptedCategories
+                    ->map(fn (BatchTypeCategory $row) => new AcceptedCategory(
+                        (int) $row->animal_category_id,
+                        $row->animal_subcategory_id !== null ? (int) $row->animal_subcategory_id : null
+                    ))
+                    ->values()
+                    ->all()
+                : []
         );
     }
 

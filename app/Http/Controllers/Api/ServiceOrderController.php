@@ -9,6 +9,7 @@ use App\Application\UseCases\ServiceOrders\CreateServiceOrderUseCase;
 use App\Application\UseCases\ServiceOrders\ApproveServiceOrderUseCase;
 use App\Application\UseCases\ServiceOrders\CloseServiceOrderDiagnosisUseCase;
 use App\Application\UseCases\ServiceOrders\GetServiceOrderBullHistoryUseCase;
+use App\Application\UseCases\ServiceOrders\GetServiceOrderBullOriginsUseCase;
 use App\Application\UseCases\ServiceOrders\GetServiceOrderDiagnosisUseCase;
 use App\Application\UseCases\ServiceOrders\MarkFemalesNotDiagnosedUseCase;
 use App\Application\UseCases\ServiceOrders\ResolveServiceOrderIncidentUseCase;
@@ -155,6 +156,18 @@ class ServiceOrderController extends Controller
     {
         try {
             return response()->json($useCase($id, (int) $request->header('X-Company-ID')));
+        } catch (ServiceOrderDomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 404);
+        }
+    }
+
+    /**
+     * Where each active bull came from, read from his movements, to send him back when he leaves.
+     */
+    public function bullOrigins(Request $request, int $id, GetServiceOrderBullOriginsUseCase $useCase): JsonResponse
+    {
+        try {
+            return response()->json(['origins' => $useCase($id, (int) $request->header('X-Company-ID'))]);
         } catch (ServiceOrderDomainException $e) {
             return response()->json(['message' => $e->getMessage()], 404);
         }

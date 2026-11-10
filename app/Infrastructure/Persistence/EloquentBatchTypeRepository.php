@@ -19,7 +19,7 @@ class EloquentBatchTypeRepository implements IBatchTypeRepository
             })
             ->with(['companies' => function ($q) use ($companyId) {
                 $q->where('companies.id', $companyId);
-            }])
+            }, 'acceptedCategories'])
             ->where('is_active', true)
             ->get()
             ->map(fn (BatchType $model) => BatchTypeMapper::toEntity($model, $companyId))
@@ -28,7 +28,7 @@ class EloquentBatchTypeRepository implements IBatchTypeRepository
 
     public function findById(int $id): ?BatchTypeEntity
     {
-        $model = BatchType::find($id);
+        $model = BatchType::with('acceptedCategories')->find($id);
         return $model ? BatchTypeMapper::toEntity($model) : null;
     }
 
@@ -41,7 +41,7 @@ class EloquentBatchTypeRepository implements IBatchTypeRepository
             })
             ->with(['companies' => function ($q) use ($companyId) {
                 $q->where('companies.id', $companyId);
-            }])
+            }, 'acceptedCategories'])
             ->first();
 
         return $model ? BatchTypeMapper::toEntity($model, $companyId) : null;
@@ -49,7 +49,7 @@ class EloquentBatchTypeRepository implements IBatchTypeRepository
 
     public function findByCode(string $code): ?BatchTypeEntity
     {
-        $model = BatchType::where('code', $code)->first();
+        $model = BatchType::with('acceptedCategories')->where('code', $code)->first();
         return $model ? BatchTypeMapper::toEntity($model) : null;
     }
 }

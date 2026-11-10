@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Core\Interfaces;
 
+use App\Core\ValueObjects\SireFacts;
+
 /**
  * Calves whose sire is not confirmed yet, and the confirmation of their paternity.
  */
@@ -31,6 +33,22 @@ interface IPaternityRepository
      * @return array<int, array<int, array{identification: string, joined_at: ?string, retired_at: ?string}>> order id => bull id => stay
      */
     public function findBullStays(array $serviceOrderIds): array;
+
+    /**
+     * Every tagged male the company holds (outside external farms), with what is needed to judge
+     * whether he could sire a calf (see SireEligibility).
+     *
+     * @return list<SireFacts>
+     */
+    public function findSireOptions(int $companyId): array;
+
+    /**
+     * The same facts for the given males, wherever they are now: to check a sire chosen by id.
+     *
+     * @param int[] $maleIds
+     * @return array<int, SireFacts> male id => facts
+     */
+    public function findSireFacts(array $maleIds): array;
 
     /**
      * Writes the sire on the calf's lineage and marks him as the confirmed sire of the gestation

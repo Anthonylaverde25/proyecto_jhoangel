@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\WorkTemplates;
 
+use App\Application\Services\Paternity\SireCheck;
 use App\Application\DTOs\Par01\Par01SubmissionDTO;
 use App\Application\DTOs\RegisterBirthDTO;
 use App\Application\Services\BirthOrderExecutionService;
@@ -71,7 +72,8 @@ final class ProcessPar01SubmissionUseCase
         private readonly RegisterGestationLossUseCase $registerLoss,
         private readonly RegisterPerinatalDeathUseCase $registerPerinatalDeath,
         private readonly BatchWeightService $batchWeightService,
-        private readonly BirthOrderExecutionService $orderExecution
+        private readonly BirthOrderExecutionService $orderExecution,
+        private readonly SireCheck $sireCheck
     ) {
     }
 
@@ -361,7 +363,7 @@ final class ProcessPar01SubmissionUseCase
                     $rowErrors[] = $this->error('MOTHER_WITHOUT_BATCH', "'{$tag}' no está en ningún lote: la cría no tiene dónde nacer.", 'caravana_madre');
                 }
 
-                $calf = $this->calf($row, $tag, $index, $active, $existingCalves, $seenCalves, $breeds, $fathers, $rowErrors, $warnings);
+                $calf = $this->calf($row, $tag, $index, $active, $existingCalves, $seenCalves, $breeds, $fathers, $rowErrors, $warnings, $date);
             } else {
                 // A calf that died: no caravan is created. Its sex is optional and kept on the line.
                 $calfSex = $this->sex($row['sexo']);
@@ -808,6 +810,7 @@ final class ProcessPar01SubmissionUseCase
      * @param array<int, ?CaravanEntity> $fathers cache
      * @param list<array{code: string, message: string, field?: string}> $rowErrors
      * @param list<array<string, mixed>> $warnings
+     * @param string|null $birthDate the calving day, to check the sire against the conception
      * @return array{identification: string, sex: string, weight: ?float, breed_id: ?int, color_id: ?int, teeth: int, father_id: ?int}|null
      */
     private function calf(
@@ -820,7 +823,8 @@ final class ProcessPar01SubmissionUseCase
         BreedCoatCatalog $breeds,
         array &$fathers,
         array &$rowErrors,
-        array &$warnings
+        array &$warnings,
+        ?string $birthDate = null
     ): ?array {
         $calfTag = $row['caravana_cria'];
 
@@ -901,12 +905,18 @@ final class ProcessPar01SubmissionUseCase
                 $rowErrors[] = $this->error('FATHER_NOT_FOUND', "El padre elegido para la cría de '{$tag}' no existe.", 'father_id');
             } elseif ($father->getSex() !== AnimalSex::MALE) {
                 $rowErrors[] = $this->error('FATHER_NOT_MALE', "El padre elegido para la cría de '{$tag}' no es un macho.", 'father_id');
+            } elseif ($birthDate !== null && ($eligibility = $this->sireCheck->check($fatherId, $birthDate))['refusal'] !== null) {
+                $rowErrors[] = $this->error('FATHER_NOT_ELIGIBLE', $eligibility['refusal'], 'father_id');
             } elseif ($active !== null && $active->getSires() !== []) {
                 $inService = array_filter($active->getSires(), fn ($sire) => $sire->getSireId() === $fatherId);
 
                 if ($inService === []) {
                     $warnings[] = $this->warning($index, 'FATHER_NOT_IN_SERVICE', "El padre {$father->getIdentification()->getValue()} no estaba entre los toros del servicio de '{$tag}'. Se agrega como padre confirmado.", 'father_id');
                 }
+            }
+
+            if (isset($eligibility['notice'])) {
+                $warnings[] = $this->warning($index, 'FATHER_CASTRATED_AFTER', $eligibility['notice'], 'father_id');
             }
         }
 

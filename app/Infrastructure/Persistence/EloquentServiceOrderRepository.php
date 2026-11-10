@@ -190,6 +190,59 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         return array_unique(array_merge($maleConflicts, $femaleConflicts));
     }
 
+    public function findBullOrigins(int $serviceBatchId, array $bullIds, int $companyId): array
+    {
+        $origins = [];
+
+        foreach (array_unique($bullIds) as $bullId) {
+            // The last entry decides: one without a source batch (a purchase) leaves the origin
+            // unknown instead of falling back to an older, stale movement.
+            $entry = DB::table('caravan_movements')
+                ->where('company_id', $companyId)
+                ->where('caravan_id', $bullId)
+                ->where('to_batch_id', $serviceBatchId)
+                ->orderByDesc('movement_date')
+                ->orderByDesc('id')
+                ->first(['from_batch_id', 'movement_date']);
+
+            $origin = $entry?->from_batch_id === null ? null : DB::table('batches')
+                ->where('id', $entry->from_batch_id)
+                ->where('company_id', $companyId)
+                ->first(['id', 'name']);
+
+            if ($origin !== null) {
+                $origins[(int) $bullId] = [
+                    'batch_id'   => (int) $origin->id,
+                    'batch_name' => (string) $origin->name,
+                    'moved_on'   => substr((string) $entry->movement_date, 0, 10),
+                ];
+            }
+        }
+
+        return $origins;
+    }
+
+    public function findBullsInActiveOrders(int $companyId): array
+    {
+        return DB::table('service_order_males')
+            ->join('service_orders', 'service_order_males.service_order_id', '=', 'service_orders.id')
+            ->join('caravans', 'service_order_males.male_caravan_id', '=', 'caravans.id')
+            ->where('service_orders.company_id', $companyId)
+            ->whereIn('service_orders.status', [ServiceOrderStatus::DRAFT->value, ServiceOrderStatus::APPROVED->value])
+            ->where('service_order_males.status', 'ACTIVE')
+            ->orderBy('service_orders.id')
+            ->get(['service_order_males.male_caravan_id', 'caravans.identification', 'service_orders.id', 'service_orders.code'])
+            ->unique('male_caravan_id')
+            ->map(fn ($row): array => [
+                'caravan_id'     => (int) $row->male_caravan_id,
+                'identification' => (string) $row->identification,
+                'order_id'       => (int) $row->id,
+                'order_code'     => (string) $row->code,
+            ])
+            ->values()
+            ->all();
+    }
+
     public function verifyAnimalsSexAndOwnership(array $caravanIds, int $companyId): array
     {
         if (empty($caravanIds)) {

@@ -29,7 +29,8 @@ final class CategoryChangeEntity
         private readonly ?int $sourceId,
         private readonly ?int $registeredByUserId,
         private readonly ?string $registeredByUserName = null,
-        private readonly ?string $createdAt = null
+        private readonly ?string $createdAt = null,
+        private readonly ?string $notes = null
     ) {
     }
 
@@ -132,5 +133,9 @@ final class CategoryChangeEntity
     {
         return $this->createdAt;
     }
-}
 
+    public function getNotes(): ?string
+    {
+        return $this->notes;
+    }
+}

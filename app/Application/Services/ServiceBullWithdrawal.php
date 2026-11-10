@@ -70,12 +70,7 @@ final class ServiceBullWithdrawal
 
             // Fallback: the batch the bull came from when he joined the service.
             if ($destinationId === null) {
-                $destinationId = CaravanMovement::where('caravan_id', $bullId)
-                    ->where('company_id', $companyId)
-                    ->where('to_batch_id', $serviceBatchId)
-                    ->latest('movement_date')
-                    ->first()
-                    ?->from_batch_id;
+                $destinationId = $this->serviceOrderRepository->findBullOrigins($serviceBatchId, [$bullId], $companyId)[$bullId]['batch_id'] ?? null;
             }
 
             if ($destinationId === null) {

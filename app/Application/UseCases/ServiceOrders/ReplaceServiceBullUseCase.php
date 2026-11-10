@@ -75,6 +75,9 @@ final class ReplaceServiceBullUseCase
         // Guarda Andrológica y Sanitaria Estricta (ADR-5)
         $replacementSanitaryStatus = $this->fitnessPolicy->assertFit($dto->replacementMaleCaravanId, $dto->companyId, (string)$replacementBull->identification);
 
+        // The day both stays turn over: it decides which bull can be the sire of each calf.
+        $this->retirement->assertStayClosesOn($dto->replacementDate, $activeServiceMale, $retiredBull, $replacementBull);
+
         // 4. Resolver lote de destino del toro saliente
         $destinationBatchId = $this->retirement->resolveDestination(
             $serviceOrder,

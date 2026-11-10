@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\ServiceOrders;
 
+use App\Application\Services\AiServiceOrderClosingPolicy;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
@@ -17,7 +18,8 @@ final class GetServiceOrderDiagnosisUseCase
 {
     public function __construct(
         private readonly IServiceOrderRepository $serviceOrderRepository,
-        private readonly IServiceOrderIncidentRepository $incidentRepository
+        private readonly IServiceOrderIncidentRepository $incidentRepository,
+        private readonly AiServiceOrderClosingPolicy $aiClosingPolicy
     ) {
     }
 
@@ -85,14 +87,21 @@ final class GetServiceOrderDiagnosisUseCase
             return $female;
         }, $detail['females']);
 
+        $pendingIfClosedToday = $order->getDiagnosisSummary($today)->pendingCount();
+
         return [
             'order_id' => $orderId,
+            'code' => $order->getCode(),
+            'batch_id' => $order->getBatchId(),
+            'batch_name' => $order->getBatchName(),
             'status' => $order->getStatus()->value,
             'service_method' => $order->getServiceMethod()->value,
             'suggested_diagnosis_date' => $order->getSuggestedDiagnosisDate(),
             'sole_bull_id' => $order->getSoleBullId(),
             'summary' => $order->getDiagnosisSummary()->toArray(),
-            'pending_if_closed_today' => $order->getDiagnosisSummary($today)->pendingCount(),
+            'pending_if_closed_today' => $pendingIfClosedToday,
+            // Why an AI client (assistant, MCP) cannot close it; null when it can.
+            'ai_close_blocker' => $this->aiClosingPolicy->blocker($order, $pendingIfClosedToday),
             'rounds' => $detail['rounds'],
             'females' => $females,
             'incidents' => $this->incidentRepository->listByOrder($orderId),

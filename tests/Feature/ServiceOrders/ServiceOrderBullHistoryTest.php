@@ -7,6 +7,9 @@ namespace Tests\Feature\ServiceOrders;
 use App\Models\Activity;
 use App\Models\Batch;
 use App\Models\Caravan;
+use App\Models\CaravanGestation;
+use App\Models\CaravanLineage;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Veterinary\VeterinaryTestCase;
 
 /**
@@ -39,7 +42,7 @@ class ServiceOrderBullHistoryTest extends VeterinaryTestCase
         $this->apiAs('POST', "/service-orders/{$orderId}/replace-bull", [
             'retired_male_caravan_id' => $first->id,
             'replacement_male_caravan_id' => $spare->id,
-            'replacement_date' => '2026-11-20',
+            'replacement_date' => '2026-11-05',
             'reason' => 'LAMENESS_FOOT',
             'destination_batch_id' => $this->bullPaddock->id,
             'notes' => 'Renguea de la mano derecha',
@@ -47,7 +50,7 @@ class ServiceOrderBullHistoryTest extends VeterinaryTestCase
 
         $this->apiAs('POST', "/service-orders/{$orderId}/retire-bull", [
             'male_caravan_id' => $second->id,
-            'retirement_date' => '2026-11-25',
+            'retirement_date' => '2026-11-07',
             'reason' => 'SANITARY_REJECTION',
             'destination_batch_id' => $this->bullPaddock->id,
             'notes' => 'Positivo a Tricomonas',
@@ -74,9 +77,45 @@ class ServiceOrderBullHistoryTest extends VeterinaryTestCase
         $this->assertStringContainsString('Retirado sin reemplazo', $bulls['ANTHONY-TORO-TEST-005']['exit']['description']);
 
         $this->assertSame('REPLACEMENT', $bulls['ANTHONY-TORO-TEST-006']['entry']['kind']);
-        $this->assertSame('2026-11-20', $bulls['ANTHONY-TORO-TEST-006']['entry']['date']);
+        $this->assertSame('2026-11-05', $bulls['ANTHONY-TORO-TEST-006']['entry']['date']);
         $this->assertSame('APT', $bulls['ANTHONY-TORO-TEST-006']['entry']['sanitary_status']);
         $this->assertNull($bulls['ANTHONY-TORO-TEST-006']['exit']);
+    }
+
+    public function test_a_bull_is_no_candidate_of_a_gestation_whose_sire_is_known(): void
+    {
+        $bullA = $this->bullIn('ANTHONY-TORO-TEST-004');
+        $bullB = $this->bullIn('ANTHONY-TORO-TEST-005');
+        $bullC = $this->bullIn('ANTHONY-TORO-TEST-006');
+        $this->cow('HIS-V-00');
+        $orderId = (int) $this->start([$bullA->id, $bullB->id, $bullC->id])->assertStatus(201)->json('id');
+        $all = [$bullA, $bullB, $bullC];
+
+        // Confirmed in Paternidad: A.
+        $this->gestation($this->cow('HIS-V-02'), $orderId, $all, confirmed: $bullA);
+        // Sire declared on the calf at birth (no confirmed row): B.
+        $declared = $this->gestation($this->cow('HIS-V-03'), $orderId, $all);
+        $calf = $this->cow('HIS-C-03');
+        CaravanLineage::create([
+            'caravan_id' => $calf->id,
+            'mother_id' => $declared->caravan_id,
+            'father_id' => $bullB->id,
+            'gestation_id' => $declared->id,
+            'birth_date' => '2027-08-01',
+        ]);
+        // Still open: every bull a candidate.
+        $this->gestation($this->cow('HIS-V-04'), $orderId, $all);
+
+        $bulls = collect($this->apiAs('GET', "/service-orders/{$orderId}/bull-history")->assertOk()->json('bulls'))
+            ->keyBy('identification');
+        $tags = fn (string $bull, string $list): array => array_column($bulls[$bull][$list], 'identification');
+
+        $this->assertSame(['HIS-V-02'], $tags('ANTHONY-TORO-TEST-004', 'confirmed_sire_of'));
+        $this->assertSame(['HIS-V-03'], $tags('ANTHONY-TORO-TEST-005', 'confirmed_sire_of'));
+        $this->assertSame([], $tags('ANTHONY-TORO-TEST-006', 'confirmed_sire_of'));
+        foreach (['ANTHONY-TORO-TEST-004', 'ANTHONY-TORO-TEST-005', 'ANTHONY-TORO-TEST-006'] as $bull) {
+            $this->assertSame(['HIS-V-04'], $tags($bull, 'candidate_sire_of'), "{$bull} is a candidate only where the sire is unknown.");
+        }
     }
 
     public function test_an_order_of_another_company_is_not_found(): void
@@ -106,6 +145,29 @@ class ServiceOrderBullHistoryTest extends VeterinaryTestCase
             'is_active' => true,
             'activity_id' => $activityId,
         ]);
+    }
+
+    /** @param Caravan[] $sires */
+    private function gestation(Caravan $cow, int $orderId, array $sires, ?Caravan $confirmed = null): CaravanGestation
+    {
+        $gestation = CaravanGestation::create([
+            'caravan_id' => $cow->id,
+            'service_order_id' => $orderId,
+            'start_date' => '2026-11-10',
+            'estimated_due_date' => '2027-08-20',
+            'is_current' => true,
+        ]);
+        foreach ($sires as $sire) {
+            DB::table('gestation_sires')->insert([
+                'gestation_id' => $gestation->id,
+                'sire_id' => $sire->id,
+                'is_confirmed' => $confirmed?->id === $sire->id,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        return $gestation;
     }
 
     private function cow(string $tag): Caravan

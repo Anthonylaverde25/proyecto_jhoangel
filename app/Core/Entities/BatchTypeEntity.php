@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Core\Entities;
 
+use App\Core\ValueObjects\AcceptedCategory;
+
 final class BatchTypeEntity
 {
     public function __construct(
@@ -16,7 +18,9 @@ final class BatchTypeEntity
         private ?string $icon = null,
         private bool $isActive = true,
         private ?int $activityId = null,
-        private bool $isSelectable = true
+        private bool $isSelectable = true,
+        /** @var list<AcceptedCategory> */
+        private array $acceptedCategories = []
     ) {
     }
 
@@ -76,6 +80,17 @@ final class BatchTypeEntity
     public function isSelectable(): bool
     {
         return $this->isSelectable;
+    }
+
+    /**
+     * The categories this type is meant to receive: what lets a screen suggest a destination
+     * batch for a group of animals. Empty for cross-cutting types.
+     *
+     * @return list<AcceptedCategory>
+     */
+    public function getAcceptedCategories(): array
+    {
+        return $this->acceptedCategories;
     }
 
     public function updateDetails(

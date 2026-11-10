@@ -32,6 +32,8 @@ use Illuminate\Support\Carbon;
  *  - "Lote Cría Inicial": five empty cows (cría, operational).
  *  - "Lote Cría 2": three more empty cows (cría, operational), a second herd to service apart.
  *  - "Toros": three bulls of the same company (cría), with no sanitary history of their own.
+ *  - Five recría batches, one per recría batch type, as destinations for transfers between
+ *    activities: commercial heifers and steers, replacement heifers and bulls, and a mixed one.
  *  - One provider with its two origin farms, for purchases into this company.
  *
  * Own batches have no farm (the company is the farm); `farms` only holds providers' origin fields.
@@ -61,7 +63,8 @@ class SecondaryCompanyLivestockSeeder extends Seeder
     ];
 
     /**
-     * Each batch: activity, type, notes and its animals (tag => [category, subcategory, sex, teeth, weight]).
+     * Each batch: activity, type, management (confined: pen, default pasture), notes and its animals
+     * (tag => [category, subcategory, sex, teeth, weight]).
      */
     private const BATCHES = [
         'Lote Cría Inicial' => [
@@ -96,6 +99,60 @@ class SecondaryCompanyLivestockSeeder extends Seeder
                 'SEC-TORO-003' => ['TORO', null, 'M', 8, 760.0],
             ],
         ],
+        'Recría Vaquillonas' => [
+            'activity' => 'RECRIA',
+            'type' => 'GROWING_HEIFERS',
+            'notes' => 'Hembras de recría para venta: se manejan para ganar peso.',
+            'animals' => [
+                'SEC-REC-001' => ['VAQUILLONA', null, 'H', 2, 268.0],
+                'SEC-REC-002' => ['VAQUILLONA', null, 'H', 2, 275.0],
+                'SEC-REC-003' => ['VAQUILLONA', null, 'H', 2, 281.0],
+                'SEC-REC-004' => ['VAQUILLONA', null, 'H', 2, 290.0],
+            ],
+        ],
+        'Recría Novillitos' => [
+            'activity' => 'RECRIA',
+            'type' => 'GROWING_STEERS',
+            'confined' => true,
+            'notes' => 'Machos de recría para venta, a corral.',
+            'animals' => [
+                'SEC-REC-005' => ['NOVILLITO', null, 'M', 2, 292.0],
+                'SEC-REC-006' => ['NOVILLITO', null, 'M', 2, 305.0],
+                'SEC-REC-007' => ['NOVILLITO', null, 'M', 2, 311.0],
+                'SEC-REC-008' => ['NOVILLITO', null, 'M', 2, 318.0],
+            ],
+        ],
+        'Vientres de Reposición' => [
+            'activity' => 'RECRIA',
+            'type' => 'GROWING_REPLACEMENT_FEMALES',
+            'notes' => 'Vaquillonas que quedan en el rodeo: crecimiento sin engrasar.',
+            'animals' => [
+                'SEC-REC-009' => ['VAQUILLONA', 'REPOSICION', 'H', 2, 296.0],
+                'SEC-REC-010' => ['VAQUILLONA', 'REPOSICION', 'H', 2, 302.0],
+                'SEC-REC-011' => ['VAQUILLONA', 'REPOSICION', 'H', 2, 309.0],
+            ],
+        ],
+        'Toritos de Reposición' => [
+            'activity' => 'RECRIA',
+            'type' => 'GROWING_REPLACEMENT_BULLS',
+            'notes' => 'Toritos destinados a reemplazar toros padres.',
+            'animals' => [
+                'SEC-REC-012' => ['TORITO', null, 'M', 2, 372.0],
+                'SEC-REC-013' => ['TORITO', null, 'M', 2, 385.0],
+                'SEC-REC-014' => ['TORITO', null, 'M', 2, 391.0],
+            ],
+        ],
+        'Recría General' => [
+            'activity' => 'RECRIA',
+            'type' => 'GROWING_MIXED',
+            'notes' => 'Recría mixta, todavía sin clasificar por sexo ni destino.',
+            'animals' => [
+                'SEC-REC-015' => ['VAQUILLONA', null, 'H', 0, 240.0],
+                'SEC-REC-016' => ['VAQUILLONA', null, 'H', 0, 248.0],
+                'SEC-REC-017' => ['NOVILLITO', null, 'M', 0, 255.0],
+                'SEC-REC-018' => ['NOVILLITO', null, 'M', 0, 262.0],
+            ],
+        ],
     ];
 
     public function run(): void
@@ -125,7 +182,7 @@ class SecondaryCompanyLivestockSeeder extends Seeder
                     'farm_id' => null,
                     'activity_id' => $activity?->id,
                     'batch_type_id' => BatchType::withoutGlobalScopes()->where('code', $definition['type'])->value('id'),
-                    'is_confined' => false,
+                    'is_confined' => $definition['confined'] ?? false,
                     'observaciones' => $definition['notes'],
                     'is_active' => true,
                     'is_system' => false,
@@ -174,7 +231,11 @@ class SecondaryCompanyLivestockSeeder extends Seeder
                 );
 
                 if ($sex === 'H') {
-                    FemaleCaravanDetail::create(['caravan_id' => $caravan->id, 'is_empty' => true, 'arrival_category' => AnimalCategoryEnum::VACA]);
+                    FemaleCaravanDetail::create([
+                        'caravan_id' => $caravan->id,
+                        'is_empty' => true,
+                        'arrival_category' => $categoryCode === 'VAQUILLONA' ? AnimalCategoryEnum::VAQUILLONA : AnimalCategoryEnum::VACA,
+                    ]);
                 }
             }
 

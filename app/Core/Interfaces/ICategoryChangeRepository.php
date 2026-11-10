@@ -24,7 +24,8 @@ interface ICategoryChangeRepository
         string $occurredOn,
         ?CategoryChangeSource $sourceType,
         ?int $sourceId,
-        ?int $userId
+        ?int $userId,
+        ?string $notes = null
     ): CategoryChangeEntity;
 
     /**

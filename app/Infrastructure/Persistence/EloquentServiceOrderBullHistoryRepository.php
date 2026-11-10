@@ -110,6 +110,26 @@ final class EloquentServiceOrderBullHistoryRepository implements IServiceOrderBu
             ->all();
     }
 
+    public function findDeclaredCalfSires(int $serviceOrderId): array
+    {
+        return DB::table('caravan_lineage as l')
+            ->join('caravan_gestations as g', 'g.id', '=', 'l.gestation_id')
+            ->join('caravans as cow', 'cow.id', '=', 'g.caravan_id')
+            ->where('g.service_order_id', $serviceOrderId)
+            ->whereNotNull('l.father_id')
+            ->orderBy('cow.identification')
+            ->get(['l.father_id', 'g.caravan_id', 'cow.identification', 'g.id as gestation_id'])
+            ->unique('gestation_id')
+            ->map(static fn (object $row): array => [
+                'bull_id' => (int) $row->father_id,
+                'female_id' => (int) $row->caravan_id,
+                'female_identification' => (string) $row->identification,
+                'gestation_id' => (int) $row->gestation_id,
+            ])
+            ->values()
+            ->all();
+    }
+
     private static function day(mixed $value): ?string
     {
         return $value !== null ? substr((string) $value, 0, 10) : null;

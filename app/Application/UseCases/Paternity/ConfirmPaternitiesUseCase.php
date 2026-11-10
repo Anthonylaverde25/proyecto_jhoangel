@@ -6,6 +6,7 @@ namespace App\Application\UseCases\Paternity;
 
 use App\Application\DTOs\Paternity\ConfirmPaternityDTO;
 use App\Application\Services\Paternity\PaternityCandidates;
+use App\Application\Services\Paternity\SireCheck;
 use App\Core\Enums\AnimalSex;
 use App\Core\Exceptions\PaternityException;
 use App\Core\Interfaces\ICaravanRepository;
@@ -15,14 +16,16 @@ use Illuminate\Support\Facades\DB;
 /**
  * The user confirms the sire of pending calves, all or none: the sire goes to each calf's lineage
  * with how he was identified, and becomes the confirmed sire of its gestation. A sire outside the
- * candidates of the service is kept with a warning, never refused.
+ * candidates of the service is kept with a warning; one that could not be the father (the calf
+ * itself, a calf, castrated or too young at the conception) is refused.
  */
 final class ConfirmPaternitiesUseCase
 {
     public function __construct(
         private readonly IPaternityRepository $repository,
         private readonly PaternityCandidates $candidates,
-        private readonly ICaravanRepository $caravanRepository
+        private readonly ICaravanRepository $caravanRepository,
+        private readonly SireCheck $sireCheck
     ) {
     }
 
@@ -71,6 +74,15 @@ final class ConfirmPaternitiesUseCase
             if ($father->getSex() !== AnimalSex::MALE) {
                 $errors[$fatherField] = ["{$father->getIdentification()->getValue()} no es macho: no puede ser padre."];
                 continue;
+            }
+
+            $sire = $this->sireCheck->check($confirmation->fatherId, $calf['birth_date'], $confirmation->calfId);
+            if ($sire['refusal'] !== null) {
+                $errors[$fatherField] = [$sire['refusal']];
+                continue;
+            }
+            if ($sire['notice'] !== null) {
+                $warnings[] = ['calf_id' => $confirmation->calfId, 'message' => $sire['notice']];
             }
 
             $candidateIds = array_column($calf['candidates'], 'id');

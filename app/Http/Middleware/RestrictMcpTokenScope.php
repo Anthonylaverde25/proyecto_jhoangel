@@ -27,7 +27,14 @@ final class RestrictMcpTokenScope
 
     /** @var array<string, list<string>> the only writes allowed to an MCP token, by method */
     private const ALLOWED_WRITES = [
-        'POST' => ['api/tasks', 'api/caravans/*/ai-weighing', 'api/item-documents/ai-consumptions'],
+        'POST' => [
+            'api/tasks',
+            'api/caravans/*/ai-weighing',
+            'api/caravans/*/ai-category-change',
+            'api/item-documents/ai-consumptions',
+            'api/service-orders/*/ai-diagnoses',
+            'api/service-orders/*/ai-close',
+        ],
         'PATCH' => ['api/tasks/*'],
     ];
 

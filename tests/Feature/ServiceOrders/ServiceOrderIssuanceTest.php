@@ -532,6 +532,31 @@ class ServiceOrderIssuanceTest extends VeterinaryTestCase
             ->assertJsonFragment(['caravan_id' => $cow->id, 'order_code' => $code]);
     }
 
+    public function test_the_sheet_can_read_which_bulls_are_serving_and_in_which_order(): void
+    {
+        $this->cow('ISS-A-1', $this->rodeoA);
+        $this->cow('ISS-B-1', $this->rodeoB);
+        $serving = $this->bullIn('ANTHONY-TORO-TEST-004', $this->bullPaddock);
+        $planned = $this->bullIn('ANTHONY-TORO-TEST-005', $this->bullPaddock);
+        $started = $this->issue([['batch_id' => $this->rodeoA->id, 'male_caravan_ids' => [$serving->id]]], today: true)->json('orders.0');
+        $this->issue([['batch_id' => $this->rodeoB->id, 'male_caravan_ids' => [$planned->id]]], today: false)->assertStatus(201);
+
+        // The base seed has orders of its own: look only at the bulls of this test.
+        $busy = fn (): array => array_values(array_filter(
+            $this->apiAs('GET', '/service-orders/busy-bulls')->assertOk()->json('bulls'),
+            fn (array $row): bool => in_array($row['caravan_id'], [$serving->id, $planned->id], true)
+        ));
+
+        $this->assertSame(
+            [['caravan_id' => $serving->id, 'identification' => 'ANTHONY-TORO-TEST-004', 'order_id' => $started['id'], 'order_code' => $started['code']]],
+            $busy(),
+            'A planned order takes no bull until it starts.'
+        );
+
+        ServiceOrder::query()->whereKey($started['id'])->update(['status' => 'SUCCESS']);
+        $this->assertSame([], $busy());
+    }
+
     public function test_the_tacto_of_a_registered_order_loads_when_she_has_no_other_pregnancy(): void
     {
         $cow = $this->cow('REG-A-1', $this->rodeoA);

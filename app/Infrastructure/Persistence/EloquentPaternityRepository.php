@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Infrastructure\Persistence;
 
 use App\Core\Interfaces\IPaternityRepository;
+use App\Core\ValueObjects\SireFacts;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 class EloquentPaternityRepository implements IPaternityRepository
@@ -87,6 +89,69 @@ class EloquentPaternityRepository implements IPaternityRepository
         }
 
         return $stays;
+    }
+
+    public function findSireOptions(int $companyId): array
+    {
+        return $this->sireFactsQuery()
+            ->where('c.company_id', $companyId)
+            ->where('c.sex', 'M')
+            ->whereNotNull('c.identification')
+            // Same "own" scope as the herd list: no batch, or a batch of our own farms.
+            ->where(fn ($q) => $q->whereNull('c.batch_id')->orWhereNull('b.farm_id'))
+            ->orderBy('c.identification')
+            ->get()
+            ->map(fn ($row): SireFacts => $this->toSireFacts($row))
+            ->all();
+    }
+
+    public function findSireFacts(array $maleIds): array
+    {
+        if ($maleIds === []) {
+            return [];
+        }
+
+        $facts = [];
+        foreach ($this->sireFactsQuery()->whereIn('c.id', array_values(array_unique($maleIds)))->get() as $row) {
+            $facts[(int) $row->id] = $this->toSireFacts($row);
+        }
+
+        return $facts;
+    }
+
+    private function sireFactsQuery(): Builder
+    {
+        // The castration in force (a voided one does not count).
+        $castrations = DB::table('caravan_castrations')
+            ->whereNull('voided_at')
+            ->groupBy('caravan_id')
+            ->select('caravan_id', DB::raw('MAX(castrated_on) as castrated_on'));
+
+        return DB::table('caravans as c')
+            ->leftJoin('batches as b', 'b.id', '=', 'c.batch_id')
+            ->leftJoin('animal_categories as ac', 'ac.id', '=', 'c.category_id')
+            ->leftJoin('caravan_lineage as l', 'l.caravan_id', '=', 'c.id')
+            ->leftJoinSub($castrations, 'cx', 'cx.caravan_id', '=', 'c.id')
+            ->select([
+                'c.id',
+                'c.identification',
+                'ac.code as category_code',
+                'ac.name as category_name',
+                'l.birth_date',
+                'cx.castrated_on',
+            ]);
+    }
+
+    private function toSireFacts(object $row): SireFacts
+    {
+        return new SireFacts(
+            id: (int) $row->id,
+            identification: (string) $row->identification,
+            categoryCode: $row->category_code !== null ? (string) $row->category_code : null,
+            categoryName: $row->category_name !== null ? (string) $row->category_name : null,
+            birthDate: $row->birth_date !== null ? substr((string) $row->birth_date, 0, 10) : null,
+            castratedOn: $row->castrated_on !== null ? substr((string) $row->castrated_on, 0, 10) : null,
+        );
     }
 
     public function confirm(int $calfId, int $fatherId, string $method, ?string $notes, ?int $gestationId): void

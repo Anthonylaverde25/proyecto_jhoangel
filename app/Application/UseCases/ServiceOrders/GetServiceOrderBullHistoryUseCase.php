@@ -42,13 +42,20 @@ final class GetServiceOrderBullHistoryUseCase
         $stays = $this->repository->findBullStays($serviceOrderId);
         $replacements = $this->repository->findReplacements($serviceOrderId);
         $sires = $this->repository->findGestationSires($serviceOrderId);
+        $knownSires = $this->knownSires($sires, $this->repository->findDeclaredCalfSires($serviceOrderId));
         $tags = array_column($stays, 'identification', 'bull_id');
         $today = date('Y-m-d');
 
-        $bulls = array_map(function (array $stay) use ($order, $replacements, $sires, $tags, $today): array {
+        $bulls = array_map(function (array $stay) use ($order, $replacements, $sires, $knownSires, $tags, $today): array {
             $cameFor = $this->firstWhere($replacements, 'replacement_bull_id', $stay['bull_id']);
             $leftFor = $this->firstWhere($replacements, 'retired_bull_id', $stay['bull_id']);
-            $ownSires = array_values(array_filter($sires, static fn (array $sire): bool => $sire['bull_id'] === $stay['bull_id']));
+            $bullId = $stay['bull_id'];
+            // A bull is a candidate only of a gestation whose sire is still unknown.
+            $candidateOf = array_filter(
+                $sires,
+                static fn (array $sire): bool => $sire['bull_id'] === $bullId && !isset($knownSires[$sire['gestation_id']])
+            );
+            $sireOf = array_filter($knownSires, static fn (array $sire): bool => $sire['bull_id'] === $bullId);
             $until = $stay['retired_at'] ?? $today;
 
             return [
@@ -62,8 +69,8 @@ final class GetServiceOrderBullHistoryUseCase
                 'days_in_service' => $stay['joined_at'] !== null
                     ? max(0, (int) floor((strtotime($until) - strtotime($stay['joined_at'])) / 86400))
                     : null,
-                'confirmed_sire_of' => $this->females($ownSires, true),
-                'candidate_sire_of' => $this->females($ownSires, false),
+                'confirmed_sire_of' => $this->females($sireOf),
+                'candidate_sire_of' => $this->females($candidateOf),
             ];
         }, $stays);
 
@@ -134,19 +141,45 @@ final class GetServiceOrderBullHistoryUseCase
     }
 
     /**
-     * @param list<array<string, mixed>> $sires
+     * @param array<array-key, array<string, mixed>> $sires
      * @return list<array{female_id: int, identification: string, gestation_id: int}>
      */
-    private function females(array $sires, bool $confirmed): array
+    private function females(array $sires): array
     {
-        return array_values(array_map(
+        $females = array_values(array_map(
             static fn (array $sire): array => [
                 'female_id' => $sire['female_id'],
                 'identification' => $sire['female_identification'],
                 'gestation_id' => $sire['gestation_id'],
             ],
-            array_filter($sires, static fn (array $sire): bool => $sire['is_confirmed'] === $confirmed)
+            $sires
         ));
+        usort($females, static fn (array $a, array $b): int => strcmp($a['identification'], $b['identification']));
+
+        return $females;
+    }
+
+    /**
+     * The known sire of each gestation, by gestation id: the one confirmed in Paternidad, or else
+     * the one declared on its calf. A gestation without either has no entry: its sire is unknown.
+     *
+     * @param list<array<string, mixed>> $sires
+     * @param list<array<string, mixed>> $declared
+     * @return array<int, array<string, mixed>>
+     */
+    private function knownSires(array $sires, array $declared): array
+    {
+        $known = [];
+        foreach ($sires as $sire) {
+            if ($sire['is_confirmed']) {
+                $known[$sire['gestation_id']] = $sire;
+            }
+        }
+        foreach ($declared as $sire) {
+            $known[$sire['gestation_id']] ??= $sire;
+        }
+
+        return $known;
     }
 
     /**

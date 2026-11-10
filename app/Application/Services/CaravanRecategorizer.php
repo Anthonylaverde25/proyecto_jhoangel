@@ -39,7 +39,8 @@ final class CaravanRecategorizer
         string $occurredOn,
         ?CategoryChangeSource $source,
         ?int $sourceId,
-        ?int $userId
+        ?int $userId,
+        ?string $notes = null
     ): void {
         if ($caravan->getCategoryId() === $toCategoryId && $caravan->getSubcategoryId() === $toSubcategoryId) {
             return;
@@ -98,7 +99,8 @@ final class CaravanRecategorizer
             occurredOn: $occurredOn,
             sourceType: $source,
             sourceId: $sourceId,
-            userId: $userId
+            userId: $userId,
+            notes: $notes
         );
     }
 

@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 use App\Models\Activity;
+use App\Models\AnimalCategory;
+use App\Models\AnimalSubcategory;
 use App\Models\BatchType;
+use App\Models\BatchTypeCategory;
 use App\Models\Company;
 use App\Models\CompanyBatchType;
 use Illuminate\Database\Seeder;
@@ -20,6 +23,21 @@ use Illuminate\Database\Seeder;
  */
 class BatchTypeSeeder extends Seeder
 {
+    /**
+     * The categories each recría type is meant to receive: type code => [category code, subcategory
+     * code or null]. Used to SUGGEST the destination batch of a group of animals; never a constraint.
+     * Recría General takes them all, so a more specific type wins whenever both match.
+     */
+    private const ACCEPTED_CATEGORIES = [
+        'GROWING_REPLACEMENT_FEMALES' => [['VAQUILLONA', 'REPOSICION']],
+        'GROWING_REPLACEMENT_BULLS' => [['TORITO', null]],
+        'GROWING_HEIFERS' => [['VAQUILLONA', null]],
+        // Novillito and novillo can share a recría batch; a batch of novillos only has its own type.
+        'GROWING_STEERS' => [['NOVILLITO', null], ['NOVILLO', null]],
+        'GROWING_ADULT_STEERS' => [['NOVILLO', null]],
+        'GROWING_MIXED' => [['TERNERO', null], ['VAQUILLONA', null], ['NOVILLITO', null], ['NOVILLO', null], ['TORITO', null]],
+    ];
+
     public function run(): void
     {
         $activityIds = Activity::whereIn('code', ['CRIA', 'RECRIA', 'INTERNAL'])
@@ -80,6 +98,15 @@ class BatchTypeSeeder extends Seeder
                 'description' => 'Machos castrados en desarrollo esquelético, previo a terminación',
                 'icon' => 'heroicons-outline:chart-bar',
                 'color' => '#3b82f6',
+                'activity_id' => $recriaId,
+                'is_active' => true,
+            ],
+            [
+                'code' => 'GROWING_ADULT_STEERS',
+                'name' => 'Novillos de Recría',
+                'description' => 'Machos castrados adultos que siguen en recría antes de pasar a terminación',
+                'icon' => 'heroicons-outline:chart-bar-square',
+                'color' => '#1d4ed8',
                 'activity_id' => $recriaId,
                 'is_active' => true,
             ],
@@ -163,6 +190,8 @@ class BatchTypeSeeder extends Seeder
             ]);
         }
 
+        $this->seedAcceptedCategories();
+
         // 2. Attach canonical types to all existing companies via company_batch_type pivot
         $allBatchTypes = BatchType::all();
         $companies = Company::all();
@@ -178,6 +207,43 @@ class BatchTypeSeeder extends Seeder
                         'is_enabled' => true,
                     ]
                 );
+            }
+        }
+    }
+
+    /** Creates what is missing; a mapping someone added by hand is kept. */
+    private function seedAcceptedCategories(): void
+    {
+        foreach (self::ACCEPTED_CATEGORIES as $typeCode => $pairs) {
+            $typeId = BatchType::where('code', $typeCode)->value('id');
+
+            if ($typeId === null) {
+                continue;
+            }
+
+            foreach ($pairs as [$categoryCode, $subcategoryCode]) {
+                $categoryId = AnimalCategory::withoutGlobalScopes()->where('code', $categoryCode)->value('id');
+
+                if ($categoryId === null) {
+                    continue;
+                }
+
+                $subcategoryId = $subcategoryCode === null
+                    ? null
+                    : AnimalSubcategory::withoutGlobalScopes()
+                        ->where('category_id', $categoryId)
+                        ->where('code', $subcategoryCode)
+                        ->value('id');
+
+                if ($subcategoryCode !== null && $subcategoryId === null) {
+                    continue;
+                }
+
+                BatchTypeCategory::firstOrCreate([
+                    'batch_type_id' => $typeId,
+                    'animal_category_id' => $categoryId,
+                    'animal_subcategory_id' => $subcategoryId,
+                ]);
             }
         }
     }

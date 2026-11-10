@@ -8,6 +8,7 @@ use App\Core\Enums\BullReplacementReason;
 use App\Core\Enums\ServiceOrderMaleStatus;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
+use App\Core\Interfaces\IServiceOrderRepository;
 use App\Models\Batch;
 use App\Models\Caravan;
 use App\Models\CaravanMovement;
@@ -20,6 +21,10 @@ use App\Models\ServiceOrderMale;
  */
 final class ServiceBullRetirement
 {
+    public function __construct(private readonly IServiceOrderRepository $orders)
+    {
+    }
+
     /**
      * @return array{0: ServiceOrder, 1: Caravan, 2: ServiceOrderMale}
      *
@@ -72,8 +77,53 @@ final class ServiceBullRetirement
     }
 
     /**
+     * When a bull's stay in the order closes: not before he joined it, not in the future, and not
+     * before the last recorded movement of the bulls that move that day (the outgoing one and, on a
+     * replacement, the incoming one). The stays decide which bulls can be the sire of each calf,
+     * and a back-dated movement must not land before one already recorded.
+     *
+     * @throws ServiceOrderDomainException
+     */
+    public function assertStayClosesOn(
+        string $date,
+        ServiceOrderMale $serviceMale,
+        Caravan $outgoingBull,
+        ?Caravan $incomingBull = null
+    ): void {
+        $day = substr($date, 0, 10);
+        $label = fn (string $isoDay): string => date('d/m/Y', (int) strtotime($isoDay));
+
+        if ($day > now()->toDateString()) {
+            throw ServiceOrderDomainException::domainError(
+                "La fecha {$label($day)} es futura: el toro sale del servicio el día en que efectivamente se lo retira."
+            );
+        }
+
+        $joinedAt = $serviceMale->joined_at !== null ? substr((string) $serviceMale->joined_at, 0, 10) : null;
+        if ($joinedAt !== null && $day < $joinedAt) {
+            throw ServiceOrderDomainException::domainError(
+                "La fecha {$label($day)} es anterior a la entrada de #{$outgoingBull->identification} al servicio ({$label($joinedAt)})."
+            );
+        }
+
+        foreach (array_filter([$outgoingBull, $incomingBull]) as $bull) {
+            $lastMovedOn = CaravanMovement::withoutGlobalScopes()
+                ->where('caravan_id', $bull->id)
+                ->max('movement_date');
+
+            if ($lastMovedOn !== null && $day < substr((string) $lastMovedOn, 0, 10)) {
+                throw ServiceOrderDomainException::domainError(
+                    "La fecha {$label($day)} es anterior al último movimiento de #{$bull->identification} "
+                    . "({$label(substr((string) $lastMovedOn, 0, 10))}): elegí una fecha posterior."
+                );
+            }
+        }
+    }
+
+    /**
      * Where the bull goes: the requested batch, or back to the batch he came from (nowhere
-     * when he died).
+     * when he died). With neither, the user has to say it: a bull never stays with the
+     * females once he is out of the service.
      *
      * @throws ServiceOrderDomainException
      */
@@ -84,24 +134,26 @@ final class ServiceBullRetirement
         ?int $destinationBatchId,
         int $companyId
     ): ?int {
-        if ($destinationBatchId === null && $reason !== BullReplacementReason::DEATH) {
-            $lastEntryMovement = CaravanMovement::where('caravan_id', $bull->id)
-                ->where('company_id', $companyId)
-                ->where('to_batch_id', (int) $serviceOrder->batch_id)
-                ->latest('movement_date')
-                ->first();
-
-            $destinationBatchId = $lastEntryMovement?->from_batch_id;
+        if ($reason === BullReplacementReason::DEATH) {
+            return null;
         }
 
-        if ($destinationBatchId !== null) {
-            $exists = Batch::withoutGlobalScopes()
-                ->where('id', $destinationBatchId)
-                ->where('company_id', $companyId)
-                ->exists();
-            if (!$exists) {
-                throw ServiceOrderDomainException::domainError("El lote de destino con ID {$destinationBatchId} no existe en esta empresa.");
-            }
+        if ($destinationBatchId === null) {
+            $destinationBatchId = $this->orders->findBullOrigins((int) $serviceOrder->batch_id, [(int) $bull->id], $companyId)[(int) $bull->id]['batch_id'] ?? null;
+        }
+
+        if ($destinationBatchId === null) {
+            throw ServiceOrderDomainException::domainError(
+                "No se sabe de qué lote vino el toro #{$bull->identification}: indicá a qué lote va."
+            );
+        }
+
+        $exists = Batch::withoutGlobalScopes()
+            ->where('id', $destinationBatchId)
+            ->where('company_id', $companyId)
+            ->exists();
+        if (!$exists) {
+            throw ServiceOrderDomainException::domainError("El lote de destino con ID {$destinationBatchId} no existe en esta empresa.");
         }
 
         return $destinationBatchId;

@@ -10,6 +10,8 @@ enum CategoryChangeCause: string
     case CORRECTION = 'CORRECTION';
     case ABORTION_AS_CALVING = 'ABORTION_AS_CALVING';
     case STILLBIRTH = 'STILLBIRTH';
+    // A manual change the owner decides (torito -> toro, ternero -> novillito).
+    case MANAGEMENT_DECISION = 'MANAGEMENT_DECISION';
 
     public function label(): string
     {
@@ -18,6 +20,7 @@ enum CategoryChangeCause: string
             self::CORRECTION => 'Corrección',
             self::ABORTION_AS_CALVING => 'Aborto declarado como parto',
             self::STILLBIRTH => 'Nació muerto',
+            self::MANAGEMENT_DECISION => 'Decisión de manejo',
         };
     }
 }

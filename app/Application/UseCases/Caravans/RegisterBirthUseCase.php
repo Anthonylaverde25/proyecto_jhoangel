@@ -21,6 +21,8 @@ use App\Core\Services\BatchWeightService;
 use App\Application\DTOs\RecordCaravanWeightDTO;
 use Illuminate\Support\Facades\DB;
 use App\Core\Enums\BatchWeightCause;
+use App\Application\Services\Paternity\SireCheck;
+
 
 final class RegisterBirthUseCase
 {
@@ -30,7 +32,8 @@ final class RegisterBirthUseCase
         private readonly RecordCaravanWeightUseCase $recordCaravanWeightUseCase,
         private readonly BatchWeightService $batchWeightService,
         private readonly IAnimalCategoryRepository $animalCategoryRepository,
-        private readonly IBirthOrderRepository $birthOrderRepository
+        private readonly IBirthOrderRepository $birthOrderRepository,
+        private readonly SireCheck $sireCheck
     ) {
     }
 
@@ -88,6 +91,10 @@ final class RegisterBirthUseCase
                 }
                 if ($father->getSex() !== AnimalSex::MALE) {
                     throw new DomainException("El animal especificado como padre debe ser macho.");
+                }
+                $refusal = $this->sireCheck->check($fatherId, $dto->birthDate)['refusal'];
+                if ($refusal !== null) {
+                    throw new DomainException($refusal);
                 }
                 $fatherIdentification = $father->getIdentification()->getValue();
             } elseif ($activeGestation !== null) {

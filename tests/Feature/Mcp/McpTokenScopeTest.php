@@ -52,6 +52,19 @@ class McpTokenScopeTest extends McpTestCase
         $this->assertSame(1, DB::table('caravan_weights')->where('caravan_id', $caravan->id)->count());
     }
 
+    public function test_may_change_a_category_only_through_the_ai_route(): void
+    {
+        $caravan = Caravan::create(['company_id' => $this->company->id, 'identification' => 'MCP-C-01', 'sex' => 'M', 'teeth' => 0]);
+        $torito = (int) DB::table('animal_categories')->where('code', 'TORITO')->value('id');
+        $body = ['category_id' => $torito, 'cause' => 'MANAGEMENT_DECISION', 'occurred_on' => '2026-10-01'];
+
+        $this->callWith($this->mcpToken, 'GET', "/caravans/{$caravan->id}/category-options")->assertOk();
+        $this->callWith($this->mcpToken, 'POST', "/caravans/{$caravan->id}/ai-category-change", $body)->assertCreated();
+        $this->callWith($this->mcpToken, 'POST', '/caravans/category-changes', [...$body, 'caravan_ids' => [$caravan->id]])->assertForbidden();
+
+        $this->assertSame('AI', DB::table('caravan_category_changes')->where('caravan_id', $caravan->id)->value('source_type'));
+    }
+
     public function test_can_use_the_ai_consumption_routes_but_not_the_ones_of_the_screen(): void
     {
         // Reaches the use case (a validation error, not the gate), and never the screen's write.

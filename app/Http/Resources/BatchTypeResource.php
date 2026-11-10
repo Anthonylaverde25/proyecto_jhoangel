@@ -32,6 +32,10 @@ class BatchTypeResource extends JsonResource
             'is_active'   => $this->resource->isActive(),
             'activity_id' => $this->resource->getActivityId(),
             'is_selectable' => $this->resource->isSelectable(),
+            'accepted_categories' => array_map(
+                static fn ($accepted) => $accepted->toArray(),
+                $this->resource->getAcceptedCategories()
+            ),
         ];
     }
 }

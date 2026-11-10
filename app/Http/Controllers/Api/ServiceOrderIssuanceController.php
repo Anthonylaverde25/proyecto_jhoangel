@@ -86,6 +86,12 @@ class ServiceOrderIssuanceController extends Controller
         return response()->json(['females' => $females]);
     }
 
+    /** Bulls serving in an active order, so the sheets mark them instead of offering them as free. */
+    public function busyBulls(): JsonResponse
+    {
+        return response()->json(['bulls' => $this->orders->findBullsInActiveOrders($this->activeCompanyId())]);
+    }
+
     /** Where these bulls were on a day, to fill in the trip of a registered service. */
     public function bullLocations(Request $request): JsonResponse
     {

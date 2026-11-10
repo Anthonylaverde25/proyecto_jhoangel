@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\DTOs\ServiceOrders;
+
+use App\Core\Enums\ServiceClosureBullAction;
+use App\Core\Enums\ServiceClosureRemainingFemalesAction;
+
+/**
+ * "Cerrar orden" from an AI client, with the decisions the user stated: vientres declared without
+ * diagnosis, the bulls still in the batch, the non-pregnant females that would stay with them and
+ * where the final empties go.
+ */
+final readonly class CloseServiceOrderByAiDTO
+{
+    /**
+     * @param list<array{female_caravan_id: int, reason: string, notes: ?string}> $notDiagnosed
+     */
+    public function __construct(
+        public int $serviceOrderId,
+        public int $companyId,
+        public ?int $userId,
+        public string $closingDate,
+        public ?string $observations = null,
+        public array $notDiagnosed = [],
+        public ?int $emptiesTargetBatchId = null,
+        public ?ServiceClosureBullAction $bullAction = null,
+        public ?int $bullDestinationBatchId = null,
+        public ?string $scheduledMovementDate = null,
+        public ?ServiceClosureRemainingFemalesAction $remainingFemalesAction = null,
+        public ?int $remainingFemalesTargetBatchId = null
+    ) {
+    }
+}

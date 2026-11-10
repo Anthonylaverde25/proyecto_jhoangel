@@ -39,6 +39,8 @@ class CategoryChangeResource extends JsonResource
             'occurred_on'             => $entity->getOccurredOn(),
             'source_type'             => $entity->getSourceType()?->value,
             'source_id'               => $entity->getSourceId(),
+            'source_label'            => $entity->getSourceType()?->label(),
+            'notes'                   => $entity->getNotes(),
             'registered_by_user_id'   => $entity->getRegisteredByUserId(),
             'registered_by_user_name' => $entity->getRegisteredByUserName(),
             'created_at'              => $entity->getCreatedAt(),

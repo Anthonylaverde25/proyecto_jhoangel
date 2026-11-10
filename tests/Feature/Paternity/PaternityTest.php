@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Paternity;
 
+use App\Core\Enums\CastrationMethod;
 use App\Models\Activity;
+use App\Models\AnimalCategory;
 use App\Models\Batch;
 use App\Models\Caravan;
+use App\Models\CaravanCastration;
 use App\Models\CaravanGestation;
 use App\Models\CaravanLineage;
 use Illuminate\Support\Facades\DB;
@@ -133,6 +136,85 @@ class PaternityTest extends VeterinaryTestCase
      *
      * @return array{0: Caravan, 1: int, 2: Caravan, 3: Caravan}
      */
+    public function test_the_sire_options_are_the_males_that_could_ever_sire_with_their_fertile_span(): void
+    {
+        $bull = $this->bull('ANTHONY-TORO-TEST-004');
+        $calf = $this->male('PT-OPT-TERNERO', 'TERNERO');
+        $steer = $this->male('PT-OPT-NOVILLO', 'NOVILLO');
+        $castrated = $this->male('PT-OPT-TORITO', 'TORITO', castratedOn: $this->day(-30));
+        $untagged = Caravan::create(['company_id' => $this->company->id, 'batch_id' => $this->rodeo->id, 'sex' => 'M', 'teeth' => 0]);
+
+        $options = collect($this->apiAs('GET', '/paternity/sire-options')->assertStatus(200)->json())->keyBy('id');
+
+        $this->assertTrue($options->has($bull->id));
+        $this->assertFalse($options->has($calf->id), 'a calf never sired');
+        $this->assertFalse($options->has($steer->id), 'a steer without a registered castration never sired');
+        $this->assertFalse($options->has($untagged->id));
+        $this->assertSame($this->day(-30), $options[$castrated->id]['fertile_until']);
+        $this->assertSame($this->day(-30), $options[$castrated->id]['castrated_on']);
+    }
+
+    public function test_a_calf_cannot_be_confirmed_as_its_own_sire(): void
+    {
+        [$calf] = $this->calfOfTwoBulls('PT-E1');
+
+        $this->confirm([['calf_id' => $calf->id, 'father_id' => $calf->id, 'method' => 'phenotype']])
+            ->assertStatus(422)
+            ->assertJsonPath('errors', fn (array $errors): bool => str_contains($errors['confirmations.0.father_id'][0], 'su propio padre'));
+    }
+
+    public function test_a_male_that_could_not_sire_at_the_conception_is_refused(): void
+    {
+        $cow = $this->cow('PT-E2-MADRE');
+        $refused = [
+            'es ternero' => $this->male('PT-E2-TERNERO', 'TERNERO'),
+            'no tiene castración registrada' => $this->male('PT-E2-NOVILLO', 'NOVILLO'),
+            'antes de la concepción' => $this->male('PT-E2-CAPADO', 'TORITO', castratedOn: $this->day(-400)),
+            'menos de 10 meses' => $this->male('PT-E2-JOVEN', 'TORITO', bornOn: $this->day(-365), mother: $cow),
+        ];
+
+        foreach ($refused as $reason => $male) {
+            [$calf] = $this->calfOfTwoBulls('PT-E2-' . substr(md5($reason), 0, 4), reuseBulls: $reason !== 'es ternero');
+
+            $errors = $this->confirm([['calf_id' => $calf->id, 'father_id' => $male->id, 'method' => 'phenotype']])
+                ->assertStatus(422)
+                ->json('errors');
+            $this->assertStringContainsString($reason, $errors['confirmations.0.father_id'][0]);
+        }
+    }
+
+    public function test_a_male_castrated_after_the_conception_is_confirmed_with_a_warning(): void
+    {
+        [$calf] = $this->calfOfTwoBulls('PT-E3');
+        $male = $this->male('PT-E3-TORITO', 'TORITO', castratedOn: $this->day(-30));
+
+        $warnings = $this->confirm([['calf_id' => $calf->id, 'father_id' => $male->id, 'method' => 'phenotype']])
+            ->assertStatus(200)
+            ->json('warnings');
+
+        $this->assertNotEmpty(array_filter($warnings, fn (array $w): bool => str_contains($w['message'], 'después de la concepción estimada')));
+        $this->assertSame($male->id, (int) CaravanLineage::where('caravan_id', $calf->id)->value('father_id'));
+    }
+
+    public function test_a_calving_with_a_sire_that_could_not_sire_is_refused(): void
+    {
+        $cow = $this->cow('PT-E4');
+        $calfAsSire = $this->male('PT-E4-TERNERO', 'TERNERO');
+
+        $this->apiAs('POST', '/caravans/bulk-birth', ['births' => [[
+            'calf_identification' => 'PT-E4-CRIA',
+            'calf_sex' => 'M',
+            'calf_category' => 'ternero',
+            'calf_teeth' => 0,
+            'birth_date' => $this->day(0),
+            'batch_id' => $this->rodeo->id,
+            'mother_id' => $cow->id,
+            'father_id' => $calfAsSire->id,
+        ]]])->assertStatus(422);
+
+        $this->assertNull(Caravan::where('identification', 'PT-E4-CRIA')->first());
+    }
+
     private function calfOfTwoBulls(string $tag, bool $reuseBulls = false): array
     {
         $cow = $this->cow($tag);
@@ -216,6 +298,31 @@ class PaternityTest extends VeterinaryTestCase
     private function cow(string $tag): Caravan
     {
         return Caravan::create(['company_id' => $this->company->id, 'batch_id' => $this->rodeo->id, 'identification' => $tag, 'sex' => 'H', 'teeth' => 4]);
+    }
+
+    private function male(string $tag, string $categoryCode, ?string $castratedOn = null, ?string $bornOn = null, ?Caravan $mother = null): Caravan
+    {
+        $male = Caravan::create([
+            'company_id' => $this->company->id,
+            'batch_id' => $this->bullPaddock->id,
+            'identification' => $tag,
+            'sex' => 'M',
+            'teeth' => 2,
+            'category_id' => AnimalCategory::where('code', $categoryCode)->value('id'),
+        ]);
+        if ($castratedOn !== null) {
+            CaravanCastration::create([
+                'company_id' => $this->company->id,
+                'caravan_id' => $male->id,
+                'castrated_on' => $castratedOn,
+                'method' => CastrationMethod::BAND->value,
+            ]);
+        }
+        if ($bornOn !== null && $mother !== null) {
+            CaravanLineage::create(['caravan_id' => $male->id, 'mother_id' => $mother->id, 'birth_date' => $bornOn]);
+        }
+
+        return $male;
     }
 
     private function bull(string $tag): Caravan

@@ -34,6 +34,25 @@ interface IServiceOrderRepository
     public function findActiveOrdersByCaravans(array $caravanIds, int $companyId): array;
 
     /**
+     * The bulls serving today in an active order (DRAFT or APPROVED, male still ACTIVE), with
+     * that order: the same rule findActiveOrdersByCaravans() enforces, so a sheet can mark them
+     * before the user picks them.
+     *
+     * @return list<array{caravan_id: int, identification: string, order_id: int, order_code: string}>
+     */
+    public function findBullsInActiveOrders(int $companyId): array;
+
+    /**
+     * The batch each bull came from when he last entered the serviced batch, read from his
+     * movements. A bull without such a movement (or whose origin no longer exists) is left out:
+     * his origin is unknown, never guessed.
+     *
+     * @param int[] $bullIds
+     * @return array<int, array{batch_id: int, batch_name: string, moved_on: string}> keyed by bull id
+     */
+    public function findBullOrigins(int $serviceBatchId, array $bullIds, int $companyId): array;
+
+    /**
      * Verify if animals exist, belong to the company, and match the specified sex.
      * Returns a map of ID => Sex.
      *

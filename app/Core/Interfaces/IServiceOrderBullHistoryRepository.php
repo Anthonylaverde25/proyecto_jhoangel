@@ -44,4 +44,12 @@ interface IServiceOrderBullHistoryRepository
      * @return list<array{bull_id: int, female_id: int, female_identification: string, gestation_id: int, is_confirmed: bool, start_date: ?string}>
      */
     public function findGestationSires(int $serviceOrderId): array;
+
+    /**
+     * Sires declared on the calves of the order's gestations (e.g. picked when the birth was
+     * loaded), which may have no confirmed row among the gestation sires.
+     *
+     * @return list<array{bull_id: int, female_id: int, female_identification: string, gestation_id: int}>
+     */
+    public function findDeclaredCalfSires(int $serviceOrderId): array;
 }

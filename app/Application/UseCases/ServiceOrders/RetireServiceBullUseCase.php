@@ -42,6 +42,8 @@ final class RetireServiceBullUseCase
             $dto->companyId
         );
 
+        $this->retirement->assertStayClosesOn($dto->retirementDate, $serviceMale, $bull);
+
         $destinationBatchId = $this->retirement->resolveDestination(
             $serviceOrder,
             $bull,

@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\BullClinicalHistoryController;
 use App\Http\Controllers\Api\BullHealthEvaluationController;
 use App\Http\Controllers\Api\ProcessLabResultsController;
 use App\Http\Controllers\Api\SanitaryExposureAlertController;
+use App\Http\Controllers\Api\ServiceOrderAiController;
 use App\Http\Controllers\Api\ServiceOrderController;
 use App\Http\Controllers\Api\ServiceOrderInseminationController;
 use App\Http\Controllers\Api\ServiceOrderIssuanceController;
@@ -16,6 +17,7 @@ Route::controller(ServiceOrderIssuanceController::class)->prefix('service-orders
     Route::post('/issue', 'issue');
     Route::post('/register', 'register');
     Route::get('/bull-locations', 'bullLocations');
+    Route::get('/busy-bulls', 'busyBulls');
     Route::get('/pending-tacto-females', 'pendingTactoFemales');
     Route::post('/{id}/start', 'startPlanned')->whereNumber('id');
     Route::patch('/{id}/planned', 'updatePlanned')->whereNumber('id');
@@ -37,7 +39,15 @@ Route::controller(ServiceOrderController::class)->prefix('service-orders')->grou
     Route::post('/{id}/retire-bull', 'retireBull')->whereNumber('id');
     Route::get('/{id}/bull-replacements', 'getBullReplacements')->whereNumber('id');
     Route::get('/{id}/bull-history', 'bullHistory')->whereNumber('id');
+    Route::get('/{id}/bull-origins', 'bullOrigins')->whereNumber('id');
     Route::post('/{id}/close-service', 'closeService')->whereNumber('id');
+});
+
+// Tacto from an AI client (assistant, MCP): dictated verdicts, closing preview and closing with its decisions.
+Route::controller(ServiceOrderAiController::class)->prefix('service-orders/{id}')->group(function (): void {
+    Route::post('/ai-diagnoses', 'diagnoses')->whereNumber('id');
+    Route::get('/closing-preview', 'closingPreview')->whereNumber('id');
+    Route::post('/ai-close', 'close')->whereNumber('id');
 });
 
 // AI service orders (semen S-B): inseminations, end of service, repaso bulls.

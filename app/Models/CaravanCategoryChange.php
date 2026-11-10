@@ -28,6 +28,7 @@ class CaravanCategoryChange extends Model
         'source_type',
         'source_id',
         'registered_by_user_id',
+        'notes',
     ];
 
     protected $casts = [
