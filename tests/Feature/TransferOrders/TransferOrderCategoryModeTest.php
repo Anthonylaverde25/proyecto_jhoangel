@@ -55,10 +55,26 @@ class TransferOrderCategoryModeTest extends VeterinaryTestCase
         $this->assertNull($response->json('animals.0.target_category_id'));
     }
 
+    public function test_a_declared_order_is_issued_only_with_categories_its_execution_would_accept(): void
+    {
+        // Without a castration on record a male is entire: it is never declared a steer.
+        $entire = $this->calf('CAT-X1', 'M');
+
+        $this->emit([$entire], 'DECLARED', [$entire->id => [$this->categoryId('NOVILLITO'), null]])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'CATEGORY_TARGET_REFUSED')
+            ->assertJsonPath('message', fn (string $message) => str_contains($message, 'registrá primero la castración'));
+
+        // Registered, the same order is issued.
+        $this->registerCastration($entire);
+        $this->emit([$entire], 'DECLARED', [$entire->id => [$this->categoryId('NOVILLITO'), null]])->assertSuccessful();
+    }
+
     public function test_a_declared_order_stores_a_target_per_animal_and_labels_it(): void
     {
         $male = $this->calf('CAT-D1', 'M');
         $female = $this->calf('CAT-D2', 'H');
+        $this->registerCastration($male);
 
         $response = $this->emit([$male, $female], 'DECLARED', [
             $male->id => [$this->categoryId('NOVILLITO'), null],
@@ -115,6 +131,7 @@ class TransferOrderCategoryModeTest extends VeterinaryTestCase
         $male = $this->calf('CAT-E1', 'M');
         $female = $this->calf('CAT-E2', 'H');
         $stays = $this->calf('CAT-E3', 'M');
+        $this->registerCastration($male);
 
         $orderId = $this->emit([$male, $female, $stays], 'DECLARED', [
             $male->id => [$this->categoryId('NOVILLITO'), null],
@@ -188,17 +205,19 @@ class TransferOrderCategoryModeTest extends VeterinaryTestCase
     {
         $male = $this->calf('CAT-S7', 'M');
         $printed = $this->calf('CAT-S8', 'M');
+        $this->registerCastration($male);
+        $this->registerCastration($printed);
         $orderId = $this->emit([$male, $printed], 'DECLARED', [
             $male->id => [$this->categoryId('NOVILLITO'), null],
             $printed->id => [$this->categoryId('NOVILLITO'), null],
         ])->json('id');
 
         // One cell overwritten at the chute, the other unreadable: the order's target applies.
-        $response = $this->scan($orderId, [[$male, 'Torito'], [$printed, null]]);
+        $response = $this->scan($orderId, [[$male, 'Novillo'], [$printed, null]]);
 
         $response->assertSuccessful();
         $this->assertContains('CATEGORY_DIFFERS_FROM_ORDER', array_column($response->json('data.warnings'), 'code'));
-        $this->assertSame($this->categoryId('TORITO'), (int) $male->fresh()->category_id);
+        $this->assertSame($this->categoryId('NOVILLO'), (int) $male->fresh()->category_id);
         $this->assertSame($this->categoryId('NOVILLITO'), (int) $printed->fresh()->category_id);
     }
 

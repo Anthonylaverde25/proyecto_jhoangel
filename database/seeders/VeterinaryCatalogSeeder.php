@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Core\Enums\SystemRole;
+use App\Infrastructure\Access\RoleIds;
 use App\Models\Batch;
 use App\Models\Company;
 use App\Models\User;
@@ -173,12 +175,12 @@ class VeterinaryCatalogSeeder extends Seeder
             DB::table('company_user')
                 ->where('company_id', $companyId)
                 ->where('user_id', $user->id)
-                ->update(['role' => 'veterinarian', 'updated_at' => now()]);
+                ->update(['role_id' => RoleIds::of(SystemRole::VETERINARIAN), 'updated_at' => now()]);
         } else {
             DB::table('company_user')->insert([
                 'company_id' => $companyId,
                 'user_id' => $user->id,
-                'role' => 'veterinarian',
+                'role_id' => RoleIds::of(SystemRole::VETERINARIAN),
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);

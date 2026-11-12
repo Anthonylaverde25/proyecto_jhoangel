@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\Veterinary;
 
+use App\Core\Enums\SystemRole;
+use App\Infrastructure\Access\RoleIds;
 use App\Core\Entities\VeterinarianEntity;
 use App\Core\Exceptions\VeterinaryDomainException;
 use App\Core\ValueObjects\Cuit;
@@ -109,12 +111,12 @@ final class ManageVeterinariansUseCase
                 ->where('user_id', $user->id);
 
             if ($pivot->exists()) {
-                $pivot->update(['role' => 'veterinarian', 'updated_at' => now()]);
+                $pivot->update(['role_id' => RoleIds::of(SystemRole::VETERINARIAN), 'updated_at' => now()]);
             } else {
                 DB::table('company_user')->insert([
                     'company_id' => $companyId,
                     'user_id' => $user->id,
-                    'role' => 'veterinarian',
+                    'role_id' => RoleIds::of(SystemRole::VETERINARIAN),
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);

@@ -52,7 +52,7 @@ final class WeaningOrderEntity
         private readonly TransferOrderKind $kind,
         private string $destinationMode,
         private TransferOrderCategoryMode $categoryMode,
-        private readonly int $destinationActivityId,
+        private int $destinationActivityId,
         private ?WeaningType $weaningType,
         private int $plannedHeadCount,
         private string $weaningDate,
@@ -130,6 +130,7 @@ final class WeaningOrderEntity
      * @throws WeaningOrderDomainException
      */
     public function updateDraft(
+        int $destinationActivityId,
         string $destinationMode,
         TransferOrderCategoryMode $categoryMode,
         ?WeaningType $weaningType,
@@ -149,6 +150,7 @@ final class WeaningOrderEntity
         self::assertRoster($destinationMode, $destinations, $animals);
         self::assertCategoryTargets($categoryMode, $animals);
 
+        $this->destinationActivityId = $destinationActivityId;
         $this->destinationMode = $destinationMode;
         $this->categoryMode = $categoryMode;
         $this->weaningType = $weaningType;

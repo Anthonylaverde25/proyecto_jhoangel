@@ -165,6 +165,12 @@ interface ICaravanRepository
     public function updateBatchAndReclassify(int $caravanId, int $batchId, int $categoryId, ?int $subcategoryId = null): void;
 
     /**
+     * Narrow write of the category pair. Like `updateTeeth()`, deliberately not a full `save()`:
+     * it is used inside flows that already wrote other columns of the same caravan.
+     */
+    public function updateCategory(int $caravanId, int $categoryId, ?int $subcategoryId): void;
+
+    /**
      * Narrow write of the dentition read at the chute.
      *
      * Deliberately not a full `save()`: that rewrites the reproductive detail and every

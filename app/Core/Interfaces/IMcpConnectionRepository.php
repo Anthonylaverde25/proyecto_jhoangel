@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace App\Core\Interfaces;
 
 use App\Core\Entities\McpConnectionEntity;
+use DateTimeImmutable;
 
 interface IMcpConnectionRepository
 {
-    /** @return list<McpConnectionEntity> newest first, revoked and expired included */
+    /** @return list<McpConnectionEntity> newest first, revoked and expired included; WhatsApp ones left out */
     public function findAllForOwner(int $userId, int $companyId): array;
 
     public function findForOwner(int $connectionId, int $userId, int $companyId): ?McpConnectionEntity;
@@ -37,6 +38,14 @@ interface IMcpConnectionRepository
         int $personalAccessTokenId,
         string $refreshTokenHash
     ): bool;
+
+    /**
+     * Points the connection to another access token (or none) and renews its validity. Not the
+     * OAuth rotation: there is no refresh token to check. Used by the WhatsApp channel per turn.
+     *
+     * @return int|null the token it pointed to before, for the caller to revoke
+     */
+    public function swapAccessToken(int $connectionId, ?int $personalAccessTokenId, DateTimeImmutable $expiresAt): ?int;
 
     public function markRevoked(int $connectionId, ?int $revokedByUserId): void;
 }

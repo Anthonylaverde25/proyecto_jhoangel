@@ -69,7 +69,7 @@ final class ImportOCRGestationTest extends TestCase
         \Illuminate\Support\Facades\DB::table('company_user')->insert([
             'company_id' => $this->company->id,
             'user_id'    => $this->user->id,
-            'role'       => 'operator',
+            'role_id'    => \App\Infrastructure\Access\RoleIds::of(\App\Core\Enums\SystemRole::OWNER),
             'created_at' => now(),
             'updated_at' => now(),
         ]);

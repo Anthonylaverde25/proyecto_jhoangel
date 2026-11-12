@@ -17,7 +17,11 @@ final readonly class WeanCaravanDTO
         public ?int $newSubcategoryId = null,
         public ?CreateBatchDTO $newBatch = null,
         /** The kind of weaning, chosen by whoever weaned: never inferred. */
-        public ?\App\Core\Enums\WeaningType $weaningType = null
+        public ?\App\Core\Enums\WeaningType $weaningType = null,
+        /** The weaning order that weans the calf: the category change points at it. */
+        public ?int $weaningOrderId = null,
+        public ?string $weaningOrderCode = null,
+        public ?int $userId = null
     ) {
     }
 

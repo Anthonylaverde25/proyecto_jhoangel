@@ -56,12 +56,16 @@ final class WeaningOrderController extends Controller
     {
         try {
             $dto = EmitWeaningOrderDTO::fromArray($request->validated(), $this->companyId(), $request->user()?->id);
-            $order = ($this->useCases->create)($dto);
+            $orders = ($this->useCases->create)($dto);
         } catch (WeaningOrderDomainException $e) {
             return $this->domainError($e);
         }
 
-        return response()->json(new WeaningOrderResource($order), 201);
+        // The first order, as always; the others, when the calves went to several activities.
+        return response()->json([
+            ...(new WeaningOrderResource($orders[0]))->resolve($request),
+            'related_orders' => $this->relatedOrders($orders),
+        ], 201);
     }
 
     /**
@@ -83,6 +87,7 @@ final class WeaningOrderController extends Controller
 
         return response()->json([
             'order' => (new WeaningOrderResource($result['order']))->resolve($request),
+            'related_orders' => $this->relatedOrders($result['orders']),
             'warnings' => $result['warnings'],
         ], 201);
     }
@@ -217,5 +222,20 @@ final class WeaningOrderController extends Controller
         $status = $e->getErrorCode() === 'WEANING_ORDER_NOT_FOUND' ? 404 : 422;
 
         return response()->json(['message' => $e->getMessage(), 'code' => $e->getErrorCode()], $status);
+    }
+
+    /**
+     * The orders created besides the first, one per other destination activity.
+     *
+     * @param list<\App\Core\Entities\WeaningOrderEntity> $orders
+     * @return list<array{id: ?int, code: string, destination_activity: array{id: int, name: ?string}}>
+     */
+    private function relatedOrders(array $orders): array
+    {
+        return array_map(fn ($order) => [
+            'id' => $order->getId(),
+            'code' => $order->getCode(),
+            'destination_activity' => ['id' => $order->getDestinationActivityId(), 'name' => $order->getDestinationActivityName()],
+        ], array_slice($orders, 1));
     }
 }

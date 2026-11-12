@@ -42,6 +42,8 @@ Route::controller(ItemPresentationController::class)->prefix('items/{id}/present
 });
 
 // Suppliers and customers ("Clientes y proveedores"); its roles decide what it may be linked to (C2).
+// Access is per side (commercial.suppliers / commercial.customers) and depends on the partner's
+// roles, so it is checked in the controller (PartnerAccess), not on the route.
 Route::controller(PartnerController::class)->prefix('partners')->group(function (): void {
     Route::get('/', 'index');
     Route::post('/', 'store');

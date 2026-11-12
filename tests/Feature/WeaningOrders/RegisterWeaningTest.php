@@ -78,6 +78,20 @@ class RegisterWeaningTest extends WeaningOrderTestCase
         $this->assertSame($this->categoryId('VAQUILLONA'), (int) $female->fresh()->category_id);
     }
 
+    public function test_a_registration_never_takes_a_calf_to_an_adult_category(): void
+    {
+        $male = $this->nursingCalf('WO-R5', 'M');
+        $before = WeaningOrder::count();
+
+        $this->register([$male], [
+            'category_mode' => 'DECLARED',
+            'animals' => [['caravan_id' => $male->id, 'destination_key' => 'd1', 'target_category_id' => $this->categoryId('TORO')]],
+        ])->assertStatus(422)->assertJsonPath('code', 'CATEGORY_NOT_ALLOWED_AT_WEANING');
+
+        $this->assertSame($before, WeaningOrder::count());
+        $this->assertTrue($this->isNursing($male));
+    }
+
     public function test_the_chute_already_happened_so_nothing_is_left_undecided(): void
     {
         $calf = $this->nursingCalf('WO-R4', 'M');

@@ -16,12 +16,16 @@ return Application::configure(basePath: dirname(__DIR__))
                 \Stancl\Tenancy\Middleware\InitializeTenancyByDomain::class,
                 \Stancl\Tenancy\Middleware\PreventAccessFromCentralDomains::class,
             ])->group(base_path('routes/mcp-oauth.php'));
+
+            // Meta Cloud API webhook for the WhatsApp assistant channel (central, stateless).
+            \Illuminate\Support\Facades\Route::group([], base_path('routes/whatsapp-webhook.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->validateCsrfTokens(except: [
             'api/*',
             'oauth/*',
+            'webhooks/*',
         ]);
 
         $middleware->api(append: [
@@ -40,9 +44,25 @@ return Application::configure(basePath: dirname(__DIR__))
 
             // "What would happen?": runs the request and rolls it back (X-Dry-Run: 1).
             'dry.run' => \App\Http\Middleware\DryRunTransaction::class,
+
+            // Roles and permissions per company: `permission:commercial.sales.write` (any of the codes).
+            'permission' => \App\Http\Middleware\EnsurePermission::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // The member's role does not open this door: 403 with the codes that would have opened it.
+        $exceptions->render(function (\App\Core\Exceptions\AccessDeniedException $exception, $request) {
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json([
+                    'message' => $exception->getMessage(),
+                    'code' => 'FORBIDDEN',
+                    'permissions' => $exception->getPermissions(),
+                ], 403);
+            }
+
+            return null;
+        });
+
         // AGENT.md 3.5: a broken business invariant is a 422, never a 500.
         $exceptions->render(function (\App\Core\Exceptions\DomainException $exception, $request) {
             if ($request->expectsJson() || $request->is('api/*')) {

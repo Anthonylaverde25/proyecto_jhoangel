@@ -7,6 +7,8 @@ namespace App\Application\UseCases\WorkTemplates;
 use App\Application\DTOs\Cact01\Cact01SubmissionDTO;
 use App\Application\DTOs\CreateBatchDTO;
 use App\Application\Services\CaravanRecategorizer;
+use App\Application\Services\CategoryPairNamer;
+use App\Application\Services\CategoryChangeGuard;
 use App\Application\Services\MotherCalfSeparation;
 use App\Application\Services\TransferOrderExecutionService;
 use App\Application\UseCases\Batches\CreateBatchUseCase;
@@ -20,16 +22,21 @@ use App\Core\Exceptions\Cact01ValidationException;
 use App\Core\Exceptions\DomainException;
 use App\Core\Entities\AnimalCategoryEntity;
 use App\Core\Entities\AnimalSubcategoryEntity;
+use App\Core\Enums\CategoryChangeCause;
+use App\Core\Enums\CategoryChangeSource;
 use App\Core\Enums\TransferOrderCategoryMode;
 use App\Core\Interfaces\IActivityRepository;
 use App\Core\Interfaces\IAnimalCategoryRepository;
 use App\Core\Interfaces\IBatchRepository;
+use App\Core\Interfaces\IBatchTypeRepository;
+use App\Core\Interfaces\ICaravanCastrationRepository;
 use App\Core\Interfaces\ICaravanMovementRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\ICompanyRepository;
 use App\Core\Interfaces\IFarmRepository;
 use App\Core\Services\AnimalCategoryResolution;
 use App\Core\Services\AnimalCategoryTextResolver;
+use App\Core\Services\BatchCategoryFit;
 use App\Core\Services\BatchWeightService;
 use App\Core\Services\CaravanValueParser;
 use App\Core\Services\CaravanWeighingRecorder;
@@ -78,9 +85,14 @@ final class ProcessCact01SubmissionUseCase
         private readonly TransferOrderExecutionService $orderExecution,
         private readonly IAnimalCategoryRepository $categoryRepository,
         private readonly MotherCalfSeparation $separation,
-        private readonly CaravanRecategorizer $recategorizer
+        private readonly CaravanRecategorizer $recategorizer,
+        private readonly CategoryChangeGuard $categoryGuard,
+        private readonly ICaravanCastrationRepository $castrationRepository,
+        private readonly IBatchTypeRepository $batchTypeRepository
     ) {
     }
+
+    private ?BatchCategoryFit $categoryFit = null;
 
     /**
      * @return array{source: array<string, mixed>, destinations: list<array<string, mixed>>, warnings: list<array{code: string, message: string}>}
@@ -285,25 +297,20 @@ final class ProcessCact01SubmissionUseCase
                 $categoryByRow[$index] = $change;
             }
 
+            // A scanned sheet keeps its own rules for now: they are revised on their own.
+            if ($dto->origin !== Cact01SubmissionDTO::ORIGIN_SHEET && $categoryErrors === []) {
+                $fitError = $this->destinationFitError($destinations[$row['destination_key']] ?? null, $animal, $change, $dto->companyId, $tag);
+
+                if ($fitError !== null) {
+                    $errorsByRow[$index][] = $fitError;
+                }
+            }
+
             $animalsByRow[$index] = $animal;
         }
 
-        if ($this->recategorizer !== null && $categoryByRow !== []) {
-            $catIdByCaravanId = [];
-            $rowByCaravanId = [];
-            foreach ($categoryByRow as $index => $change) {
-                $animal = $animalsByRow[$index] ?? null;
-                if ($animal !== null && $animal->getId() !== null) {
-                    $cId = (int) $animal->getId();
-                    $catIdByCaravanId[$cId] = (int) $change['category']->getId();
-                    $rowByCaravanId[$cId] = $index;
-                }
-            }
-            $refusals = $this->recategorizer->refusals($catIdByCaravanId);
-            foreach ($refusals as $cId => $message) {
-                $rIdx = $rowByCaravanId[$cId];
-                $errorsByRow[$rIdx][] = $this->error('FORBIDDEN_CATEGORY', $message);
-            }
+        foreach ($this->categoryRefusals($dto, $categoryByRow, $animalsByRow, $movementDate) as $index => $message) {
+            $errorsByRow[$index][] = $this->error('FORBIDDEN_CATEGORY', $message);
         }
 
         if ($seenTags === []) {
@@ -520,18 +527,25 @@ final class ProcessCact01SubmissionUseCase
                 $reclassified = $categoryByRow[$index] ?? null;
                 $notes = $this->movementNotes($headerNotes, $row['observations'], $target['batch']->getName());
 
+                $this->caravanRepository->updateBatchAndCategory($caravanId, $targetBatchId, null);
+
                 if ($reclassified !== null) {
-                    $this->caravanRepository->updateBatchAndReclassify(
-                        $caravanId,
-                        $targetBatchId,
-                        (int) $reclassified['category']->getId(),
-                        $reclassified['subcategory']?->getId()
+                    // The change goes to the animal's category history, pointing at the order. Narrow
+                    // write: the dentition and the batch of this caravan were already written above.
+                    $this->recategorizer->reclassify(
+                        caravan: $animal,
+                        toCategoryId: (int) $reclassified['category']->getId(),
+                        toSubcategoryId: $reclassified['subcategory']?->getId(),
+                        cause: CategoryChangeCause::MANAGEMENT_DECISION,
+                        occurredOn: $date->format('Y-m-d'),
+                        source: CategoryChangeSource::TRANSFER_ORDER,
+                        sourceId: $order?->getId(),
+                        userId: $dto->actionUserId,
+                        notes: implode(' · ', array_filter([$order?->getCode(), $target['batch']->getName()]))
                     );
-                    // There is no category history: the movement is where the change is recorded.
+                    // Also on the movement: "Historial de movimientos" lists movements only.
                     $notes .= ' Categoría: ' . $this->currentCategoryLabel($animal)
                         . ' → ' . AnimalCategoryTextResolver::label($reclassified['category'], $reclassified['subcategory']) . '.';
-                } else {
-                    $this->caravanRepository->updateBatchAndCategory($caravanId, $targetBatchId, null);
                 }
 
                 $renspa = $target['renspa'];
@@ -839,6 +853,117 @@ final class ProcessCact01SubmissionUseCase
         }
 
         return $destinations;
+    }
+
+    /**
+     * Why the batch an animal goes to does not receive the category it will have, or null: the
+     * new one when the row changes it, its own otherwise. A batch to be created is checked by the
+     * type it declares. The same rule the order applied when it was issued, checked again because
+     * the category may have been decided at the chute.
+     *
+     * @param array{target_batch_id: ?int, new_batch: ?array<string, mixed>}|null $destination
+     * @param array{category: AnimalCategoryEntity, subcategory: ?AnimalSubcategoryEntity}|null $change
+     * @return array{code: string, message: string}|null
+     */
+    private function destinationFitError(?array $destination, CaravanEntity $animal, ?array $change, int $companyId, string $tag): ?array
+    {
+        if ($destination === null) {
+            return null;
+        }
+
+        if ($destination['target_batch_id'] !== null) {
+            $batch = $this->batchRepository->findById((int) $destination['target_batch_id']);
+            [$batchTypeId, $batchName] = [$batch?->getBatchTypeId(), $batch?->getName()];
+        } else {
+            $typeId = $destination['new_batch']['batch_type_id'] ?? null;
+            [$batchTypeId, $batchName] = [$typeId !== null ? (int) $typeId : null, $destination['new_batch']['name'] ?? null];
+        }
+
+        $categoryId = $change !== null ? (int) $change['category']->getId() : $animal->getCategoryId();
+        $subcategoryId = $change !== null ? $change['subcategory']?->getId() : $animal->getSubcategoryId();
+
+        if ($batchTypeId === null || $categoryId === null) {
+            return null;
+        }
+
+        $this->categoryFit ??= new BatchCategoryFit($this->batchTypeRepository->findAllActiveByCompany($companyId));
+
+        if ($this->categoryFit->accepts($batchTypeId, $categoryId, $subcategoryId)) {
+            return null;
+        }
+
+        return $this->error(
+            'BATCH_DOES_NOT_TAKE_CATEGORY',
+            "'{$tag}': el lote '{$batchName}' es de {$this->categoryFit->typeName($batchTypeId)}, que no recibe "
+            . (new CategoryPairNamer($this->categoryRepository))->name($categoryId, $subcategoryId) . '. Elegí otro lote o cambiá la categoría nueva.'
+        );
+    }
+
+    /**
+     * The category changes refused, by row.
+     *
+     * On a screen ("Transferir ahora", "Ejecutar orden") a change obeys the same rules as the
+     * animal's card: CategoryChangeGuard with "Decisión de manejo" on the day of the movement
+     * (sex, castration, calving, never back in age, not before a later change, a bull working in
+     * a service stays a bull). Going back is a load correction and is fixed from the card.
+     *
+     * A scanned sheet keeps its narrower check (castrated -> bull) for now: its rules are revised
+     * on their own.
+     *
+     * @param array<int, array{category: AnimalCategoryEntity, subcategory: ?AnimalSubcategoryEntity}> $categoryByRow
+     * @param array<int, CaravanEntity> $animalsByRow
+     * @return array<int, string> row index => message
+     */
+    private function categoryRefusals(Cact01SubmissionDTO $dto, array $categoryByRow, array $animalsByRow, string $movementDate): array
+    {
+        $changes = array_filter(
+            $categoryByRow,
+            static fn (int $index): bool => ($animalsByRow[$index] ?? null)?->getId() !== null,
+            ARRAY_FILTER_USE_KEY
+        );
+
+        if ($changes === []) {
+            return [];
+        }
+
+        $refused = [];
+
+        if ($dto->origin === Cact01SubmissionDTO::ORIGIN_SHEET) {
+            $rowByCaravanId = [];
+            $categoryIdByCaravanId = [];
+            foreach ($changes as $index => $change) {
+                $caravanId = (int) $animalsByRow[$index]->getId();
+                $rowByCaravanId[$caravanId] = $index;
+                $categoryIdByCaravanId[$caravanId] = (int) $change['category']->getId();
+            }
+
+            foreach ($this->recategorizer->refusals($categoryIdByCaravanId) as $caravanId => $message) {
+                $refused[$rowByCaravanId[$caravanId]] = $message;
+            }
+
+            return $refused;
+        }
+
+        $serviceBulls = $this->castrationRepository->activeServiceBulls(
+            array_values(array_map(static fn (int $index): int => (int) $animalsByRow[$index]->getId(), array_keys($changes)))
+        );
+
+        foreach ($changes as $index => $change) {
+            $animal = $animalsByRow[$index];
+            $refusal = $this->categoryGuard->refusal(
+                $animal,
+                $change['category'],
+                CategoryChangeCause::MANAGEMENT_DECISION,
+                $movementDate,
+                $serviceBulls[(int) $animal->getId()] ?? null
+            );
+
+            if ($refusal !== null) {
+                $refused[$index] = "{$animal->label()}: {$refusal}.";
+            }
+        }
+
+        return $refused;
     }
 
     /**

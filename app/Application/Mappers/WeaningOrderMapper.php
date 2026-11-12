@@ -91,7 +91,8 @@ class WeaningOrderMapper
                         : null,
                     deviationsReviewed: $line->relationLoaded('deviations') && $line->deviations->isNotEmpty()
                         ? $line->deviations->every(fn ($deviation) => $deviation->reviewed_at !== null)
-                        : null
+                        : null,
+                    isCastrated: $caravan !== null && $caravan->relationLoaded('activeCastration') && $caravan->activeCastration !== null
                 );
             }
         }

@@ -15,11 +15,13 @@ use App\Core\Enums\CategoryChangeCause;
  *  - Always: the category matches the sex; a castrated animal is never TORITO / TORO; a female
  *    that calved is never TERNERO / VAQUILLONA again.
  *  - By cause: going back in age (NOVILLO -> TERNERO, VACA -> VAQUILLONA) is only a load
- *    correction, never a management decision.
+ *    correction, never a management decision; so is turning a male without a castration on
+ *    record into a NOVILLITO / NOVILLO (for that the castration is registered first).
  */
 final class CategoryTransitionPolicy
 {
     private const BULL_CODES = ['TORITO', 'TORO'];
+    private const STEER_CODES = ['NOVILLITO', 'NOVILLO'];
     private const BEFORE_CALVING_CODES = ['TERNERO', 'VAQUILLONA'];
 
     /** Age stage of each category: a change to a lower stage goes back in time. */
@@ -32,6 +34,9 @@ final class CategoryTransitionPolicy
         'NOVILLO' => 2,
         'TORO' => 2,
     ];
+
+    /** The last stage a calf may reach when it is weaned: the one right after TERNERO. */
+    private const WEANING_MAX_STAGE = 1;
 
     /**
      * Why the change is refused, or null when it is allowed.
@@ -73,12 +78,52 @@ final class CategoryTransitionPolicy
             }
         }
 
+        // Only a castrated male is a steer: without a castration on record it is entire, and the
+        // castration is registered first (it moves the animal itself). A load mistake is a correction.
+        if ($sex === AnimalSex::MALE
+            && in_array($to, self::STEER_CODES, true)
+            && $castrationStatus !== CastrationStatus::CASTRATED
+            && $cause !== CategoryChangeCause::CORRECTION) {
+            return "no tiene castración registrada: para pasar a {$toName} registrá primero la castración. Si se cargó mal, elegí «Corrección de carga»";
+        }
+
         if ($hasCalved && in_array($to, self::BEFORE_CALVING_CODES, true)) {
             return "ya tiene un parto registrado: no vuelve a {$toName}";
         }
 
         if ($cause !== CategoryChangeCause::CORRECTION && $this->goesBack($from, $to)) {
             return "pasar de {$fromName} a {$toName} es volver atrás: sólo se hace como «Corrección de carga»";
+        }
+
+        return null;
+    }
+
+    /**
+     * Why a calf cannot take this category when it is weaned, or null when it can.
+     *
+     * Weaning ends the calf stage at most one step: the calf stays a TERNERO or enters the stage
+     * right after it. A female stays a vaquillona until she calves, and an adult category (VACA,
+     * NOVILLO, TORO) is never reached at weaning. For a male the castration decides: a castrated
+     * calf becomes a NOVILLITO, one without a recorded castration (entire) a TORITO. Sex is checked
+     * elsewhere; this bounds the stage and the castration.
+     */
+    public function weaningRefusal(AnimalSex $sex, string $toCode, string $toName, bool $isCastrated): ?string
+    {
+        $to = $this->normalize($toCode);
+        $stage = self::STAGE[$to] ?? null;
+
+        if ($stage === null || $stage > self::WEANING_MAX_STAGE) {
+            return $sex === AnimalSex::FEMALE
+                ? "al destetarse una ternera sigue como ternera o pasa a vaquillona: no puede ser {$toName}"
+                : "al destetarse un ternero sigue como ternero o pasa a " . ($isCastrated ? 'novillito' : 'torito') . ": no puede ser {$toName}";
+        }
+
+        if ($sex === AnimalSex::MALE && $to === 'NOVILLITO' && !$isCastrated) {
+            return "no tiene castración registrada: un ternero entero pasa a torito. Si se castró, registrá la castración antes de destetarlo";
+        }
+
+        if ($sex === AnimalSex::MALE && $to === 'TORITO' && $isCastrated) {
+            return 'está castrado: pasa a novillito, no a torito';
         }
 
         return null;

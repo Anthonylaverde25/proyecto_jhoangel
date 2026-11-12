@@ -22,6 +22,10 @@ class TenantDatabaseSeeder extends Seeder
     {
         $this->call([
             UserSeeder::class,
+            // The OWNER of the client, a member apart from the ADMIN test user.
+            OwnerUserSeeder::class,
+            // Development only: the FOREMAN member to try permissions (skipped outside local).
+            ForemanUserSeeder::class,
             DocumentStatusSeeder::class,
             GestationLossReasonSeeder::class,
             DeathCauseSeeder::class,

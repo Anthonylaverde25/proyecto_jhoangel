@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Services;
 
+use App\Core\Entities\AnimalCategoryEntity;
 use App\Core\Entities\CaravanEntity;
 use App\Core\Enums\CastrationStatus;
 use App\Core\Enums\CategoryChangeCause;
@@ -46,33 +47,7 @@ final class CaravanRecategorizer
             return;
         }
 
-        $toCategory = $this->categoryRepository->findById($toCategoryId);
-        if ($toCategory === null) {
-            throw new DomainException("La categoría destino ID {$toCategoryId} no existe.");
-        }
-
-        $status = $caravan->getCastrationStatus();
-        if ($cause !== CategoryChangeCause::CORRECTION && !$this->castrationPolicy->allowsCategory($status, $toCategory->getCode())) {
-            throw new DomainException("{$caravan->label()} está castrado: no puede pasar a {$toCategory->getName()}.");
-        }
-
-        $toSubcategoryName = null;
-        if ($toSubcategoryId !== null) {
-            $validSubcategories = $this->categoryRepository->getSubcategoriesByCategoryId($toCategoryId);
-            $foundSubcategory = null;
-            foreach ($validSubcategories as $sub) {
-                if ($sub->getId() === $toSubcategoryId) {
-                    $foundSubcategory = $sub;
-                    break;
-                }
-            }
-
-            if ($foundSubcategory === null) {
-                throw new DomainException("La subcategoría ID {$toSubcategoryId} no pertenece a la categoría {$toCategory->getName()}.");
-            }
-
-            $toSubcategoryName = $foundSubcategory->getName();
-        }
+        [$toCategory, $toSubcategoryName] = $this->target($caravan, $toCategoryId, $toSubcategoryId, $cause);
 
         $fromCategoryId = $caravan->getCategoryId();
         $fromSubcategoryId = $caravan->getSubcategoryId();
@@ -85,12 +60,99 @@ final class CaravanRecategorizer
 
         $this->caravanRepository->save($caravan);
 
-        $companyId = $caravan->getCompanyId() ?? 0;
-        $caravanId = (int) $caravan->getId();
+        $this->record($caravan, $fromCategoryId, $fromSubcategoryId, $toCategoryId, $toSubcategoryId, $cause, $occurredOn, $source, $sourceId, $userId, $notes);
+    }
 
+    /**
+     * The same change and the same event as `change()`, written narrowly: only the category pair
+     * of the caravan, never a full `save()`.
+     *
+     * For flows that already wrote other columns of the caravan in the same transaction (a
+     * transfer moves its batch and its dentition first): saving the entity read before them
+     * would put those columns back. The entity is only read for what the animal was.
+     */
+    public function reclassify(
+        CaravanEntity $caravan,
+        int $toCategoryId,
+        ?int $toSubcategoryId,
+        CategoryChangeCause $cause,
+        string $occurredOn,
+        CategoryChangeSource $source,
+        ?int $sourceId,
+        ?int $userId,
+        ?string $notes = null
+    ): void {
+        if ($caravan->getCategoryId() === $toCategoryId && $caravan->getSubcategoryId() === $toSubcategoryId) {
+            return;
+        }
+
+        $this->target($caravan, $toCategoryId, $toSubcategoryId, $cause);
+
+        $this->caravanRepository->updateCategory((int) $caravan->getId(), $toCategoryId, $toSubcategoryId);
+
+        $this->record(
+            $caravan,
+            $caravan->getCategoryId(),
+            $caravan->getSubcategoryId(),
+            $toCategoryId,
+            $toSubcategoryId,
+            $cause,
+            $occurredOn,
+            $source,
+            $sourceId,
+            $userId,
+            $notes
+        );
+    }
+
+    /**
+     * The target category and the name of its subcategory, after the checks every change obeys.
+     *
+     * @return array{0: AnimalCategoryEntity, 1: ?string}
+     *
+     * @throws DomainException
+     */
+    private function target(CaravanEntity $caravan, int $toCategoryId, ?int $toSubcategoryId, CategoryChangeCause $cause): array
+    {
+        $toCategory = $this->categoryRepository->findById($toCategoryId);
+        if ($toCategory === null) {
+            throw new DomainException("La categoría destino ID {$toCategoryId} no existe.");
+        }
+
+        $status = $caravan->getCastrationStatus();
+        if ($cause !== CategoryChangeCause::CORRECTION && !$this->castrationPolicy->allowsCategory($status, $toCategory->getCode())) {
+            throw new DomainException("{$caravan->label()} está castrado: no puede pasar a {$toCategory->getName()}.");
+        }
+
+        if ($toSubcategoryId === null) {
+            return [$toCategory, null];
+        }
+
+        foreach ($this->categoryRepository->getSubcategoriesByCategoryId($toCategoryId) as $sub) {
+            if ($sub->getId() === $toSubcategoryId) {
+                return [$toCategory, $sub->getName()];
+            }
+        }
+
+        throw new DomainException("La subcategoría ID {$toSubcategoryId} no pertenece a la categoría {$toCategory->getName()}.");
+    }
+
+    private function record(
+        CaravanEntity $caravan,
+        ?int $fromCategoryId,
+        ?int $fromSubcategoryId,
+        int $toCategoryId,
+        ?int $toSubcategoryId,
+        CategoryChangeCause $cause,
+        string $occurredOn,
+        ?CategoryChangeSource $source,
+        ?int $sourceId,
+        ?int $userId,
+        ?string $notes
+    ): void {
         $this->categoryChangeRepository->record(
-            companyId: $companyId,
-            caravanId: $caravanId,
+            companyId: $caravan->getCompanyId() ?? 0,
+            caravanId: (int) $caravan->getId(),
             fromCategoryId: $fromCategoryId,
             fromSubcategoryId: $fromSubcategoryId,
             toCategoryId: $toCategoryId,

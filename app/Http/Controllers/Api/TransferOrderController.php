@@ -16,6 +16,7 @@ use App\Core\Interfaces\ICompanyContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\TransferOrders\CancelTransferOrderRequest;
 use App\Http\Requests\TransferOrders\EmitTransferOrderRequest;
+use App\Http\Requests\TransferOrders\EmitTransferOrdersRequest;
 use App\Http\Requests\TransferOrders\ExecuteTransferOrderRequest;
 use App\Http\Requests\TransferOrders\RegisterTransferRequest;
 use App\Http\Requests\TransferOrders\TransferOrderReasonRequest;
@@ -62,6 +63,27 @@ final class TransferOrderController extends Controller
         }
 
         return response()->json(new TransferOrderResource($order), 201);
+    }
+
+    /**
+     * "Emitir orden" towards several activities: one order per destination activity, created
+     * together, all or none.
+     */
+    public function storeMany(EmitTransferOrdersRequest $request): JsonResponse
+    {
+        try {
+            $dtos = array_map(
+                fn (array $order): EmitTransferOrderDTO => EmitTransferOrderDTO::fromArray($order, $this->companyId(), $request->user()?->id),
+                array_values($request->validated()['orders'])
+            );
+            $orders = ($this->useCases->createMany)($dtos);
+        } catch (TransferOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json([
+            'orders' => array_map(fn ($order) => new TransferOrderResource($order), $orders),
+        ], 201);
     }
 
     /**

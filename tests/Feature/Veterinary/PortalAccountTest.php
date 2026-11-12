@@ -38,11 +38,12 @@ class PortalAccountTest extends VeterinaryTestCase
         $response->assertJsonPath('data.user_id', $user->id);
 
         $this->assertSame(
-            'veterinarian',
+            'VETERINARIAN',
             DB::table('company_user')
-                ->where('company_id', $this->company->id)
-                ->where('user_id', $user->id)
-                ->value('role')
+                ->join('roles', 'roles.id', '=', 'company_user.role_id')
+                ->where('company_user.company_id', $this->company->id)
+                ->where('company_user.user_id', $user->id)
+                ->value('roles.code')
         );
     }
 

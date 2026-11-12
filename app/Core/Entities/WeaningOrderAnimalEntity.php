@@ -50,8 +50,15 @@ final class WeaningOrderAnimalEntity
         /** How it was actually weaned, from its lineage. Read-only. */
         private readonly ?WeaningType $weaningTypeApplied = null,
         /** Its deviations from the plan: null = none, else whether they all were reviewed. Read-only. */
-        private readonly ?bool $deviationsReviewed = null
+        private readonly ?bool $deviationsReviewed = null,
+        /** Whether the calf has an active castration: a castrated male weans into novillito. Read-only. */
+        private readonly bool $isCastrated = false
     ) {
+    }
+
+    public function isCastrated(): bool
+    {
+        return $this->isCastrated;
     }
 
     public function hasDeviations(): bool

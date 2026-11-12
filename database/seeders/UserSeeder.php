@@ -1,7 +1,11 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Database\Seeders;
 
+use App\Core\Enums\SystemRole;
+use App\Infrastructure\Access\RoleIds;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +25,7 @@ class UserSeeder extends Seeder
             DB::statement('PRAGMA foreign_keys = OFF;');
         }
 
+        DB::table('company_user_permissions')->delete();
         DB::table('company_user')->delete();
         DB::table('users')->delete();
         DB::table('companies')->delete();
@@ -58,19 +63,22 @@ class UserSeeder extends Seeder
             'password' => Hash::make('password123'),
         ]);
 
-        // 4. Vincular al usuario con ambas empresas
+        // 4. Vincular al usuario con ambas empresas, como administrador (ADMIN). El dueño (OWNER)
+        //    es otro usuario: OwnerUserSeeder.
+        $adminRoleId = RoleIds::of(SystemRole::ADMIN);
+
         DB::table('company_user')->insert([
             [
                 'company_id' => $company1Id,
                 'user_id' => $user->id,
-                'role' => 'admin',
+                'role_id' => $adminRoleId,
                 'created_at' => now(),
                 'updated_at' => now(),
             ],
             [
                 'company_id' => $company2Id,
                 'user_id' => $user->id,
-                'role' => 'admin',
+                'role_id' => $adminRoleId,
                 'created_at' => now(),
                 'updated_at' => now(),
             ]

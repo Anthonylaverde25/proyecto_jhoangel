@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\CaravanController;
 use App\Http\Controllers\Api\ChangeCaravanCategoryController;
 use App\Http\Controllers\Api\HerdSummaryController;
+use App\Http\Controllers\Api\ListActivityMovementsController;
+use App\Http\Controllers\Api\ListReplacementHeifersController;
 use App\Http\Controllers\Api\LookupCaravansController;
 use App\Http\Controllers\Api\OperationalKpiController;
 use App\Http\Controllers\Api\PaternityController;
@@ -30,3 +32,9 @@ Route::get('/paternity/sire-options', [PaternityController::class, 'sireOptions'
 
 Route::get('/dashboard/operational-kpis', [OperationalKpiController::class, 'index']);
 Route::get('/dashboard/herd-summary', HerdSummaryController::class);
+
+// Animals moved between batches and activities, one flat row each (assistant and MCP reads).
+Route::get('/activities/movements', ListActivityMovementsController::class);
+
+// Replacement heifers of the own herd, one flat row each (assistant and MCP reads).
+Route::get('/replacement/heifers', ListReplacementHeifersController::class);

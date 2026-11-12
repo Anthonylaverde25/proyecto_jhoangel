@@ -16,11 +16,13 @@ final readonly class ExecuteExitOrderDTO
         public array $lines,
         public ?ExitDteDTO $dte = null,
         public ?int $exitBatchId = null,
+        /** Who runs the load without the sales permission keeps the $/kg agreed at issue (no prices of their own). */
+        public bool $keepAgreedPrices = false,
     ) {
     }
 
     /** @param array<string, mixed> $data */
-    public static function fromArray(int $orderId, array $data, int $companyId, ?int $userId): self
+    public static function fromArray(int $orderId, array $data, int $companyId, ?int $userId, bool $keepAgreedPrices = false): self
     {
         return new self(
             $orderId,
@@ -30,6 +32,7 @@ final readonly class ExecuteExitOrderDTO
             ExitLineDTO::listFromArray($data['lines'] ?? []),
             ExitDteDTO::fromArray($data['dte'] ?? null),
             isset($data['exit_batch_id']) ? (int) $data['exit_batch_id'] : null,
+            $keepAgreedPrices,
         );
     }
 }

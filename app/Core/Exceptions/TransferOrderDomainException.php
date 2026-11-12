@@ -35,14 +35,6 @@ class TransferOrderDomainException extends DomainException
         return new self('La orden de transferencia no existe.', 'TRANSFER_ORDER_NOT_FOUND');
     }
 
-    public static function sourceBatchHasActiveOrder(string $code, string $statusLabel): self
-    {
-        return new self(
-            "El lote ya tiene la orden {$code} ({$statusLabel}). Ejecutala, cerrala o anulala antes de crear otra.",
-            'SOURCE_BATCH_HAS_ACTIVE_ORDER'
-        );
-    }
-
     public static function domainError(string $message, string $code = 'TRANSFER_ORDER_ERROR'): self
     {
         return new self($message, $code);

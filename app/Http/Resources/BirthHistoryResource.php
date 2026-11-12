@@ -37,6 +37,7 @@ class BirthHistoryResource extends JsonResource
             'calf_batch_id'         => $this->resource->getCalfBatchId(),
             'calf_category_id'      => $this->resource->getCalfCategoryId(),
             'calf_subcategory_id'   => $this->resource->getCalfSubcategoryId(),
+            'calf_is_castrated'     => $this->resource->isCalfCastrated(),
             'mother_batch_id'       => $this->resource->getMotherBatchId(),
             'mother_batch_name'     => $this->resource->getMotherBatchName(),
             // A calf pending in an open order cannot be ordered or weaned by another one.

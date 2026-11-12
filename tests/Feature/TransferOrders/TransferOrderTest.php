@@ -67,26 +67,28 @@ class TransferOrderTest extends VeterinaryTestCase
         $firstOrder = $this->emitSingle($this->animals(['TR-S1']), ['target_batch_id' => $target->id]);
         $first = $firstOrder->json('code');
         $this->assertStringStartsWith('TR-' . now()->format('Ymd') . '-', $first);
-        // The batch holds one active order at a time: free it before the second.
-        $this->apiAs('POST', '/transfer-orders/' . $firstOrder->json('id') . '/cancel', ['reason' => 'Prueba de secuencia'])->assertStatus(200);
         $second = $this->emitSingle($this->animals(['TR-S2']), ['target_batch_id' => $target->id])->json('code');
 
         $this->assertSame(substr($first, 0, -4) . '0002', $second);
     }
 
-    public function test_a_batch_with_an_issued_order_refuses_a_second_one(): void
+    public function test_a_batch_may_hold_several_open_orders_but_an_animal_only_one(): void
     {
-        $animals = $this->animals(['TR-D1', 'TR-D2']);
+        [$first, $second, $third] = $this->animals(['TR-D1', 'TR-D2', 'TR-D3']);
         $target = $this->existingBatch('Recría Destino Doble');
 
-        $code = $this->emitSingle($animals, ['target_batch_id' => $target->id])->assertStatus(201)->json('code');
+        $code = $this->emitSingle([$first, $second], ['target_batch_id' => $target->id])->assertStatus(201)->json('code');
 
-        $this->emitSingle($animals, ['target_batch_id' => $target->id], false)
+        // Other animals of the same batch: a second open order is fine.
+        $this->emitSingle([$third], ['target_batch_id' => $target->id])->assertStatus(201);
+
+        // An animal already in an open order is refused, whatever the batch.
+        $this->emitSingle([$first], ['target_batch_id' => $target->id])
             ->assertStatus(422)
-            ->assertJsonPath('code', 'SOURCE_BATCH_HAS_ACTIVE_ORDER')
-            ->assertJsonPath('message', "El lote ya tiene la orden {$code} (Emitida). Ejecutala, cerrala o anulala antes de crear otra.");
+            ->assertJsonPath('code', 'ANIMAL_IN_OPEN_ORDER');
 
-        $this->assertSame(1, TransferOrder::where('source_batch_id', $this->source->id)->count());
+        $this->assertSame(2, TransferOrder::where('source_batch_id', $this->source->id)->count());
+        $this->assertStringContainsString($code, (string) $this->emitSingle([$second], ['target_batch_id' => $target->id])->json('message'));
     }
 
     public function test_an_executed_order_frees_the_batch_for_a_new_one(): void
@@ -169,21 +171,61 @@ class TransferOrderTest extends VeterinaryTestCase
         $this->apiAs('POST', "/transfer-orders/{$id}/execute")->assertStatus(422)->assertJsonPath('code', 'TRANSFER_ORDER_NOT_EXECUTABLE');
     }
 
-    public function test_a_draft_also_holds_the_batch_and_is_issued_later(): void
+    public function test_drafts_commit_nothing_and_the_first_issued_takes_the_animals(): void
     {
         $animals = $this->animals(['TR-K1', 'TR-K2']);
         $target = $this->existingBatch('Recría Compartida TR');
 
         $first = $this->emitSingle($animals, ['target_batch_id' => $target->id], false)->assertStatus(201)->json('id');
-
-        $this->emitSingle($animals, ['target_batch_id' => $target->id], false)
-            ->assertStatus(422)
-            ->assertJsonPath('code', 'SOURCE_BATCH_HAS_ACTIVE_ORDER');
+        $second = $this->emitSingle($animals, ['target_batch_id' => $target->id], false)->assertStatus(201)->json('id');
 
         $issued = $this->apiAs('POST', "/transfer-orders/{$first}/issue");
         $issued->assertStatus(200);
         $this->assertSame('ISSUED', $issued->json('status'));
         $this->assertNotNull($issued->json('emitted_at'));
+
+        $this->apiAs('POST', "/transfer-orders/{$second}/issue")
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'ANIMAL_IN_OPEN_ORDER');
+    }
+
+    public function test_orders_emitted_together_are_born_all_or_none(): void
+    {
+        [$heifer, $steer] = $this->animals(['TR-B1', 'TR-B2']);
+        $recria = $this->existingBatch('Recría Lote B');
+        $invernada = Batch::create([
+            'company_id' => $this->company->id,
+            'name' => 'Invernada Lote B',
+            'activity_id' => $this->activityId('INVERNADA'),
+            'batch_type_id' => $this->operationalTypeId,
+            'is_confined' => false,
+            'is_active' => true,
+        ]);
+        $toInvernada = fn (array $animals): array => [
+            ...$this->singlePayload($animals, ['target_batch_id' => $invernada->id], true),
+            'destination_activity_id' => $this->activityId('INVERNADA'),
+        ];
+
+        // The same animal in both: the second order is refused and the first is not left behind.
+        $this->apiAs('POST', '/transfer-orders/batch', ['orders' => [
+            $this->singlePayload([$heifer], ['target_batch_id' => $recria->id], true),
+            $toInvernada([$heifer]),
+        ]])->assertStatus(422)->assertJsonPath('code', 'ANIMAL_IN_OPEN_ORDER');
+
+        $this->assertSame(0, TransferOrder::where('source_batch_id', $this->source->id)->count());
+
+        $response = $this->apiAs('POST', '/transfer-orders/batch', ['orders' => [
+            $this->singlePayload([$heifer], ['target_batch_id' => $recria->id], true),
+            $toInvernada([$steer]),
+        ]]);
+
+        $response->assertStatus(201);
+        $this->assertCount(2, $response->json('orders'));
+        $this->assertSame(['ISSUED', 'ISSUED'], array_column($response->json('orders'), 'status'));
+        $this->assertSame(
+            [$this->activityId('RECRIA'), $this->activityId('INVERNADA')],
+            TransferOrder::where('source_batch_id', $this->source->id)->orderBy('id')->pluck('destination_activity_id')->map(fn ($id) => (int) $id)->all()
+        );
     }
 
     public function test_a_draft_is_rewritten_and_an_issued_order_is_not(): void

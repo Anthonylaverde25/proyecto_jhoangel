@@ -40,10 +40,11 @@ interface IWeaningOrderRepository
 
     /**
      * Each calf of the list that belongs to the company: where it is, its sex, whether it is still
-     * nursing and when it was born. What an order is checked against before it commits a calf.
+     * nursing, when it was born and whether it has an active castration. What an order is checked
+     * against before it commits a calf.
      *
      * @param int[] $caravanIds
-     * @return array<int, array{identification: ?string, label: string, death_date: ?string, batch_id: ?int, sex: string, is_nursing: ?bool, birth_date: ?string}> caravan id => facts (identification null: the calf waits for its tag)
+     * @return array<int, array{identification: ?string, label: string, death_date: ?string, batch_id: ?int, sex: string, is_nursing: ?bool, birth_date: ?string, is_castrated: bool, category_id: ?int, subcategory_id: ?int}> caravan id => facts (identification null: the calf waits for its tag)
      */
     public function calfFacts(array $caravanIds, int $companyId): array;
 }

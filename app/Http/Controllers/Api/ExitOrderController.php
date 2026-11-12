@@ -10,6 +10,8 @@ use App\Application\DTOs\ExitOrders\IssueExitOrderDTO;
 use App\Application\DTOs\ExitOrders\RegisterExitDTO;
 use App\Application\Services\ExitBatchResolver;
 use App\Application\UseCases\ExitOrders\ExitOrderUseCases;
+use App\Core\Access\Permission;
+use App\Core\Interfaces\IAccessControl;
 use App\Core\Entities\BatchEntity;
 use App\Core\Entities\ExitOrderEntity;
 use App\Core\Enums\ExitOrderKind;
@@ -98,7 +100,13 @@ final class ExitOrderController extends Controller
 
     public function execute(ExecuteExitOrderRequest $request, int $id): JsonResponse
     {
-        $dto = ExecuteExitOrderDTO::fromArray($id, $request->validated(), $this->activeCompanyId(), $request->user()?->id);
+        $dto = ExecuteExitOrderDTO::fromArray(
+            $id,
+            $request->validated(),
+            $this->activeCompanyId(),
+            $request->user()?->id,
+            keepAgreedPrices: !app(IAccessControl::class)->can(Permission::SALES_WRITE),
+        );
 
         return $this->order(($this->useCases->execute)($dto));
     }

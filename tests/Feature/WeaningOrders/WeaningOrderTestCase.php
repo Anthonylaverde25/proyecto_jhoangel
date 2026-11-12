@@ -156,4 +156,17 @@ abstract class WeaningOrderTestCase extends VeterinaryTestCase
     {
         return (bool) CaravanLineage::where('caravan_id', $calf->id)->value('is_nursing');
     }
+
+    /** An active castration on the calf: castrated, a male weans into novillito instead of torito. */
+    protected function castrate(Caravan $calf): void
+    {
+        \Illuminate\Support\Facades\DB::table('caravan_castrations')->insert([
+            'company_id' => $calf->company_id,
+            'caravan_id' => $calf->id,
+            'castrated_on' => now()->subDays(10)->toDateString(),
+            'from_category_id' => $calf->category_id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
 }

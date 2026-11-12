@@ -76,6 +76,19 @@ class EloquentBatchRepository implements IBatchRepository
             ->all();
     }
 
+    public function findActiveNamesByCompanyId(int $companyId): array
+    {
+        return Batch::withoutGlobalScope('company')
+            ->where('company_id', $companyId)
+            ->where('is_active', true)
+            ->where('is_system', false)
+            ->orderBy('name')
+            ->pluck('name')
+            ->map(fn ($name): string => (string) $name)
+            ->values()
+            ->all();
+    }
+
     public function findByFarmId(int $farmId, ?string $batchType = null): array
     {
         $query = Batch::with($this->relations)->withPendingIdentification()->withNursingCalves()->withBullsOnService()->where('farm_id', $farmId);

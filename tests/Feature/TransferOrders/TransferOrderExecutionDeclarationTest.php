@@ -122,6 +122,7 @@ class TransferOrderExecutionDeclarationTest extends VeterinaryTestCase
         $male = $this->animal('EXE-C1', 'M', 'TERNERO');
         $female = $this->animal('EXE-C2', 'H', 'TERNERO');
         $keeps = $this->animal('EXE-C3', 'M', 'TERNERO');
+        $this->registerCastration($male);
         $orderId = $this->issue([$male, $female, $keeps], $this->recria, 'AT_CHUTE');
 
         $this->execute($orderId, ['animals' => [
@@ -137,13 +138,14 @@ class TransferOrderExecutionDeclarationTest extends VeterinaryTestCase
     public function test_choosing_another_cs_than_the_declared_one_warns(): void
     {
         $animal = $this->animal('EXE-C4', 'M', 'TERNERO');
+        $this->registerCastration($animal);
         $orderId = $this->issue([$animal], $this->recria, 'DECLARED', [$animal->id => $this->categoryId('NOVILLITO')]);
 
-        $response = $this->execute($orderId, ['animals' => [['caravan_id' => $animal->id, 'category_id' => $this->categoryId('TORITO')]]]);
+        $response = $this->execute($orderId, ['animals' => [['caravan_id' => $animal->id, 'category_id' => $this->categoryId('NOVILLO')]]]);
 
         $response->assertStatus(201);
         $this->assertContains('CATEGORY_DIFFERS_FROM_ORDER', $this->warningCodes($response));
-        $this->assertSame($this->categoryId('TORITO'), (int) $animal->fresh()->category_id);
+        $this->assertSame($this->categoryId('NOVILLO'), (int) $animal->fresh()->category_id);
     }
 
     // ------------------------------------------------------------------ pregnancy

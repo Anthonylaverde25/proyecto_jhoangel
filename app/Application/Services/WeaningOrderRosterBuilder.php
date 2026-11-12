@@ -8,12 +8,16 @@ use App\Application\DTOs\Cact01\Cact01SubmissionDTO;
 use App\Application\DTOs\WeaningOrders\EmitWeaningOrderDTO;
 use App\Core\Entities\WeaningOrderAnimalEntity;
 use App\Core\Entities\WeaningOrderDestinationEntity;
+use App\Core\Enums\AnimalSex;
 use App\Core\Enums\TransferOrderCategoryMode;
 use App\Core\Exceptions\WeaningOrderDomainException;
 use App\Core\Interfaces\IActivityRepository;
+use App\Core\Interfaces\IAnimalCategoryRepository;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\IBatchTypeRepository;
 use App\Core\Interfaces\IWeaningOrderRepository;
+use App\Core\Services\BatchCategoryFit;
+use App\Core\Services\CategoryTransitionPolicy;
 use App\Core\ValueObjects\TerminalBatchTypes;
 
 /**
@@ -22,8 +26,8 @@ use App\Core\ValueObjects\TerminalBatchTypes;
  *
  * A calf may be left without a weaning batch (it is decided at the chute), and a batch to be
  * created may leave its management system for the scan to ask. What cannot be left open is that
- * every calf is a nursing calf of the company, and that every batch named is a weaning batch of
- * the destination activity.
+ * every calf is a nursing calf of the company, and that every batch named lives in the order's
+ * destination activity — which the batches themselves say: one order, one activity.
  *
  * Used by creating, by rewriting a draft, by issuing it and by registering, so all of them agree on
  * what a valid weaning order is.
@@ -42,7 +46,9 @@ final class WeaningOrderRosterBuilder
         private readonly IBatchTypeRepository $batchTypeRepository,
         private readonly IActivityRepository $activityRepository,
         private readonly CategoryTargetValidator $categoryTargets,
-        private readonly OpenOrderCommitmentChecker $commitments
+        private readonly OpenOrderCommitmentChecker $commitments,
+        private readonly IAnimalCategoryRepository $categoryRepository,
+        private readonly CategoryTransitionPolicy $transitionPolicy = new CategoryTransitionPolicy()
     ) {
     }
 
@@ -70,6 +76,207 @@ final class WeaningOrderRosterBuilder
         return (int) $activityId;
     }
 
+    /** Which batch types receive which categories, for the company's catalog. */
+    public function categoryFit(int $companyId): BatchCategoryFit
+    {
+        return new BatchCategoryFit($this->batchTypeRepository->findAllActiveByCompany($companyId));
+    }
+
+    /**
+     * Every calf goes to a batch that receives the category it will have: the one the order
+     * declares, or its own when it keeps it. A new weaning batch, and the general types
+     * (Destete, Operativo), receive any. An order that decides the category at the chute is
+     * checked when it is executed, once the category is known.
+     *
+     * @param WeaningOrderDestinationEntity[] $destinations
+     * @param WeaningOrderAnimalEntity[] $animals
+     * @param array<int, array{label: string, batch_id: ?int, category_id?: ?int, subcategory_id?: ?int}> $facts
+     *
+     * @throws WeaningOrderDomainException
+     */
+    private function assertDestinationsTakeTheCalves(array $destinations, array $animals, array $facts, int $companyId): void
+    {
+        $byKey = [];
+        foreach ($destinations as $destination) {
+            $byKey[$destination->getKey()] = $destination;
+        }
+
+        $fit = null;
+        $refused = [];
+
+        foreach ($animals as $animal) {
+            $destination = $byKey[$animal->getDestinationKey() ?? ''] ?? null;
+            $fact = $facts[$animal->getCaravanId()] ?? null;
+
+            if ($destination === null || $fact === null || $destination->isNewBatch()) {
+                continue;
+            }
+
+            $batchId = $destination->staysInPlace() ? $fact['batch_id'] : $destination->getTargetBatchId();
+            $batch = $batchId !== null ? $this->batchRepository->findById($batchId) : null;
+
+            [$categoryId, $subcategoryId] = $animal->hasTargetCategory()
+                ? [(int) $animal->getTargetCategoryId(), $animal->getTargetSubcategoryId()]
+                : [$fact['category_id'] ?? null, $fact['subcategory_id'] ?? null];
+
+            if ($batch === null || $categoryId === null) {
+                continue;
+            }
+
+            $fit ??= $this->categoryFit($companyId);
+
+            if (!$fit->accepts($batch->getBatchTypeId(), $categoryId, $subcategoryId)) {
+                $refused[] = "{$fact['label']}: el lote '{$batch->getName()}' es de {$fit->typeName($batch->getBatchTypeId())}, que no recibe "
+                    . $this->pairName($categoryId, $subcategoryId);
+            }
+        }
+
+        if ($refused !== []) {
+            throw WeaningOrderDomainException::domainError(implode('. ', $refused) . '.', 'BATCH_DOES_NOT_TAKE_CATEGORY');
+        }
+    }
+
+    /** "Vaquillona / Vaquillona de Reposición", the way the messages name a C/S. */
+    public function pairName(int $categoryId, ?int $subcategoryId): string
+    {
+        return (new CategoryPairNamer($this->categoryRepository))->name($categoryId, $subcategoryId);
+    }
+
+    /**
+     * What the screen decided, split by destination activity: one order per activity, like every
+     * movement. Calves going to one activity are one order, as before.
+     *
+     * A calf whose batch is decided at the chute cannot be split: it is refused when the batches
+     * belong to several activities, because nobody knows yet which order it belongs to.
+     *
+     * @return list<EmitWeaningOrderDTO>
+     *
+     * @throws WeaningOrderDomainException
+     */
+    public function splitByActivity(EmitWeaningOrderDTO $dto): array
+    {
+        $weaningActivityId = $this->destinationActivityId($dto->companyId);
+        $activityByKey = [];
+        $destinationsByActivity = [];
+
+        foreach ($dto->destinations as $destination) {
+            $activityId = $this->activityOfDestination($destination, $weaningActivityId);
+            $activityByKey[$destination['key']] = $activityId;
+            $destinationsByActivity[$activityId][] = $destination;
+        }
+
+        if (count($destinationsByActivity) <= 1) {
+            return [$dto];
+        }
+
+        $animalsByActivity = [];
+        foreach ($dto->animals as $animal) {
+            $activityId = $activityByKey[$animal['destination_key'] ?? ''] ?? null;
+
+            if ($activityId === null) {
+                throw WeaningOrderDomainException::domainError(
+                    'Los lotes de destino son de actividades distintas y cada actividad es una orden: asigná el lote de cada cría.',
+                    'MIXED_DESTINATION_ACTIVITIES'
+                );
+            }
+
+            $animalsByActivity[$activityId][] = $animal;
+        }
+
+        $split = [];
+        foreach ($destinationsByActivity as $activityId => $destinations) {
+            $animals = $animalsByActivity[$activityId] ?? [];
+
+            if ($animals === []) {
+                continue;
+            }
+
+            // A declared order whose part names no new category (its calves keep theirs) is, for
+            // that activity, an order that keeps the category.
+            $declares = array_filter($animals, fn (array $a) => ($a['target_category_id'] ?? null) !== null || ($a['target_subcategory_id'] ?? null) !== null);
+            $mode = $dto->categoryMode === TransferOrderCategoryMode::DECLARED && $declares === [] ? TransferOrderCategoryMode::KEEP : null;
+
+            $split[] = $dto->withRoster($destinations, $animals, $mode);
+        }
+
+        return $split;
+    }
+
+    /**
+     * The activity one destination lives in: an existing batch says its own (a weaning batch from
+     * before batch types had one has none: it is Cría); a new weaning batch, or calves weaned where
+     * they stand, are in Cría. A batch that does not exist is reported by destinations().
+     *
+     * @param array<string, mixed> $destination
+     */
+    private function activityOfDestination(array $destination, int $weaningActivityId): int
+    {
+        $targetBatchId = $destination['target_batch_id'] ?? null;
+
+        if (($destination['stays_in_place'] ?? false) || $targetBatchId === null) {
+            return $weaningActivityId;
+        }
+
+        return $this->batchRepository->findById((int) $targetBatchId)?->getActivityId() ?? $weaningActivityId;
+    }
+
+    /**
+     * The stage the calves of an order go to, read from where they go: an existing batch says its
+     * own activity; a new weaning batch, or calves weaned where they stand, stay in the weaning
+     * batches' one (Cría). One order goes to one activity, like every movement: batches of two
+     * activities are two orders.
+     *
+     * @param list<array<string, mixed>> $rawDestinations
+     *
+     * @throws WeaningOrderDomainException
+     */
+    public function destinationActivityFor(array $rawDestinations, int $companyId): int
+    {
+        $weaningActivityId = $this->destinationActivityId($companyId);
+        /** @var array<int, list<string>> $batchesByActivity */
+        $batchesByActivity = [];
+
+        foreach ($rawDestinations as $destination) {
+            $targetBatchId = $destination['target_batch_id'] ?? null;
+
+            if (($destination['stays_in_place'] ?? false) || $targetBatchId === null) {
+                $batchesByActivity[$weaningActivityId][] = ($destination['stays_in_place'] ?? false)
+                    ? WeaningOrderDestinationEntity::STAY_LABEL
+                    : (string) ($destination['new_batch_name'] ?? $destination['label'] ?? 'lote de destete nuevo');
+                continue;
+            }
+
+            // A batch that does not exist is reported by destinations(), with its own message.
+            $batch = $this->batchRepository->findById((int) $targetBatchId);
+            if ($batch === null) {
+                continue;
+            }
+
+            // A weaning batch from before batch types had an activity has none: it is still Cría.
+            $batchesByActivity[$batch->getActivityId() ?? $weaningActivityId][] = $batch->getName();
+        }
+
+        if (count($batchesByActivity) > 1) {
+            $names = [];
+            foreach ($this->activityRepository->findAll($companyId) as $activity) {
+                $names[(int) $activity->getId()] = $activity->getName();
+            }
+
+            $parts = [];
+            foreach ($batchesByActivity as $activityId => $batches) {
+                $parts[] = ($names[$activityId] ?? 'otra actividad') . ': ' . implode(', ', array_unique($batches));
+            }
+
+            throw WeaningOrderDomainException::domainError(
+                'Los lotes de destino son de actividades distintas (' . implode('; ', $parts) . '). '
+                . 'Una orden de destete va a una sola actividad: hacé una orden por actividad.',
+                'MIXED_DESTINATION_ACTIVITIES'
+            );
+        }
+
+        return array_key_first($batchesByActivity) ?? $weaningActivityId;
+    }
+
     public function weaningBatchTypeId(int $companyId): ?int
     {
         return $this->batchTypeRepository->findByCodeAndCompany(self::WEANING_BATCH_TYPE, $companyId)?->getId();
@@ -82,9 +289,13 @@ final class WeaningOrderRosterBuilder
      */
     public function build(EmitWeaningOrderDTO $dto, int $destinationActivityId): array
     {
-        [$destinations, $orderKeyByScreenKey] = $this->destinations($dto->destinations, $destinationActivityId);
+        [$destinations, $orderKeyByScreenKey] = $this->destinations($dto->destinations, $destinationActivityId, $this->destinationActivityId($dto->companyId));
         $facts = $this->assertNursingCalves(array_column($dto->animals, 'caravan_id'), $dto->companyId);
         $animals = $this->animals($dto, $orderKeyByScreenKey, $this->targetCategories($dto, $facts), $facts);
+
+        if ($dto->categoryMode !== TransferOrderCategoryMode::AT_CHUTE) {
+            $this->assertDestinationsTakeTheCalves($destinations, $animals, $facts, $dto->companyId);
+        }
 
         return [$destinations, $animals];
     }
@@ -180,7 +391,7 @@ final class WeaningOrderRosterBuilder
      *
      * @throws WeaningOrderDomainException
      */
-    public function destinations(array $raw, int $destinationActivityId): array
+    public function destinations(array $raw, int $destinationActivityId, ?int $weaningActivityId = null): array
     {
         $destinations = [];
         $orderKeyByScreenKey = [];
@@ -198,6 +409,14 @@ final class WeaningOrderRosterBuilder
             }
 
             if ($staysInPlace) {
+                // Weaned where they stand, the calves stay in their breeding batch: in Cría.
+                if ($weaningActivityId !== null && $destinationActivityId !== $weaningActivityId) {
+                    throw WeaningOrderDomainException::domainError(
+                        '«' . WeaningOrderDestinationEntity::STAY_LABEL . '» deja las crías en Cría, y la orden va a otra actividad.',
+                        'DESTINATION_ACTIVITY_MISMATCH'
+                    );
+                }
+
                 $label = WeaningOrderDestinationEntity::STAY_LABEL;
             } elseif ($hasExisting) {
                 $batch = $this->batchRepository->findById((int) $destination['target_batch_id']);
@@ -212,16 +431,25 @@ final class WeaningOrderRosterBuilder
                     throw WeaningOrderDomainException::domainError("El lote '{$batch->getName()}' no puede recibir crías destetadas.", 'NOT_A_WEANING_DESTINATION');
                 }
 
-                // A weaning batch from before batch types had an activity has none: it is still a weaning batch.
-                if ($batch->getBatchTypeCode() === self::WEANING_BATCH_TYPE && $batch->getActivityId() !== null && (int) $batch->getActivityId() !== $destinationActivityId) {
+                // Every batch lives in the order's activity. A weaning batch from before batch types
+                // had an activity has none: it is still a weaning batch.
+                if ($batch->getActivityId() !== null && (int) $batch->getActivityId() !== $destinationActivityId) {
                     throw WeaningOrderDomainException::domainError(
-                        "El lote '{$batch->getName()}' no es de la actividad de los lotes de destete.",
+                        "El lote '{$batch->getName()}' es de {$batch->getActivityName()}, no de la actividad de destino de la orden. Una orden de destete va a una sola actividad.",
                         'DESTINATION_ACTIVITY_MISMATCH'
                     );
                 }
 
                 $label = $batch->getName();
             } else {
+                // A new batch is created as a weaning batch, which lives in Cría.
+                if ($weaningActivityId !== null && $destinationActivityId !== $weaningActivityId) {
+                    throw WeaningOrderDomainException::domainError(
+                        "El lote nuevo '{$destination['new_batch_name']}' sería un lote de destete, que es de Cría, y la orden va a otra actividad. Elegí un lote existente de esa actividad.",
+                        'DESTINATION_ACTIVITY_MISMATCH'
+                    );
+                }
+
                 $label = (string) $destination['new_batch_name'];
                 // Only another weaning batch blocks the name: one of another type can never be the
                 // destination, so sharing its name is advised against, not forbidden.
@@ -293,7 +521,50 @@ final class WeaningOrderRosterBuilder
             );
         }
 
+        $this->assertWeaningStage($targets, $facts);
+
         return $targets;
+    }
+
+    /**
+     * A weaned calf stays a calf or takes the stage right after it, never an adult category; a male
+     * takes the one its castration allows (novillito if castrated, torito if entire).
+     *
+     * @param array<int, array{0: int, 1: ?int}> $targets
+     * @param array<int, array{label: string, sex: string, is_castrated?: bool}> $facts
+     *
+     * @throws WeaningOrderDomainException
+     */
+    private function assertWeaningStage(array $targets, array $facts): void
+    {
+        $refused = [];
+
+        foreach ($targets as $caravanId => [$categoryId]) {
+            $category = $this->categoryRepository->findById($categoryId);
+            $sex = AnimalSex::tryFrom($facts[$caravanId]['sex'] ?? '');
+
+            if ($category === null || $sex === null) {
+                continue;
+            }
+
+            $refusal = $this->transitionPolicy->weaningRefusal(
+                $sex,
+                $category->getCode(),
+                $category->getName(),
+                (bool) ($facts[$caravanId]['is_castrated'] ?? false)
+            );
+
+            if ($refusal !== null) {
+                $refused[] = ($facts[$caravanId]['label'] ?? "#{$caravanId}") . ": {$refusal}";
+            }
+        }
+
+        if ($refused !== []) {
+            throw WeaningOrderDomainException::domainError(
+                implode('. ', $refused) . '.',
+                'CATEGORY_NOT_ALLOWED_AT_WEANING'
+            );
+        }
     }
 
     /**

@@ -8,6 +8,7 @@ final class TransferOrderUseCases
 {
     public function __construct(
         public readonly CreateTransferOrderUseCase $create,
+        public readonly CreateTransferOrdersUseCase $createMany,
         public readonly UpdateTransferOrderDraftUseCase $updateDraft,
         public readonly IssueTransferOrderUseCase $issue,
         public readonly GetTransferOrderUseCase $get,

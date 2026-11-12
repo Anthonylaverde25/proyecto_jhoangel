@@ -66,5 +66,12 @@ interface IBatchRepository
     public function getWeights(int $batchId): array;
 
     public function findSystemBatchByType(string $typeCode): ?BatchEntity;
+
+    /**
+     * Active non-system batch names for a given company (used for speech-to-text vocabulary hints).
+     *
+     * @return list<string>
+     */
+    public function findActiveNamesByCompanyId(int $companyId): array;
 }
 

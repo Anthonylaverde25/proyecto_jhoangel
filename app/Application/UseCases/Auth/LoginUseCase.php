@@ -6,6 +6,8 @@ namespace App\Application\UseCases\Auth;
 
 use App\Application\DTOs\UserAuthResult;
 use App\Application\Mappers\UserMapper;
+use App\Core\Entities\CompanyEntity;
+use App\Core\Interfaces\IAccessControl;
 use App\Core\Interfaces\ICompanyRepository;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
@@ -14,7 +16,8 @@ use Illuminate\Validation\ValidationException;
 class LoginUseCase
 {
     public function __construct(
-        private readonly ICompanyRepository $companyRepository
+        private readonly ICompanyRepository $companyRepository,
+        private readonly IAccessControl $accessControl,
     ) {}
 
     public function __invoke(array $credentials): UserAuthResult
@@ -28,8 +31,7 @@ class LoginUseCase
         /** @var User $userModel */
         $userModel = Auth::user();
         
-        // Cargar empresas
-        $companies = $this->companyRepository->getForUser($userModel->id);
+        $companies = $this->getCompaniesForUser($userModel->id);
         
         // Crear Token
         $token = $userModel->createToken('auth_token')->plainTextToken;
@@ -44,8 +46,20 @@ class LoginUseCase
         );
     }
 
+    /**
+     * The member's companies, each with the role and the effective permissions it holds there,
+     * so the SPA can mirror what the API allows in whichever company is active.
+     *
+     * @return list<CompanyEntity>
+     */
     public function getCompaniesForUser(int $userId): array
     {
-        return $this->companyRepository->getForUser($userId);
+        $companies = $this->companyRepository->getForUser($userId);
+
+        foreach ($companies as $company) {
+            $company->setPermissions($this->accessControl->permissionsFor($userId, (int) $company->getId())->toArray());
+        }
+
+        return $companies;
     }
 }

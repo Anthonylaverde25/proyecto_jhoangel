@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Application\DTOs\CreatePartnerDTO;
 use App\Application\DTOs\PartnerContactDTO;
 use App\Application\DTOs\UpdatePartnerDTO;
+use App\Application\Services\Access\PartnerAccess;
 use App\Application\UseCases\Partners\PartnerUseCases;
 use App\Core\Enums\PartnerRole;
 use App\Core\Exceptions\PartnerException;
@@ -31,7 +32,8 @@ class ProviderController extends Controller
     private const LEGACY_CONTACT_NAME = 'Principal';
 
     public function __construct(
-        private readonly PartnerUseCases $partners
+        private readonly PartnerUseCases $partners,
+        private readonly PartnerAccess $access,
     ) {
     }
 
@@ -44,12 +46,15 @@ class ProviderController extends Controller
             default => PartnerRole::supplierRoles(),
         };
 
-        return response()->json(PartnerResource::collection(($this->partners->list)($roles)));
+        return response()->json(PartnerResource::collection(($this->partners->list)($this->access->visibleRoles($roles))));
     }
 
     public function show(int $id): JsonResponse
     {
-        return response()->json(new PartnerResource(($this->partners->find)($id)));
+        $partner = ($this->partners->find)($id);
+        $this->access->assertCanSee($partner);
+
+        return response()->json(new PartnerResource($partner));
     }
 
     public function store(CreateProviderRequest $request): JsonResponse
@@ -59,6 +64,7 @@ class ProviderController extends Controller
         if ($roles === []) {
             throw PartnerException::withoutRole();
         }
+        $this->access->assertCanCreateWith($roles);
         $data['roles'] = array_map(fn (PartnerRole $role) => $role->value, $roles);
         if (self::filled($data['phone'] ?? null)) {
             $data['contact'] = ['name' => self::LEGACY_CONTACT_NAME, 'phone' => $data['phone'], 'email' => $data['email'] ?? null];
@@ -74,6 +80,7 @@ class ProviderController extends Controller
     {
         $companyId = $this->activeCompanyId();
         $data = $request->validated();
+        $this->access->assertCanEdit(($this->partners->find)($id));
         $partner = ($this->partners->update)($id, UpdatePartnerDTO::fromArray($data), $companyId);
 
         if (self::filled($data['phone'] ?? null)) {
@@ -100,12 +107,10 @@ class ProviderController extends Controller
         $companyId = $this->activeCompanyId();
         $current = ($this->partners->find)($id);
         $customer = array_values(array_filter($current->getRoles(), fn (PartnerRole $role) => $role->isCustomer()));
+        $next = [...self::supplierRoles($request->boolean('supplies_livestock'), $request->boolean('supplies_items')), ...$customer];
+        $this->access->assertCanChangeRoles($current, $next);
 
-        $entity = ($this->partners->updateRoles)(
-            $id,
-            [...self::supplierRoles($request->boolean('supplies_livestock'), $request->boolean('supplies_items')), ...$customer],
-            $companyId
-        );
+        $entity = ($this->partners->updateRoles)($id, $next, $companyId);
 
         return response()->json(new PartnerResource($entity));
     }

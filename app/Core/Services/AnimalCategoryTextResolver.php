@@ -50,7 +50,7 @@ final class AnimalCategoryTextResolver
             ];
 
             foreach ($category->getSubcategories() as $subcategory) {
-                $short = self::shortSubcategoryName($category, $subcategory);
+                $short = self::shortSubcategoryName($category->getName(), $subcategory->getName());
                 $subStrings = [
                     self::normalize($subcategory->getName()),
                     self::normalize($subcategory->getCode()),
@@ -79,9 +79,15 @@ final class AnimalCategoryTextResolver
      */
     public static function label(AnimalCategoryEntity $category, ?AnimalSubcategoryEntity $subcategory): string
     {
-        return $subcategory === null
-            ? $category->getName()
-            : $category->getName() . ' / ' . self::shortSubcategoryName($category, $subcategory);
+        return self::labelOf($category->getName(), $subcategory?->getName());
+    }
+
+    /** The same label from plain names, for read models that never load the entities. */
+    public static function labelOf(string $category, ?string $subcategory): string
+    {
+        return $subcategory === null || trim($subcategory) === ''
+            ? $category
+            : $category . ' / ' . self::shortSubcategoryName($category, $subcategory);
     }
 
     /**
@@ -183,7 +189,7 @@ final class AnimalCategoryTextResolver
                 return $this->matchesLoosely($right, [
                     self::normalize($subcategory->getName()),
                     self::normalize($subcategory->getCode()),
-                    self::normalize(self::shortSubcategoryName($option['category'], $subcategory)),
+                    self::normalize(self::shortSubcategoryName($option['category']->getName(), $subcategory->getName())),
                 ]);
             }
         ));
@@ -281,10 +287,10 @@ final class AnimalCategoryTextResolver
      * "Vaquillona de Reposición" is written "Reposición" under the Vaquillona category: the
      * category's first word, and a "de" after it, add nothing once the category is known.
      */
-    private static function shortSubcategoryName(AnimalCategoryEntity $category, AnimalSubcategoryEntity $subcategory): string
+    private static function shortSubcategoryName(string $category, string $subcategory): string
     {
-        $name = trim($subcategory->getName());
-        $prefix = self::firstWord($category->getName());
+        $name = trim($subcategory);
+        $prefix = self::firstWord($category);
 
         if ($prefix !== '' && mb_stripos($name, $prefix . ' ') === 0) {
             $name = trim(mb_substr($name, mb_strlen($prefix)));
@@ -294,7 +300,7 @@ final class AnimalCategoryTextResolver
             }
         }
 
-        return $name !== '' ? $name : $subcategory->getName();
+        return $name !== '' ? $name : $subcategory;
     }
 
     private static function firstWord(string $value): string

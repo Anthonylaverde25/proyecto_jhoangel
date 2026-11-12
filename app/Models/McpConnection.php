@@ -18,6 +18,7 @@ class McpConnection extends Model
 {
     public const SOURCE_MANUAL = 'manual';
     public const SOURCE_OAUTH = 'oauth';
+    public const SOURCE_WHATSAPP = 'whatsapp';
 
     protected $table = 'mcp_connections';
 

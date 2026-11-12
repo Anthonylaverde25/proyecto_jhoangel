@@ -34,6 +34,7 @@ final class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(ICompanyContext::class, CompanyContext::class);
+        $this->app->bind(\App\Core\Interfaces\IAccessControl::class, \App\Infrastructure\Access\DatabaseAccessControl::class);
     }
 
     /**

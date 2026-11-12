@@ -624,7 +624,7 @@ class EloquentCaravanRepository implements ICaravanRepository
     public function findBirthHistory(): array
     {
         $gestations = \App\Models\CaravanGestation::where('success', true)
-            ->with(['caravan.batch', 'offspring.caravan.batch', 'offspring.caravan.death'])
+            ->with(['caravan.batch', 'offspring.caravan.batch', 'offspring.caravan.death', 'offspring.caravan.activeCastration'])
             ->get();
 
         $nursingIds = $gestations
@@ -663,7 +663,8 @@ class EloquentCaravanRepository implements ICaravanRepository
                     calfSubcategoryId: $lineage->caravan?->subcategory_id !== null ? (int) $lineage->caravan->subcategory_id : null,
                     calfDeathDate: $lineage->caravan?->death?->death_date?->format('Y-m-d'),
                     calfWeight: $weight['weight'] ?? null,
-                    calfWeighingDate: $weight['date'] ?? null
+                    calfWeighingDate: $weight['date'] ?? null,
+                    calfIsCastrated: $lineage->caravan?->activeCastration !== null
                 );
             }
         }
@@ -744,6 +745,14 @@ class EloquentCaravanRepository implements ICaravanRepository
         Caravan::where('id', $caravanId)
             ->where(fn ($q) => $q->whereNull('batch_id')->orWhere('batch_id', '!=', $batchId))
             ->update(['batch_assigned_at' => now()]);
+    }
+
+    public function updateCategory(int $caravanId, int $categoryId, ?int $subcategoryId): void
+    {
+        Caravan::where('id', $caravanId)->update([
+            'category_id' => $categoryId,
+            'subcategory_id' => $subcategoryId,
+        ]);
     }
 
     public function updateTeeth(int $caravanId, int $teeth): void

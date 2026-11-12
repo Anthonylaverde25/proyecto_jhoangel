@@ -6,6 +6,9 @@ namespace App\Core\Entities;
 
 final class CompanyEntity
 {
+    /** @var list<string> */
+    private array $permissions = [];
+
     public function __construct(
         private readonly ?int $id,
         private string $name,
@@ -75,5 +78,22 @@ final class CompanyEntity
     public function setRole(?string $role): void
     {
         $this->role = $role;
+    }
+
+    /**
+     * The member's effective permissions in this company (role ∪ grants in force), so the SPA can
+     * mirror what the API will allow. Empty until resolved.
+     *
+     * @return list<string>
+     */
+    public function getPermissions(): array
+    {
+        return $this->permissions;
+    }
+
+    /** @param list<string> $permissions */
+    public function setPermissions(array $permissions): void
+    {
+        $this->permissions = $permissions;
     }
 }

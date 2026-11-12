@@ -9,6 +9,8 @@ use App\Application\Services\CaravanRecategorizer;
 use App\Application\UseCases\Batches\CreateBatchUseCase;
 use App\Core\Entities\CaravanMovementEntity;
 use App\Core\Enums\BatchWeightCause;
+use App\Core\Enums\CategoryChangeCause;
+use App\Core\Enums\CategoryChangeSource;
 use App\Core\Exceptions\DomainException;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanLineageRepository;
@@ -25,7 +27,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Weans one calf: it stops nursing, moves to its weaning batch with a WEANING movement, may change
- * category and may record its weaning weight.
+ * category — recorded in its category history, pointing at the weaning order — and may record its
+ * weaning weight.
  *
  * It is the last step of every weaning, and every weaning reaches it through the DEST-01
  * processing — a scanned sheet, an order executed from the screen or a registered weaning.
@@ -126,10 +129,22 @@ final class WeanCaravanUseCase
                 }
             }
 
-            if ($dto->newCategoryId !== null) {
-                $this->caravanRepository->updateBatchAndReclassify($dto->caravanId, $targetBatchId, $dto->newCategoryId, $dto->newSubcategoryId);
-            } else {
-                $this->caravanRepository->updateBatchAndCategory($dto->caravanId, $targetBatchId, $targetCategoryId);
+            $this->caravanRepository->updateBatchAndCategory($dto->caravanId, $targetBatchId, null);
+
+            // The change goes to the calf's category history, as a management decision taken at
+            // weaning. Narrow write: the batch of this caravan was already written above.
+            if ($targetCategoryId !== null) {
+                $this->recategorizer->reclassify(
+                    caravan: $calf,
+                    toCategoryId: (int) $targetCategoryId,
+                    toSubcategoryId: $dto->newCategoryId !== null ? $dto->newSubcategoryId : null,
+                    cause: CategoryChangeCause::MANAGEMENT_DECISION,
+                    occurredOn: substr($dto->weaningDate, 0, 10),
+                    source: CategoryChangeSource::WEANING,
+                    sourceId: $dto->weaningOrderId,
+                    userId: $dto->userId,
+                    notes: implode(' · ', array_filter([$dto->weaningOrderCode, $batch->getName()]))
+                );
             }
 
             $weaningDate = new \DateTime($dto->weaningDate);

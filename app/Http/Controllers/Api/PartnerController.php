@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Application\DTOs\CreatePartnerDTO;
+use App\Application\Services\Access\PartnerAccess;
 use App\Application\DTOs\UpdatePartnerDTO;
 use App\Application\UseCases\Partners\PartnerUseCases;
 use App\Core\Enums\PartnerRole;
@@ -25,7 +26,8 @@ class PartnerController extends Controller
     use ResolvesActiveCompany;
 
     public function __construct(
-        private readonly PartnerUseCases $partners
+        private readonly PartnerUseCases $partners,
+        private readonly PartnerAccess $access,
     ) {
     }
 
@@ -36,18 +38,24 @@ class PartnerController extends Controller
     public function index(Request $request): JsonResponse
     {
         return response()->json(
-            PartnerResource::collection(($this->partners->list)(self::requestedRoles($request)))
+            PartnerResource::collection(($this->partners->list)($this->access->visibleRoles(self::requestedRoles($request))))
         );
     }
 
     public function show(int $id): JsonResponse
     {
-        return response()->json(new PartnerResource(($this->partners->find)($id)));
+        $partner = ($this->partners->find)($id);
+        $this->access->assertCanSee($partner);
+
+        return response()->json(new PartnerResource($partner));
     }
 
     public function store(CreatePartnerRequest $request): JsonResponse
     {
-        $entity = ($this->partners->create)(CreatePartnerDTO::fromArray($request->validated(), $this->activeCompanyId()));
+        $dto = CreatePartnerDTO::fromArray($request->validated(), $this->activeCompanyId());
+        $this->access->assertCanCreateWith($dto->roles);
+
+        $entity = ($this->partners->create)($dto);
 
         return response()->json(new PartnerResource($entity), 201);
     }
@@ -55,6 +63,8 @@ class PartnerController extends Controller
     /** Corrects the identity. The CUIT changes only while it has no fiscal documents. */
     public function update(UpdatePartnerRequest $request, int $id): JsonResponse
     {
+        $this->access->assertCanEdit(($this->partners->find)($id));
+
         $entity = ($this->partners->update)($id, UpdatePartnerDTO::fromArray($request->validated()), $this->activeCompanyId());
 
         return response()->json(new PartnerResource($entity));
@@ -62,6 +72,8 @@ class PartnerController extends Controller
 
     public function updateRoles(UpdatePartnerRolesRequest $request, int $id): JsonResponse
     {
+        $this->access->assertCanChangeRoles(($this->partners->find)($id), $request->roles());
+
         $entity = ($this->partners->updateRoles)($id, $request->roles(), $this->activeCompanyId());
 
         return response()->json(new PartnerResource($entity));

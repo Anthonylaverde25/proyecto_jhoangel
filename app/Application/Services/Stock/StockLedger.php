@@ -865,6 +865,11 @@ final class StockLedger
         return array_map(fn (ItemDocumentLineEntity $line) => $line->getItemId(), $document->getLines());
     }
 
+    /** The larger of two quantities: what still counts as valued when the balance went below zero. */
+    private function max(Decimal $a, Decimal $b): Decimal
+    {
+        return $a->compare($b) >= 0 ? $a : $b;
+    }
 
     /** 3.0000 → "3", 2.5000 → "2,5". */
     private function format(string $quantity): string

@@ -43,7 +43,7 @@ final class WeaningOrderFactory
         string $reason,
         bool $checkCommitment = true
     ): WeaningOrderEntity {
-        $activityId = $this->roster->destinationActivityId($dto->companyId);
+        $activityId = $this->roster->destinationActivityFor($dto->destinations, $dto->companyId);
         [$destinations, $animals] = $this->roster->build($dto, $activityId);
 
         if ($dto->issue && $checkCommitment) {

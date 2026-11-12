@@ -12,6 +12,10 @@ enum CategoryChangeSource: string
     case MANUAL = 'MANUAL';
     // Changed by an AI client (assistant or MCP) on behalf of the user, after their confirmation.
     case AI = 'AI';
+    // Changed by a transfer between activities (registered, executed at the chute or from a sheet).
+    case TRANSFER_ORDER = 'TRANSFER_ORDER';
+    // Changed when the calf was weaned (an order executed, registered or scanned).
+    case WEANING = 'WEANING';
 
     public function label(): string
     {
@@ -20,6 +24,8 @@ enum CategoryChangeSource: string
             self::GESTATION => 'Gestación',
             self::MANUAL => 'Manual',
             self::AI => 'Asistente de IA',
+            self::TRANSFER_ORDER => 'Orden de transferencia',
+            self::WEANING => 'Destete',
         };
     }
 }

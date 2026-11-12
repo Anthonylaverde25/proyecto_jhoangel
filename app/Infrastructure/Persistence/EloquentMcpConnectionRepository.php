@@ -8,6 +8,7 @@ use App\Application\Mappers\McpConnectionMapper;
 use App\Core\Entities\McpConnectionEntity;
 use App\Core\Interfaces\IMcpConnectionRepository;
 use App\Models\McpConnection;
+use DateTimeImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
@@ -19,6 +20,8 @@ class EloquentMcpConnectionRepository implements IMcpConnectionRepository
             ->with('accessToken')
             ->where('user_id', $userId)
             ->where('company_id', $companyId)
+            // Held by the WhatsApp channel: revoking one from /settings would only break the channel.
+            ->where('source', '!=', McpConnection::SOURCE_WHATSAPP)
             ->orderByDesc('id')
             ->get()
             ->map(fn (McpConnection $model): McpConnectionEntity => McpConnectionMapper::toDomain($model))
@@ -112,6 +115,21 @@ class EloquentMcpConnectionRepository implements IMcpConnectionRepository
                 'refresh_token_hash' => $refreshTokenHash,
                 'updated_at' => Carbon::now(),
             ]) === 1;
+    }
+
+    public function swapAccessToken(int $connectionId, ?int $personalAccessTokenId, DateTimeImmutable $expiresAt): ?int
+    {
+        $previous = McpConnection::query()->whereKey($connectionId)->value('personal_access_token_id');
+
+        McpConnection::query()
+            ->whereKey($connectionId)
+            ->update([
+                'personal_access_token_id' => $personalAccessTokenId,
+                'expires_at' => Carbon::instance($expiresAt),
+                'updated_at' => Carbon::now(),
+            ]);
+
+        return $previous !== null && (int) $previous !== $personalAccessTokenId ? (int) $previous : null;
     }
 
     public function markRevoked(int $connectionId, ?int $revokedByUserId): void

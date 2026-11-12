@@ -29,9 +29,12 @@ final class UpdateWeaningOrderDraftUseCase
     {
         $order = $this->repository->findById($id, $dto->companyId) ?? throw WeaningOrderDomainException::notFound();
 
-        [$destinations, $animals] = $this->roster->build($dto, $order->getDestinationActivityId());
+        // A draft may change its batches, and with them the activity it goes to.
+        $activityId = $this->roster->destinationActivityFor($dto->destinations, $dto->companyId);
+        [$destinations, $animals] = $this->roster->build($dto, $activityId);
 
         $order->updateDraft(
+            $activityId,
             $dto->destinationMode,
             $dto->categoryMode,
             $dto->weaningType,

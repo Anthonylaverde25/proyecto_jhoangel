@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Core\Entities\CompanyEntity;
+use App\Core\Enums\SystemRole;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -28,6 +29,8 @@ class CompanyResource extends JsonResource
             'location' => $this->resource->getLocation(),
             'is_active' => $this->resource->isActive(),
             'role' => $this->resource->getRole(),
+            'role_name' => SystemRole::tryFrom((string) $this->resource->getRole())?->label(),
+            'permissions' => $this->resource->getPermissions(),
         ];
     }
 }

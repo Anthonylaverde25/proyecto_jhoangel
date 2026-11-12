@@ -116,6 +116,7 @@ final class ExecuteWeaningOrderUseCase
         if ($declaration->destinations !== []) {
             [$destinations, $orderKeyByScreenKey] = $this->roster->destinations(
                 $declaration->destinations,
+                $order->getDestinationActivityId(),
                 $this->roster->destinationActivityId($companyId)
             );
 

@@ -16,6 +16,8 @@ final class McpConnectionEntity
 {
     public const SOURCE_MANUAL = 'manual';
     public const SOURCE_OAUTH = 'oauth';
+    /** Held by the WhatsApp channel: one per conversation and company, its token minted per turn. */
+    public const SOURCE_WHATSAPP = 'whatsapp';
 
     public function __construct(
         private readonly ?int $id,
@@ -48,6 +50,12 @@ final class McpConnectionEntity
         int $oauthClientId
     ): self {
         return new self(null, $userId, $companyId, self::SOURCE_OAUTH, $clientName, $expiresAt, $tokenId, $oauthClientId);
+    }
+
+    /** Born without a token: each WhatsApp turn swaps a short-lived one in (plan v2, Part 02 §5). */
+    public static function whatsapp(int $userId, int $companyId, DateTimeImmutable $expiresAt): self
+    {
+        return new self(null, $userId, $companyId, self::SOURCE_WHATSAPP, 'WhatsApp', $expiresAt);
     }
 
     public function getId(): ?int

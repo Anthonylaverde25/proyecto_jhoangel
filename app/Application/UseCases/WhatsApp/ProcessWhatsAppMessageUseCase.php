@@ -1,0 +1,580 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\UseCases\WhatsApp;
+
+use App\Application\DTOs\WhatsApp\ResolvedConversationCompanyDTO;
+use App\Core\Entities\CompanyEntity;
+use App\Core\Entities\McpConnectionEntity;
+use App\Core\Entities\WhatsAppConversationEntity;
+use App\Core\Exceptions\AssistantUnavailableException;
+use App\Core\Exceptions\AudioTranscriptionException;
+use App\Core\Interfaces\IBatchRepository;
+use App\Core\Interfaces\ICompanyRepository;
+use App\Core\Interfaces\IMcpConnectionRepository;
+use App\Core\Interfaces\IMcpTokenGateway;
+use App\Core\Interfaces\ITranscriptionGateway;
+use App\Core\Interfaces\IWhatsAppAssistantGateway;
+use App\Core\Interfaces\IWhatsAppChannelRuntime;
+use App\Core\Interfaces\IWhatsAppConversationRepository;
+use App\Core\Interfaces\IWhatsAppGateway;
+use App\Core\ValueObjects\InboundWhatsAppMessage;
+use App\Core\ValueObjects\WhatsAppMessageRecord;
+use DateTimeImmutable;
+
+/**
+ * Runs one WhatsApp turn: resolves the company, mints a short-lived Sanctum token on the company's
+ * MCP connection, calls ai-agent, sends the reply and revokes the token (plan v2, Part 03 §3).
+ */
+final class ProcessWhatsAppMessageUseCase
+{
+    public const UNSUPPORTED_NOTICE = 'Por ahora entiendo texto y notas de voz.';
+    public const UNAVAILABLE_NOTICE = 'El asistente no está disponible ahora. Lo que necesites cargar se puede hacer desde el sistema.';
+    public const NO_COMPANIES_NOTICE = 'Tu usuario no tiene empresas asignadas.';
+    public const AUDIO_TOO_LARGE_NOTICE = 'Las notas de voz pueden durar hasta 2 minutos (16 MB máximo).';
+    public const AUDIO_EMPTY_NOTICE = 'No pude escuchar qué dijiste en la nota de voz. ¿Podés repetirla o escribir el mensaje?';
+    private const MAX_AUDIO_BYTES = 16 * 1024 * 1024;
+    private const MAX_WHATSAPP_TEXT_LENGTH = 4096;
+    private const MAX_INTERACTIVE_BODY_LENGTH = 1024;
+    private const MAX_LIST_ROWS = 10;
+    private const MAX_ROW_TITLE_LENGTH = 24;
+
+    public function __construct(
+        private readonly IWhatsAppConversationRepository $conversations,
+        private readonly ResolveConversationCompanyUseCase $resolveCompany,
+        private readonly IMcpConnectionRepository $mcpConnections,
+        private readonly IMcpTokenGateway $tokens,
+        private readonly IWhatsAppAssistantGateway $assistant,
+        private readonly IWhatsAppGateway $whatsapp,
+        private readonly IWhatsAppChannelRuntime $runtime,
+        private readonly ITranscriptionGateway $transcription,
+        private readonly ICompanyRepository $companies,
+        private readonly IBatchRepository $batches,
+    ) {
+    }
+
+    public function __invoke(int $messageId, ?DateTimeImmutable $now = null): void
+    {
+        $now ??= new DateTimeImmutable();
+
+        $message = $this->conversations->findMessage($messageId);
+        if ($message === null || $message->status === WhatsAppMessageRecord::STATUS_ANSWERED) {
+            return;
+        }
+
+        $conversation = $this->conversations->find($message->conversationId);
+        if ($conversation === null) {
+            return;
+        }
+
+        $to = $this->recipientFor($conversation->getWaId());
+
+        if ($message->wamid !== null && $message->wamid !== '') {
+            $this->whatsapp->markReadAndTyping($message->wamid);
+        }
+
+        if ($message->kind === InboundWhatsAppMessage::KIND_UNSUPPORTED) {
+            $outWamid = $this->whatsapp->sendText($to, self::UNSUPPORTED_NOTICE);
+            $this->conversations->recordOutbound(
+                $conversation->getId(),
+                $conversation->getActiveCompanyId(),
+                InboundWhatsAppMessage::KIND_TEXT,
+                self::UNSUPPORTED_NOTICE,
+                $outWamid
+            );
+            $this->conversations->markMessage(
+                $message->id,
+                WhatsAppMessageRecord::STATUS_ANSWERED,
+                $conversation->getActiveCompanyId()
+            );
+
+            return;
+        }
+
+        if ($message->kind === InboundWhatsAppMessage::KIND_AUDIO) {
+            $message = $this->transcribeInboundAudio($conversation, $message, $to);
+            if ($message === null) {
+                return;
+            }
+        }
+
+        $resolution = ($this->resolveCompany)($conversation, $message, $now);
+
+        if ($resolution->outcome === ResolvedConversationCompanyDTO::OUTCOME_NO_COMPANIES) {
+            $outWamid = $this->whatsapp->sendText($to, self::NO_COMPANIES_NOTICE);
+            $this->conversations->recordOutbound(
+                $conversation->getId(),
+                null,
+                InboundWhatsAppMessage::KIND_TEXT,
+                self::NO_COMPANIES_NOTICE,
+                $outWamid
+            );
+            $this->conversations->markMessage($message->id, WhatsAppMessageRecord::STATUS_FAILED, null, 'No companies assigned');
+
+            return;
+        }
+
+        if ($resolution->outcome === ResolvedConversationCompanyDTO::OUTCOME_ASK_COMPANY) {
+            $this->sendCompanySelectionPrompt($conversation, $to, $resolution->candidates, $resolution->ambiguousMention);
+
+            // If the message was an explicit "cambiar empresa" command, it is not held as pending.
+            $refreshed = $this->conversations->findMessage($message->id);
+            if ($refreshed !== null && $refreshed->status === WhatsAppMessageRecord::STATUS_RECEIVED) {
+                $this->conversations->markMessage($message->id, WhatsAppMessageRecord::STATUS_ANSWERED);
+            }
+
+            return;
+        }
+
+        if ($resolution->outcome === ResolvedConversationCompanyDTO::OUTCOME_SELECTED_IDLE && $resolution->company !== null) {
+            $company = $resolution->company;
+            $body = "🏢 *{$company->getName()}*\nElegiste *{$company->getName()}*. ¿Qué necesitás?";
+            $outWamid = $this->whatsapp->sendText($to, $body);
+            $this->conversations->recordOutbound(
+                $conversation->getId(),
+                (int) $company->getId(),
+                InboundWhatsAppMessage::KIND_TEXT,
+                $body,
+                $outWamid
+            );
+            $this->conversations->markMessage(
+                $message->id,
+                WhatsAppMessageRecord::STATUS_ANSWERED,
+                (int) $company->getId()
+            );
+
+            return;
+        }
+
+        $company = $resolution->company;
+        $targetMessage = $resolution->messageToProcess;
+        if ($company === null || $targetMessage === null) {
+            return;
+        }
+
+        $companyId = (int) $company->getId();
+
+        // When a list tap unlocked a pending message, mark the list tap itself as answered.
+        if ($targetMessage->id !== $message->id) {
+            $this->conversations->markMessage($message->id, WhatsAppMessageRecord::STATUS_ANSWERED, $companyId);
+        }
+
+        $idleHours = (int) config('whatsapp.conversation.idle_hours', 6);
+        $historyLimit = (int) config('whatsapp.conversation.history_messages', 20);
+        $history = $this->conversations->history(
+            $conversation->getId(),
+            $companyId,
+            $now->modify("-{$idleHours} hours"),
+            $historyLimit,
+            $targetMessage->id
+        );
+
+        $userContent = trim((string) ($targetMessage->body ?? ''));
+        if ($userContent === '') {
+            $this->conversations->markMessage($targetMessage->id, WhatsAppMessageRecord::STATUS_ANSWERED, $companyId);
+
+            return;
+        }
+
+        $messages = [
+            ...$history,
+            ['role' => 'user', 'content' => $userContent],
+        ];
+
+        $turnReply = $this->runTurnWithCompanyToken($conversation, $company, $messages, $now);
+
+        $this->deliverAssistantReply(
+            $conversation,
+            $company,
+            $targetMessage,
+            $to,
+            $turnReply,
+            $resolution->announcedSwitch
+        );
+    }
+
+    /**
+     * Marks the message as failed and notifies the operator when ai-agent is unreachable after retries.
+     */
+    public function failTurn(int $messageId, string $error): void
+    {
+        $message = $this->conversations->findMessage($messageId);
+        if ($message === null || $message->status === WhatsAppMessageRecord::STATUS_FAILED) {
+            return;
+        }
+
+        $conversation = $this->conversations->find($message->conversationId);
+        if ($conversation === null) {
+            return;
+        }
+
+        $targetId = $conversation->getPendingMessageId() ?? $message->id;
+        $companyId = $conversation->getActiveCompanyId();
+
+        $this->conversations->markMessage($targetId, WhatsAppMessageRecord::STATUS_FAILED, $companyId, $error);
+        if ($targetId !== $message->id) {
+            $this->conversations->markMessage($message->id, WhatsAppMessageRecord::STATUS_FAILED, $companyId, $error);
+        }
+
+        $to = $this->recipientFor($conversation->getWaId());
+        $outWamid = $this->whatsapp->sendText($to, self::UNAVAILABLE_NOTICE);
+        $this->conversations->recordOutbound(
+            $conversation->getId(),
+            $companyId,
+            InboundWhatsAppMessage::KIND_TEXT,
+            self::UNAVAILABLE_NOTICE,
+            $outWamid
+        );
+    }
+
+    /**
+     * @param list<CompanyEntity> $candidates
+     */
+    private function sendCompanySelectionPrompt(
+        WhatsAppConversationEntity $conversation,
+        string $to,
+        array $candidates,
+        bool $ambiguousMention
+    ): void {
+        if (count($candidates) > self::MAX_LIST_ROWS) {
+            $body = $ambiguousMention
+                ? 'Encontré más de una empresa con ese nombre. Escribí el nombre completo de la empresa en la que querés trabajar.'
+                : '¿En qué empresa querés trabajar? Escribí el nombre de la empresa.';
+
+            $outWamid = $this->whatsapp->sendText($to, $body);
+            $this->conversations->recordOutbound(
+                $conversation->getId(),
+                null,
+                InboundWhatsAppMessage::KIND_TEXT,
+                $body,
+                $outWamid
+            );
+
+            return;
+        }
+
+        $rows = [];
+        foreach ($candidates as $company) {
+            $rows['company:' . (int) $company->getId()] = mb_substr($company->getName(), 0, self::MAX_ROW_TITLE_LENGTH);
+        }
+
+        $body = $ambiguousMention
+            ? 'Encontré más de una empresa en tu mensaje. ¿En cuál querés trabajar?'
+            : '¿En qué empresa querés trabajar? Elegí una de la lista:';
+
+        $outWamid = $this->whatsapp->sendList($to, $body, 'Elegir empresa', $rows);
+        $this->conversations->recordOutbound(
+            $conversation->getId(),
+            null,
+            InboundWhatsAppMessage::KIND_LIST,
+            $body,
+            $outWamid
+        );
+    }
+
+    /**
+     * @param list<array{role: string, content: string}> $messages
+     * @return array{text: string, confirmation: ?string, tools_used: list<string>, grounded: bool}
+     */
+    private function runTurnWithCompanyToken(
+        WhatsAppConversationEntity $conversation,
+        CompanyEntity $company,
+        array $messages,
+        DateTimeImmutable $now
+    ): array {
+        $companyId = (int) $company->getId();
+        $connectionDays = (int) config('whatsapp.tokens.connection_days', 180);
+        $turnMinutes = (int) config('whatsapp.tokens.turn_minutes', 15);
+        $connectionExpiresAt = $now->modify("+{$connectionDays} days");
+
+        $connectionId = $this->ensureCompanyMcpConnection(
+            $conversation->getId(),
+            $conversation->getUserId(),
+            $companyId,
+            $connectionExpiresAt
+        );
+
+        $issued = $this->tokens->issue(
+            $conversation->getUserId(),
+            'WhatsApp turn',
+            $now->modify("+{$turnMinutes} minutes")
+        );
+
+        $previousTokenId = $this->mcpConnections->swapAccessToken(
+            $connectionId,
+            $issued->personalAccessTokenId,
+            $connectionExpiresAt
+        );
+
+        if ($previousTokenId !== null) {
+            $this->tokens->revoke($previousTokenId);
+        }
+
+        try {
+            return $this->assistant->turn(
+                token: $issued->plainTextToken,
+                tenantHost: $this->runtime->currentTenantHost(),
+                companyId: $companyId,
+                companyName: $company->getName(),
+                messages: $messages,
+                appBaseUrl: (string) config('whatsapp.app_base_url', 'http://localhost:3000')
+            );
+        } finally {
+            $this->mcpConnections->swapAccessToken($connectionId, null, $connectionExpiresAt);
+            $this->tokens->revoke($issued->personalAccessTokenId);
+        }
+    }
+
+    private function ensureCompanyMcpConnection(
+        int $conversationId,
+        int $userId,
+        int $companyId,
+        DateTimeImmutable $expiresAt
+    ): int {
+        $existingId = $this->conversations->findCompanyConnectionId($conversationId, $companyId);
+        if ($existingId !== null) {
+            $existing = $this->mcpConnections->findById($existingId);
+            if ($existing !== null && !$existing->isRevoked()) {
+                return $existingId;
+            }
+        }
+
+        $created = $this->mcpConnections->save(
+            McpConnectionEntity::whatsapp($userId, $companyId, $expiresAt)
+        );
+        $connectionId = (int) $created->getId();
+
+        $this->conversations->linkCompanyConnection($conversationId, $companyId, $connectionId);
+
+        return $connectionId;
+    }
+
+    /**
+     * @param array{text: string, confirmation: ?string, tools_used: list<string>, grounded: bool} $turnReply
+     */
+    private function deliverAssistantReply(
+        WhatsAppConversationEntity $conversation,
+        CompanyEntity $company,
+        WhatsAppMessageRecord $targetMessage,
+        string $to,
+        array $turnReply,
+        bool $announcedSwitch
+    ): void {
+        $companyId = (int) $company->getId();
+        $header = $announcedSwitch
+            ? "🏢 Cambié a *{$company->getName()}*"
+            : "🏢 *{$company->getName()}*";
+
+        $transcriptionLine = ($targetMessage->kind === InboundWhatsAppMessage::KIND_AUDIO && trim((string) ($targetMessage->body ?? '')) !== '')
+            ? '🎙️ _Entendí: «' . trim((string) $targetMessage->body) . '»_'
+            : null;
+
+        $confirmation = isset($turnReply['confirmation']) && is_string($turnReply['confirmation'])
+            ? trim($turnReply['confirmation'])
+            : '';
+        $text = trim((string) ($turnReply['text'] ?? ''));
+
+        if ($confirmation !== '') {
+            $parts = [$header];
+            if ($transcriptionLine !== null) {
+                $parts[] = $transcriptionLine;
+            }
+            if ($text !== '' && $text !== $confirmation) {
+                $parts[] = $text;
+            }
+            $parts[] = $confirmation;
+
+            $buttonBody = mb_substr(implode("\n", $parts), 0, self::MAX_INTERACTIVE_BODY_LENGTH);
+            $outWamid = $this->whatsapp->sendButtons($to, $buttonBody, [
+                'confirm' => 'Confirmar',
+                'cancel' => 'Cancelar',
+            ]);
+
+            $this->conversations->recordOutbound(
+                $conversation->getId(),
+                $companyId,
+                InboundWhatsAppMessage::KIND_BUTTON,
+                $buttonBody,
+                $outWamid
+            );
+        } else {
+            $headerBlock = $transcriptionLine !== null ? "{$header}\n{$transcriptionLine}" : $header;
+            $fullText = $text !== '' ? "{$headerBlock}\n{$text}" : $headerBlock;
+            foreach ($this->splitMessage($fullText) as $chunk) {
+                $outWamid = $this->whatsapp->sendText($to, $chunk);
+                $this->conversations->recordOutbound(
+                    $conversation->getId(),
+                    $companyId,
+                    InboundWhatsAppMessage::KIND_TEXT,
+                    $chunk,
+                    $outWamid
+                );
+            }
+        }
+
+        $this->conversations->markMessage(
+            $targetMessage->id,
+            WhatsAppMessageRecord::STATUS_ANSWERED,
+            $companyId,
+            null,
+            $turnReply['tools_used'] ?? [],
+            $turnReply['grounded'] ?? false
+        );
+    }
+
+    private function transcribeInboundAudio(
+        WhatsAppConversationEntity $conversation,
+        WhatsAppMessageRecord $message,
+        string $to
+    ): ?WhatsAppMessageRecord {
+        $rawBody = trim((string) ($message->body ?? ''));
+        if (!str_starts_with($rawBody, 'media:')) {
+            if ($rawBody !== '') {
+                return $message;
+            }
+
+            $this->replyAndClose($conversation, $message, $to, self::AUDIO_EMPTY_NOTICE);
+
+            return null;
+        }
+
+        $mediaId = trim(substr($rawBody, strlen('media:')));
+        if ($mediaId === '') {
+            $this->replyAndClose($conversation, $message, $to, self::AUDIO_EMPTY_NOTICE);
+
+            return null;
+        }
+
+        $media = $this->whatsapp->downloadMedia($mediaId);
+        if ($media === null) {
+            throw AssistantUnavailableException::failed('No se pudo descargar la nota de voz.');
+        }
+
+        $fileSize = $media['file_size'] ?? strlen($media['bytes']);
+        if ($fileSize > self::MAX_AUDIO_BYTES || strlen($media['bytes']) > self::MAX_AUDIO_BYTES) {
+            $this->replyAndClose($conversation, $message, $to, self::AUDIO_TOO_LARGE_NOTICE);
+
+            return null;
+        }
+
+        $vocabulary = $this->buildTranscriptionVocabulary($conversation);
+
+        try {
+            $result = $this->transcription->transcribe($media['bytes'], $media['mime_type'], $vocabulary);
+        } catch (AudioTranscriptionException $e) {
+            $this->replyAndClose($conversation, $message, $to, $e->getMessage());
+
+            return null;
+        }
+
+        $maxSeconds = (int) config('whatsapp.audio.max_seconds', 120);
+        if ($result['duration_seconds'] !== null && $result['duration_seconds'] > $maxSeconds) {
+            $this->replyAndClose($conversation, $message, $to, self::AUDIO_TOO_LARGE_NOTICE);
+
+            return null;
+        }
+
+        $transcribedText = trim($result['text']);
+        if ($transcribedText === '') {
+            $this->replyAndClose($conversation, $message, $to, self::AUDIO_EMPTY_NOTICE);
+
+            return null;
+        }
+
+        $this->conversations->updateMessageTranscription(
+            $message->id,
+            $transcribedText,
+            $result['duration_seconds']
+        );
+
+        return $this->conversations->findMessage($message->id);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function buildTranscriptionVocabulary(WhatsAppConversationEntity $conversation): array
+    {
+        $terms = [];
+        foreach ($this->companies->getForUser($conversation->getUserId()) as $company) {
+            $name = trim($company->getName());
+            if ($name !== '') {
+                $terms[] = $name;
+            }
+        }
+
+        $activeCompanyId = $conversation->getActiveCompanyId();
+        if ($activeCompanyId !== null) {
+            foreach ($this->batches->findActiveNamesByCompanyId($activeCompanyId) as $batchName) {
+                $trimmed = trim($batchName);
+                if ($trimmed !== '') {
+                    $terms[] = $trimmed;
+                }
+            }
+        }
+
+        return array_values(array_unique($terms));
+    }
+
+    private function replyAndClose(
+        WhatsAppConversationEntity $conversation,
+        WhatsAppMessageRecord $message,
+        string $to,
+        string $notice
+    ): void {
+        $outWamid = $this->whatsapp->sendText($to, $notice);
+        $this->conversations->recordOutbound(
+            $conversation->getId(),
+            $conversation->getActiveCompanyId(),
+            InboundWhatsAppMessage::KIND_TEXT,
+            $notice,
+            $outWamid
+        );
+        $this->conversations->markMessage(
+            $message->id,
+            WhatsAppMessageRecord::STATUS_ANSWERED,
+            $conversation->getActiveCompanyId()
+        );
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function splitMessage(string $text): array
+    {
+        if (mb_strlen($text) <= self::MAX_WHATSAPP_TEXT_LENGTH) {
+            return [$text];
+        }
+
+        $chunks = [];
+        $remaining = $text;
+
+        while (mb_strlen($remaining) > self::MAX_WHATSAPP_TEXT_LENGTH) {
+            $slice = mb_substr($remaining, 0, self::MAX_WHATSAPP_TEXT_LENGTH);
+            $lastNewline = mb_strrpos($slice, "\n");
+            $cut = ($lastNewline !== false && $lastNewline > 1000) ? $lastNewline : self::MAX_WHATSAPP_TEXT_LENGTH;
+
+            $chunks[] = trim(mb_substr($remaining, 0, $cut));
+            $remaining = ltrim(mb_substr($remaining, $cut));
+        }
+
+        if ($remaining !== '') {
+            $chunks[] = $remaining;
+        }
+
+        return $chunks;
+    }
+
+    private function recipientFor(string $waId): string
+    {
+        $adminWaId = (string) config('whatsapp.admin.wa_id', '');
+        $sendTo = (string) config('whatsapp.admin.send_to', '');
+
+        if ($waId === $adminWaId && $sendTo !== '') {
+            return $sendTo;
+        }
+
+        return $waId;
+    }
+}

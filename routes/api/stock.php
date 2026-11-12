@@ -24,23 +24,25 @@ use Illuminate\Support\Facades\Route;
 Route::get('/fiscal-document-types', [FiscalCatalogController::class, 'documentTypes']);
 Route::get('/taxes', [FiscalCatalogController::class, 'taxes']);
 
+// Commercial · purchases: the documents, the delivery notes waiting for their invoice and the
+// differences with the provider. The stock a document moves is its consequence, not a permission.
 Route::controller(FiscalDocumentController::class)->prefix('fiscal-documents')->group(function (): void {
-    Route::get('/', 'index');
-    Route::post('/', 'store');
-    Route::post('/read-image', 'readImage');
-    Route::get('/{id}', 'show')->whereNumber('id');
-    Route::post('/{id}/void', 'void')->whereNumber('id');
+    Route::get('/', 'index')->middleware('permission:commercial.purchases.view');
+    Route::post('/', 'store')->middleware('permission:commercial.purchases.write');
+    Route::post('/read-image', 'readImage')->middleware('permission:commercial.purchases.write');
+    Route::get('/{id}', 'show')->whereNumber('id')->middleware('permission:commercial.purchases.view');
+    Route::post('/{id}/void', 'void')->whereNumber('id')->middleware('permission:commercial.purchases.void');
 });
 
 // Delivery C: delivery notes waiting for their invoice, the invoice they convert into, and their differences.
 Route::controller(DeliveryNoteController::class)->prefix('delivery-notes')->group(function (): void {
-    Route::get('/pending', 'pending');
-    Route::get('/invoice-draft', 'invoiceDraft');
+    Route::get('/pending', 'pending')->middleware('permission:commercial.purchases.view');
+    Route::get('/invoice-draft', 'invoiceDraft')->middleware('permission:commercial.purchases.write');
 });
 
 Route::controller(FiscalDiscrepancyController::class)->prefix('fiscal-discrepancies')->group(function (): void {
-    Route::get('/', 'index');
-    Route::patch('/{id}/resolve', 'resolve')->whereNumber('id');
+    Route::get('/', 'index')->middleware('permission:commercial.purchases.view');
+    Route::patch('/{id}/resolve', 'resolve')->whereNumber('id')->middleware('permission:commercial.purchases.write');
 });
 
 Route::controller(WarehouseController::class)->prefix('warehouses')->group(function (): void {

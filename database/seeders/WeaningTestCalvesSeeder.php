@@ -192,7 +192,8 @@ class WeaningTestCalvesSeeder extends Seeder
 
         $calf = Caravan::withoutGlobalScopes()->updateOrCreate(
             ['company_id' => $companyId, 'identification' => "DST-T-{$number}"],
-            ['batch_id' => $calfBatchId, 'sex' => $n % 3 === 0 ? 'H' : 'M', 'category_id' => $calfCategoryId]
+            // A previous load may have reclassified the calf with a subcategory: back to a bare TERNERO.
+            ['batch_id' => $calfBatchId, 'sex' => $n % 3 === 0 ? 'H' : 'M', 'category_id' => $calfCategoryId, 'subcategory_id' => null]
         );
 
         CaravanLineage::updateOrCreate(
@@ -262,6 +263,22 @@ class WeaningTestCalvesSeeder extends Seeder
 
         $this->seedOrder($companyId, self::ORDER_SINGLE_CODE, 'single', 'KEEP', 'TRADITIONAL', [$existing],
             array_map(fn (int $n) => [$n, $existing['key'], null, null], [...range(49, 56), 67, 68]));
+
+        // The males that order sends to novillito are castrated: an entire calf weans into torito.
+        foreach (array_filter(range(57, 62), fn (int $n) => $n % 3 !== 0) as $n) {
+            $calfId = Caravan::withoutGlobalScopes()->where('company_id', $companyId)->where('identification', "DST-T-{$n}")->value('id');
+
+            if ($calfId !== null && !DB::table('caravan_castrations')->where('caravan_id', $calfId)->whereNull('voided_at')->exists()) {
+                DB::table('caravan_castrations')->insert([
+                    'company_id' => $companyId,
+                    'caravan_id' => $calfId,
+                    'castrated_on' => self::BIRTH_DATE,
+                    'notes' => 'Castrado al pie (escenario DEST-01)',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+        }
 
         $this->seedOrder($companyId, self::ORDER_PER_ANIMAL_CODE, 'per_animal', 'DECLARED', 'TRADITIONAL', [$existing, $males],
             array_map(

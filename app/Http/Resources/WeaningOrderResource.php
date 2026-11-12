@@ -123,6 +123,7 @@ class WeaningOrderResource extends JsonResource
             'category_label' => $a->getCurrentCategoryLabel(),
             'category_id' => $a->getCurrentCategoryId(),
             'subcategory_id' => $a->getCurrentSubcategoryId(),
+            'is_castrated' => $a->isCastrated(),
             'target_category_id' => $a->getTargetCategoryId(),
             'target_subcategory_id' => $a->getTargetSubcategoryId(),
             'target_category_label' => $a->getTargetCategoryLabel(),

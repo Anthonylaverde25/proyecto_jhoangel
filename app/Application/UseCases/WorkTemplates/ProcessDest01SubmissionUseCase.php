@@ -21,6 +21,7 @@ use App\Core\Entities\CaravanEntity;
 use App\Core\Entities\WeaningOrderEntity;
 use App\Core\Enums\AnimalSex;
 use App\Core\Enums\BatchWeightCause;
+use App\Core\Enums\CastrationStatus;
 use App\Core\Enums\TransferOrderCategoryMode;
 use App\Core\Entities\WeaningOrderDestinationEntity;
 use App\Core\Enums\WeaningType;
@@ -33,7 +34,9 @@ use App\Core\Interfaces\ICaravanLineageRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Services\AnimalCategoryResolution;
 use App\Core\Services\AnimalCategoryTextResolver;
+use App\Core\Services\BatchCategoryFit;
 use App\Core\Services\BatchWeightService;
+use App\Core\Services\CategoryTransitionPolicy;
 use App\Core\Services\TroopWeightOutlierDetector;
 use Illuminate\Support\Facades\DB;
 
@@ -63,9 +66,13 @@ final class ProcessDest01SubmissionUseCase
         private readonly WeaningOrderRosterBuilder $roster,
         private readonly WeaningOrderExecutionService $orderExecution,
         private readonly OpenOrderCommitmentChecker $commitments,
-        private readonly WeaningDeviationRecorder $deviations
+        private readonly WeaningDeviationRecorder $deviations,
+        private readonly CategoryTransitionPolicy $transitionPolicy = new CategoryTransitionPolicy()
     ) {
     }
+
+    /** The company's catalog of which batch types receive which categories, read once per load. */
+    private ?BatchCategoryFit $categoryFit = null;
 
     /**
      * @return array{batch: BatchEntity, created: bool, destinations: list<array<string, mixed>>, calves_count: int, males_count: int, females_count: int, weighed_count: int, average_weight: ?float, warnings: list<array{code: string, message: string}>, weaning_order: ?array<string, mixed>}
@@ -225,8 +232,35 @@ final class ProcessDest01SubmissionUseCase
             $categoryErrors = [];
             $change = $this->categoryChange($dto->rows[$index], $calf, $order, $categoryResolver, $categoryErrors, $warnings);
 
+            // A weaned calf stays a calf or takes the stage right after it, as its castration allows.
+            // Only the screen checks it
+            // for now: the scanned sheet is left as it is until the screen flow is settled.
+            if ($change !== null && $dto->origin !== Dest01SubmissionDTO::ORIGIN_SHEET) {
+                $refusal = $this->transitionPolicy->weaningRefusal(
+                    $calf->getSex(),
+                    $change['category']->getCode(),
+                    $change['category']->getName(),
+                    $calf->getCastrationStatus() === CastrationStatus::CASTRATED
+                );
+
+                if ($refusal !== null) {
+                    $categoryErrors[] = $this->error('CATEGORY_NOT_ALLOWED_AT_WEANING', "'{$tag}': {$refusal}.");
+                    $change = null;
+                }
+            }
+
             foreach ($categoryErrors as $categoryError) {
                 $errorsByRow[$index][] = $categoryError;
+            }
+
+            // The batch it goes to receives the category it will have (the new one, or its own).
+            // A new weaning batch and the general types take any. Screen only, like the stage rule.
+            if ($categoryErrors === [] && $dto->origin !== Dest01SubmissionDTO::ORIGIN_SHEET) {
+                $fitError = $this->destinationFitError($destinations[$keyByRow[$index] ?? ''] ?? null, $calf, $change, $dto->companyId, $tag);
+
+                if ($fitError !== null) {
+                    $errorsByRow[$index][] = $fitError;
+                }
             }
 
             if ($change !== null) {
@@ -382,7 +416,10 @@ final class ProcessDest01SubmissionUseCase
                     notes: $rowNotes,
                     newCategoryId: $change !== null ? (int) $change['category']->getId() : null,
                     newSubcategoryId: $change !== null ? $change['subcategory']?->getId() : null,
-                    weaningType: $checked['weaning_type']
+                    weaningType: $checked['weaning_type'],
+                    weaningOrderId: $order?->getId(),
+                    weaningOrderCode: $order?->getCode(),
+                    userId: $dto->actionUserId
                 ), false);
 
                 if ($change !== null) {
@@ -780,6 +817,42 @@ final class ProcessDest01SubmissionUseCase
         }
 
         return ['category' => $category, 'subcategory' => $subcategory];
+    }
+
+    /**
+     * Why the batch a calf goes to does not receive the category it will have, or null.
+     *
+     * @param array{target_batch_id?: ?int, new_batch?: ?array<string, mixed>, stays_in_place?: bool}|null $destination
+     * @param array{category: AnimalCategoryEntity, subcategory: ?AnimalSubcategoryEntity}|null $change
+     * @return array{code: string, message: string}|null
+     */
+    private function destinationFitError(?array $destination, CaravanEntity $calf, ?array $change, int $companyId, string $tag): ?array
+    {
+        if ($destination === null) {
+            return null;
+        }
+
+        $batchId = ($destination['stays_in_place'] ?? false) ? $calf->getBatchId() : ($destination['target_batch_id'] ?? null);
+        $batch = $batchId !== null ? $this->batchRepository->findById((int) $batchId) : null;
+
+        $categoryId = $change !== null ? (int) $change['category']->getId() : $calf->getCategoryId();
+        $subcategoryId = $change !== null ? $change['subcategory']?->getId() : $calf->getSubcategoryId();
+
+        if ($batch === null || $categoryId === null) {
+            return null;
+        }
+
+        $this->categoryFit ??= $this->roster->categoryFit($companyId);
+
+        if ($this->categoryFit->accepts($batch->getBatchTypeId(), $categoryId, $subcategoryId)) {
+            return null;
+        }
+
+        return $this->error(
+            'BATCH_DOES_NOT_TAKE_CATEGORY',
+            "'{$tag}': el lote '{$batch->getName()}' es de {$this->categoryFit->typeName($batch->getBatchTypeId())}, que no recibe "
+            . $this->roster->pairName($categoryId, $subcategoryId) . '. Elegí otro lote o cambiá la C/S nueva.'
+        );
     }
 
     /**

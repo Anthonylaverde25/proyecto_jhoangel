@@ -40,7 +40,7 @@ class WeaningDeviationsTest extends WeaningOrderTestCase
         $id = $this->emitSingle([$calf])->json('id');
 
         $this->apiAs('POST', "/weaning-orders/{$id}/execute", [
-            'animals' => [['caravan_id' => $calf->id, 'category_id' => $this->categoryId('NOVILLITO')]],
+            'animals' => [['caravan_id' => $calf->id, 'category_id' => $this->categoryId('TORITO')]],
         ])->assertStatus(201);
 
         $category = collect($this->apiAs('GET', '/weaning-deviations')->json())

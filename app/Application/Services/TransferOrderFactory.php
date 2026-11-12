@@ -39,7 +39,9 @@ final class TransferOrderFactory
     public function create(EmitTransferOrderDTO $dto, TransferOrderKind $kind, string $reason): TransferOrderEntity
     {
         $sourceBatch = $this->roster->sourceBatch($dto->sourceBatchId);
-        [$destinations, $animals] = $this->roster->build($dto, $sourceBatch);
+        // A registered movement declares the new category with the chute data, not as the order's
+        // target: the batch is checked against it when the movement is recorded (CACT-01).
+        [$destinations, $animals] = $this->roster->build($dto, $sourceBatch, $kind !== TransferOrderKind::REGISTERED);
 
         if ($dto->issue) {
             $this->roster->assertNotCommitted(

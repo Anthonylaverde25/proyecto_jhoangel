@@ -32,8 +32,15 @@ final class BirthHistoryEntity
         private ?string $calfDeathDate = null,
         /** The last weight taken after birth: the birth weighing does not count. */
         private ?float $calfWeight = null,
-        private ?string $calfWeighingDate = null
+        private ?string $calfWeighingDate = null,
+        /** Whether the calf has an active castration: a castrated male weans into novillito. */
+        private bool $calfIsCastrated = false
     ) {
+    }
+
+    public function isCalfCastrated(): bool
+    {
+        return $this->calfIsCastrated;
     }
 
     public function getCalfWeight(): ?float

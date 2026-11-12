@@ -9,14 +9,18 @@ use App\Application\DTOs\TransferOrders\EmitTransferOrderDTO;
 use App\Core\Entities\BatchEntity;
 use App\Core\Entities\TransferOrderAnimalEntity;
 use App\Core\Entities\TransferOrderDestinationEntity;
+use App\Core\Enums\CategoryChangeCause;
 use App\Core\Enums\TransferOrderCategoryMode;
 use App\Core\Exceptions\TransferOrderDomainException;
 use App\Core\Interfaces\IActivityRepository;
 use App\Core\Interfaces\IBatchRepository;
+use App\Core\Interfaces\IAnimalCategoryRepository;
 use App\Core\Interfaces\IBatchTypeRepository;
+use App\Core\Interfaces\ICaravanCastrationRepository;
 use App\Core\Interfaces\ICaravanDeathRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\ITransferOrderRepository;
+use App\Core\Services\BatchCategoryFit;
 
 /**
  * Turns what the transfer screen decided into the destinations and the roll of an order, and
@@ -39,7 +43,10 @@ final class TransferOrderRosterBuilder
         private readonly CategoryTargetValidator $categoryTargets,
         private readonly OpenOrderCommitmentChecker $commitments,
         private readonly ICaravanRepository $caravans,
-        private readonly ICaravanDeathRepository $deaths
+        private readonly ICaravanDeathRepository $deaths,
+        private readonly CategoryChangeGuard $categoryGuard,
+        private readonly IAnimalCategoryRepository $categoryRepository,
+        private readonly ICaravanCastrationRepository $castrations
     ) {
     }
 
@@ -58,11 +65,13 @@ final class TransferOrderRosterBuilder
     }
 
     /**
+     * @param bool $checkCategoryFit false for a registered movement: its new category travels with
+     *                               the chute data and the batch is checked against it when recorded
      * @return array{0: TransferOrderDestinationEntity[], 1: TransferOrderAnimalEntity[]}
      *
      * @throws TransferOrderDomainException
      */
-    public function build(EmitTransferOrderDTO $dto, BatchEntity $sourceBatch): array
+    public function build(EmitTransferOrderDTO $dto, BatchEntity $sourceBatch, bool $checkCategoryFit = true): array
     {
         $activityName = null;
         foreach ($this->activityRepository->findAll() as $activity) {
@@ -88,7 +97,72 @@ final class TransferOrderRosterBuilder
 
         $this->assertTagged(array_map(fn (TransferOrderAnimalEntity $a) => $a->getCaravanId(), $animals));
 
+        if ($checkCategoryFit && $dto->categoryMode !== TransferOrderCategoryMode::AT_CHUTE) {
+            $this->assertDestinationsTakeTheAnimals($destinations, $animals, $dto->companyId);
+        }
+
         return [$destinations, $animals];
+    }
+
+    /** Which batch types receive which categories, for the company's catalog. */
+    public function categoryFit(int $companyId): BatchCategoryFit
+    {
+        return new BatchCategoryFit($this->batchTypeRepository->findAllActiveByCompany($companyId));
+    }
+
+    /**
+     * Every animal goes to a batch whose type receives the category it will have: the one the
+     * order declares, or its own when it keeps it. A batch to be created is checked by the type
+     * it declares. The screen already filters the batches; this is what makes the rule hold for
+     * any client of the API. An order that decides the category at the chute is checked when it
+     * is executed, once the category is known.
+     *
+     * @param TransferOrderDestinationEntity[] $destinations
+     * @param TransferOrderAnimalEntity[] $animals
+     *
+     * @throws TransferOrderDomainException
+     */
+    private function assertDestinationsTakeTheAnimals(array $destinations, array $animals, int $companyId): void
+    {
+        /** @var array<string, array{0: ?int, 1: string}> $typeByKey destination key => [batch type id, batch name] */
+        $typeByKey = [];
+        foreach ($destinations as $destination) {
+            $typeByKey[$destination->getKey()] = $destination->isNewBatch()
+                ? [$destination->getNewBatchTypeId(), $destination->getLabel()]
+                : [$this->batchRepository->findById((int) $destination->getTargetBatchId())?->getBatchTypeId(), $destination->getLabel()];
+        }
+
+        $fit = null;
+        $refused = [];
+
+        foreach ($animals as $animal) {
+            [$batchTypeId, $batchName] = $typeByKey[$animal->getDestinationKey() ?? ''] ?? [null, ''];
+
+            if ($batchTypeId === null) {
+                continue;
+            }
+
+            $caravan = $this->caravans->findById($animal->getCaravanId());
+
+            [$categoryId, $subcategoryId] = $animal->hasTargetCategory()
+                ? [(int) $animal->getTargetCategoryId(), $animal->getTargetSubcategoryId()]
+                : [$caravan?->getCategoryId(), $caravan?->getSubcategoryId()];
+
+            if ($caravan === null || $categoryId === null) {
+                continue;
+            }
+
+            $fit ??= $this->categoryFit($companyId);
+
+            if (!$fit->accepts($batchTypeId, $categoryId, $subcategoryId)) {
+                $refused[] = "{$caravan->label()}: el lote '{$batchName}' es de {$fit->typeName($batchTypeId)}, que no recibe "
+                    . (new CategoryPairNamer($this->categoryRepository))->name($categoryId, $subcategoryId);
+            }
+        }
+
+        if ($refused !== []) {
+            throw TransferOrderDomainException::domainError(implode('. ', $refused) . '.', 'BATCH_DOES_NOT_TAKE_CATEGORY');
+        }
     }
 
     /**
@@ -275,7 +349,57 @@ final class TransferOrderRosterBuilder
             );
         }
 
+        $this->assertTargetsAllowed($targets, $dto->movementDate);
+
         return $targets;
+    }
+
+    /**
+     * Each declared category obeys, already when the order is issued, the rules its execution
+     * will apply: those of the animal's card for a management decision on the day of the movement
+     * (sex, castration, calving, never back in age, not before a later change, a bull working in a
+     * service stays a bull). An order that could only fail at the chute is never issued.
+     *
+     * @param array<int, array{0: int, 1: ?int}> $targets caravan id => [category id, subcategory id]
+     *
+     * @throws TransferOrderDomainException
+     */
+    private function assertTargetsAllowed(array $targets, string $movementDate): void
+    {
+        if ($targets === []) {
+            return;
+        }
+
+        $serviceBulls = $this->castrations->activeServiceBulls(array_keys($targets));
+        $refused = [];
+
+        foreach ($targets as $caravanId => [$categoryId]) {
+            $caravan = $this->caravans->findById($caravanId);
+            $category = $this->categoryRepository->findById($categoryId);
+
+            if ($caravan === null || $category === null || $caravan->getCategoryId() === $categoryId) {
+                continue;
+            }
+
+            $refusal = $this->categoryGuard->refusal(
+                $caravan,
+                $category,
+                CategoryChangeCause::MANAGEMENT_DECISION,
+                substr($movementDate, 0, 10),
+                $serviceBulls[$caravanId] ?? null
+            );
+
+            if ($refusal !== null) {
+                $refused[] = "{$caravan->label()}: {$refusal}";
+            }
+        }
+
+        if ($refused !== []) {
+            throw TransferOrderDomainException::domainError(
+                implode('. ', $refused) . '.',
+                'CATEGORY_TARGET_REFUSED'
+            );
+        }
     }
 
     /**

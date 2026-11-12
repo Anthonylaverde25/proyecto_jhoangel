@@ -36,6 +36,30 @@ final readonly class EmitWeaningOrderDTO
     }
 
     /**
+     * The same decision over part of the roster: the order of one destination activity when the
+     * calves go to several.
+     *
+     * @param list<array<string, mixed>> $destinations
+     * @param list<array<string, mixed>> $animals
+     */
+    public function withRoster(array $destinations, array $animals, ?TransferOrderCategoryMode $categoryMode = null): self
+    {
+        return new self(
+            $this->companyId,
+            $this->requestedByUserId,
+            $this->destinationMode,
+            $this->weaningDate,
+            $this->weaningType,
+            $this->responsable,
+            $this->observations,
+            $destinations,
+            $animals,
+            $this->issue,
+            $categoryMode ?? $this->categoryMode
+        );
+    }
+
+    /**
      * @param array<string, mixed> $data
      */
     public static function fromArray(array $data, int $companyId, ?int $userId): self

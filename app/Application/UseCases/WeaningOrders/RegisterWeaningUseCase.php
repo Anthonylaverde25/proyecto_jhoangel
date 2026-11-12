@@ -8,6 +8,7 @@ use App\Application\DTOs\Dest01\Dest01SubmissionDTO;
 use App\Application\DTOs\WeaningOrders\EmitWeaningOrderDTO;
 use App\Application\DTOs\WeaningOrders\WeaningFieldData;
 use App\Application\Services\WeaningOrderFactory;
+use App\Application\Services\WeaningOrderRosterBuilder;
 use App\Application\Services\WeaningOrderSubmissionBuilder;
 use App\Application\UseCases\WorkTemplates\ProcessDest01SubmissionUseCase;
 use App\Core\Entities\WeaningOrderEntity;
@@ -25,6 +26,7 @@ use Illuminate\Support\Facades\DB;
  *
  * It is created issued and executed through the one path that weans, inside a single transaction:
  * if the weaning fails, the order never existed. A calf committed to another open order refuses it.
+ * Calves that went to batches of two activities are two orders, registered together — all or none.
  */
 final class RegisterWeaningUseCase
 {
@@ -32,13 +34,14 @@ final class RegisterWeaningUseCase
         private readonly IWeaningOrderRepository $repository,
         private readonly WeaningOrderFactory $factory,
         private readonly WeaningOrderSubmissionBuilder $submissions,
-        private readonly ProcessDest01SubmissionUseCase $processDest01
+        private readonly ProcessDest01SubmissionUseCase $processDest01,
+        private readonly WeaningOrderRosterBuilder $roster
     ) {
     }
 
     /**
      * @param array<int, WeaningFieldData> $fieldDataByCaravanId weight and notes per calf
-     * @return array{order: WeaningOrderEntity, warnings: list<array{code: string, message: string}>}
+     * @return array{order: WeaningOrderEntity, orders: list<WeaningOrderEntity>, warnings: list<array{code: string, message: string}>}
      *
      * @throws WeaningOrderDomainException
      * @throws Dest01ValidationException
@@ -48,22 +51,29 @@ final class RegisterWeaningUseCase
     {
         $this->assertResolved($dto);
 
-        return DB::transaction(function () use ($dto, $fieldDataByCaravanId): array {
-            $order = $this->factory->create($dto, TransferOrderKind::REGISTERED, 'Destete registrado después del hecho');
+        $parts = $this->roster->splitByActivity($dto);
 
-            $result = ($this->processDest01)($this->submissions->fromOrder(
-                $order,
-                $dto->weaningDate,
-                Dest01SubmissionDTO::ORIGIN_REGISTRATION,
-                $dto->requestedByUserId,
-                $fieldDataByCaravanId
-            ));
+        return DB::transaction(function () use ($dto, $parts, $fieldDataByCaravanId): array {
+            $orders = [];
+            $warnings = [];
 
-            return [
-                'order' => $this->repository->findById((int) $order->getId(), $dto->companyId)
-                    ?? throw WeaningOrderDomainException::notFound(),
-                'warnings' => array_values($result['warnings'] ?? []),
-            ];
+            foreach ($parts as $part) {
+                $order = $this->factory->create($part, TransferOrderKind::REGISTERED, 'Destete registrado después del hecho');
+
+                $result = ($this->processDest01)($this->submissions->fromOrder(
+                    $order,
+                    $dto->weaningDate,
+                    Dest01SubmissionDTO::ORIGIN_REGISTRATION,
+                    $dto->requestedByUserId,
+                    $fieldDataByCaravanId
+                ));
+
+                $orders[] = $this->repository->findById((int) $order->getId(), $dto->companyId)
+                    ?? throw WeaningOrderDomainException::notFound();
+                $warnings = [...$warnings, ...array_values($result['warnings'] ?? [])];
+            }
+
+            return ['order' => $orders[0], 'orders' => $orders, 'warnings' => $warnings];
         });
     }
 

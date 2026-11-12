@@ -91,13 +91,22 @@ class ChangeCaravanCategoryTest extends TestCase
         $this->assertSame($this->cat['TERNERO'], (int) $change->from_category_id);
     }
 
-    public function test_an_intact_calf_may_become_novillito_by_hand(): void
+    public function test_an_entire_male_becomes_a_steer_only_after_its_castration_is_registered(): void
     {
-        // D1: the castration may have been done early and not recorded; the owner declares it.
+        // Only a castrated male is a steer: without a castration on record it is entire.
         $calf = $this->caravan('CC-CALF-02', 'M', 'TERNERO');
+        $bull = $this->caravan('CC-TOR-02', 'M', 'TORITO');
 
-        $this->change([$calf->id], 'NOVILLITO', 'MANAGEMENT_DECISION')->assertCreated();
+        $this->change([$calf->id, $bull->id], 'NOVILLITO', 'MANAGEMENT_DECISION')
+            ->assertStatus(422)
+            ->assertJsonPath('errors', fn (array $errors) => str_contains($errors['caravan_ids.0'][0], 'registrá primero la castración'));
+        $this->change([$bull->id], 'NOVILLO', 'MANAGEMENT_DECISION')->assertStatus(422);
 
+        $this->assertSame($this->cat['TERNERO'], (int) $calf->fresh()->category_id);
+        $this->assertSame(0, CaravanCategoryChange::count());
+
+        // A load mistake (it always was a novillito) is fixed as a correction.
+        $this->change([$calf->id], 'NOVILLITO', 'CORRECTION')->assertCreated();
         $this->assertSame($this->cat['NOVILLITO'], (int) $calf->fresh()->category_id);
     }
 

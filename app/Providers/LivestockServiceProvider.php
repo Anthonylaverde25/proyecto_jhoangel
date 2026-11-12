@@ -27,6 +27,8 @@ use App\Core\Interfaces\IFieldMappingResolver;
 use App\Core\Interfaces\IPaternityRepository;
 use App\Core\Interfaces\IServiceOrderBullHistoryRepository;
 use App\Core\Interfaces\IExitedAnimalReader;
+use App\Core\Interfaces\IActivityMovementReader;
+use App\Core\Interfaces\IReplacementHeiferReader;
 use App\Core\Interfaces\IExitOrderRepository;
 use App\Core\Interfaces\IPartnerRepository;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
@@ -63,6 +65,8 @@ use App\Infrastructure\Persistence\EloquentFieldMappingResolver;
 use App\Infrastructure\Persistence\EloquentPaternityRepository;
 use App\Infrastructure\Persistence\EloquentServiceOrderBullHistoryRepository;
 use App\Infrastructure\Persistence\EloquentExitedAnimalReader;
+use App\Infrastructure\Persistence\EloquentActivityMovementReader;
+use App\Infrastructure\Persistence\EloquentReplacementHeiferReader;
 use App\Infrastructure\Persistence\EloquentExitOrderRepository;
 use App\Infrastructure\Persistence\EloquentPartnerRepository;
 use App\Infrastructure\Persistence\EloquentServiceOrderIncidentRepository;
@@ -110,6 +114,8 @@ final class LivestockServiceProvider extends ServiceProvider
         IPartnerRepository::class => EloquentPartnerRepository::class,
         IExitOrderRepository::class => EloquentExitOrderRepository::class,
         IExitedAnimalReader::class => EloquentExitedAnimalReader::class,
+        IActivityMovementReader::class => EloquentActivityMovementReader::class,
+        IReplacementHeiferReader::class => EloquentReplacementHeiferReader::class,
         IServiceOrderBullHistoryRepository::class => EloquentServiceOrderBullHistoryRepository::class,
         IServiceOrderIncidentRepository::class => EloquentServiceOrderIncidentRepository::class,
         IServiceOrderRepository::class => EloquentServiceOrderRepository::class,

@@ -24,6 +24,7 @@ class EloquentWeaningOrderRepository implements IWeaningOrderRepository
         'animals.sourceBatch',
         'animals.caravan.categoryRelation',
         'animals.caravan.subcategoryRelation',
+        'animals.caravan.activeCastration',
         'animals.caravan.lineage.mother',
         'animals.targetCategory',
         'animals.targetSubcategory',
@@ -179,8 +180,12 @@ class EloquentWeaningOrderRepository implements IWeaningOrderRepository
                 'caravan_deaths.death_date',
                 'caravans.batch_id',
                 'caravans.sex',
+                'caravans.category_id',
+                'caravans.subcategory_id',
                 'caravan_lineage.is_nursing',
                 'caravan_lineage.birth_date',
+                // An active (not voided) castration: a castrated calf weans into novillito.
+                DB::raw('EXISTS (SELECT 1 FROM caravan_castrations cc WHERE cc.caravan_id = caravans.id AND cc.voided_at IS NULL) as is_castrated'),
             ])
             ->each(function ($row) use (&$facts): void {
                 $facts[(int) $row->id] = [
@@ -191,6 +196,9 @@ class EloquentWeaningOrderRepository implements IWeaningOrderRepository
                     'sex' => (string) $row->sex,
                     'is_nursing' => $row->is_nursing !== null ? (bool) $row->is_nursing : null,
                     'birth_date' => $row->birth_date !== null ? substr((string) $row->birth_date, 0, 10) : null,
+                    'is_castrated' => (bool) $row->is_castrated,
+                    'category_id' => $row->category_id !== null ? (int) $row->category_id : null,
+                    'subcategory_id' => $row->subcategory_id !== null ? (int) $row->subcategory_id : null,
                 ];
             });
 

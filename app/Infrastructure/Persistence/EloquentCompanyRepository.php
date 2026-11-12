@@ -9,6 +9,7 @@ use App\Core\Interfaces\ICompanyRepository;
 use App\Models\User;
 use App\Models\Company;
 use App\Application\Mappers\CompanyMapper;
+use Illuminate\Support\Facades\DB;
 
 class EloquentCompanyRepository implements ICompanyRepository
 {
@@ -23,8 +24,10 @@ class EloquentCompanyRepository implements ICompanyRepository
             return [];
         }
 
-        return $user->companies->map(function ($company) {
-            return CompanyMapper::toEntity($company);
+        $roleCodes = DB::table('roles')->pluck('code', 'id');
+
+        return $user->companies->map(function ($company) use ($roleCodes) {
+            return CompanyMapper::toEntity($company, $roleCodes[$company->pivot?->role_id] ?? null);
         })->toArray();
     }
 

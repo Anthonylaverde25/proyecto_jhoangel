@@ -12,7 +12,14 @@ use App\Core\Interfaces\IMcpConnectionRepository;
 use App\Core\Interfaces\IMcpOAuthClientRepository;
 use App\Core\Interfaces\IMcpTokenGateway;
 use App\Core\Interfaces\ITaskRepository;
+use App\Core\Interfaces\ITranscriptionGateway;
+use App\Core\Interfaces\IWhatsAppAssistantGateway;
+use App\Core\Interfaces\IWhatsAppChannelRuntime;
+use App\Core\Interfaces\IWhatsAppConversationRepository;
+use App\Core\Interfaces\IWhatsAppGateway;
 use App\Infrastructure\Assistant\AiAgentAssistantGateway;
+use App\Infrastructure\Assistant\AiAgentTranscriptionGateway;
+use App\Infrastructure\Assistant\AiAgentWhatsAppAssistantGateway;
 use App\Infrastructure\Auth\SanctumMcpTokenGateway;
 use App\Infrastructure\OCR\AiAgentFiscalDocumentReader;
 use App\Infrastructure\OCR\AiAgentFiscalItemMatcher;
@@ -20,6 +27,9 @@ use App\Infrastructure\Persistence\EloquentMcpAuthorizationCodeRepository;
 use App\Infrastructure\Persistence\EloquentMcpConnectionRepository;
 use App\Infrastructure\Persistence\EloquentMcpOAuthClientRepository;
 use App\Infrastructure\Persistence\EloquentTaskRepository;
+use App\Infrastructure\Persistence\EloquentWhatsAppConversationRepository;
+use App\Infrastructure\WhatsApp\LaravelWhatsAppChannelRuntime;
+use App\Infrastructure\WhatsApp\MetaCloudApiWhatsAppGateway;
 use Illuminate\Support\ServiceProvider;
 
 final class AssistantServiceProvider extends ServiceProvider
@@ -38,5 +48,10 @@ final class AssistantServiceProvider extends ServiceProvider
         IMcpOAuthClientRepository::class => EloquentMcpOAuthClientRepository::class,
         IMcpTokenGateway::class => SanctumMcpTokenGateway::class,
         ITaskRepository::class => EloquentTaskRepository::class,
+        ITranscriptionGateway::class => AiAgentTranscriptionGateway::class,
+        IWhatsAppAssistantGateway::class => AiAgentWhatsAppAssistantGateway::class,
+        IWhatsAppChannelRuntime::class => LaravelWhatsAppChannelRuntime::class,
+        IWhatsAppConversationRepository::class => EloquentWhatsAppConversationRepository::class,
+        IWhatsAppGateway::class => MetaCloudApiWhatsAppGateway::class,
     ];
 }

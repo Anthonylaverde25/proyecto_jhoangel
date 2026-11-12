@@ -22,6 +22,16 @@ final class EmitTransferOrderRequest extends FormRequest
      */
     public function rules(): array
     {
+        return self::shapeRules();
+    }
+
+    /**
+     * The shape of one order, shared with EmitTransferOrdersRequest.
+     *
+     * @return array<string, string>
+     */
+    public static function shapeRules(): array
+    {
         return [
             'source_batch_id' => 'required|integer',
             'destination_activity_id' => 'required|integer',

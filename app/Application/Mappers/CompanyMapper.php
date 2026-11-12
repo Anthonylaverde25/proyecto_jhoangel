@@ -9,7 +9,8 @@ use App\Models\Company;
 
 class CompanyMapper
 {
-    public static function toEntity(Company $model): CompanyEntity
+    /** @param string|null $roleCode the member's role code (OWNER, ADMIN…) when mapped from a membership */
+    public static function toEntity(Company $model, ?string $roleCode = null): CompanyEntity
     {
         return new CompanyEntity(
             id: $model->id,
@@ -17,7 +18,7 @@ class CompanyMapper
             renspa: $model->renspa,
             location: $model->location,
             isActive: (bool) $model->is_active,
-            role: $model->pivot?->role ?? 'operator',
+            role: $roleCode,
             cuit: $model->cuit
         );
     }

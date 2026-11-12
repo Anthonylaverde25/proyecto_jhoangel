@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Veterinary;
 
+use App\Core\Enums\SystemRole;
+use App\Infrastructure\Access\RoleIds;
 use App\Models\Batch;
 use App\Models\Caravan;
 use App\Models\Company;
@@ -77,8 +79,15 @@ abstract class VeterinaryTestCase extends TestCase
         parent::tearDown();
     }
 
-    protected function linkUserToCompany(User $user, int $companyId, string $role = 'operator'): void
+    /**
+     * Links the user to the company with a role (OWNER by default: the fixture's user is the
+     * owner unless a test is about permissions). Accepts the legacy text ('veterinarian').
+     */
+    protected function linkUserToCompany(User $user, int $companyId, string|SystemRole $role = SystemRole::OWNER): void
     {
+        $role = $role instanceof SystemRole ? $role : (SystemRole::tryFrom($role) ?? SystemRole::fromLegacy($role));
+        $roleId = RoleIds::of($role);
+
         $exists = DB::table('company_user')
             ->where('user_id', $user->id)
             ->where('company_id', $companyId)
@@ -88,7 +97,7 @@ abstract class VeterinaryTestCase extends TestCase
             DB::table('company_user')
                 ->where('user_id', $user->id)
                 ->where('company_id', $companyId)
-                ->update(['role' => $role, 'updated_at' => now()]);
+                ->update(['role_id' => $roleId, 'updated_at' => now()]);
 
             return;
         }
@@ -96,7 +105,7 @@ abstract class VeterinaryTestCase extends TestCase
         DB::table('company_user')->insert([
             'company_id' => $companyId,
             'user_id' => $user->id,
-            'role' => $role,
+            'role_id' => $roleId,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -180,5 +189,18 @@ abstract class VeterinaryTestCase extends TestCase
             ->where('company_id', $this->company->id)
             ->orderBy('id')
             ->firstOrFail();
+    }
+
+    /** An active castration on the animal: only a castrated male becomes novillito or novillo. */
+    protected function registerCastration(\App\Models\Caravan $animal): void
+    {
+        \Illuminate\Support\Facades\DB::table('caravan_castrations')->insert([
+            'company_id' => $animal->company_id,
+            'caravan_id' => $animal->id,
+            'castrated_on' => now()->subDays(30)->toDateString(),
+            'from_category_id' => $animal->category_id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 }

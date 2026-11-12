@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Core\Enums\SystemRole;
 use App\Core\Enums\VeterinaryPortalAccessMode;
 use App\Core\Interfaces\ICompanyContext;
 use App\Core\Interfaces\IDiagnosticProtocolRepository;
@@ -18,7 +19,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Single door to the veterinary portal, reachable three ways:
  *
- *  1. An in-system user holding `company_user.role = 'veterinarian'` and linked to a row in
+ *  1. An in-system user holding the VETERINARIAN role on `company_user` and linked to a row in
  *     the `veterinarians` catalogue (the producer's own staff vet).
  *  2. An external professional carrying a temporary access token, sent as `X-Vet-Access-Token`
  *     or as the `access_token` query parameter. That grant also establishes the tenant company,
@@ -123,11 +124,12 @@ class ResolveVeterinaryPortalAccess
 
         $userId = (int) $user->getAuthIdentifier();
 
-        // ADR-7: the role lives on the existing company_user pivot; no new roles table.
+        // ADR-7: the role lives on the company_user membership (role_id → roles).
         $hasRole = DB::table('company_user')
-            ->where('user_id', $userId)
-            ->where('company_id', $companyId)
-            ->where('role', 'veterinarian')
+            ->join('roles', 'roles.id', '=', 'company_user.role_id')
+            ->where('company_user.user_id', $userId)
+            ->where('company_user.company_id', $companyId)
+            ->where('roles.code', SystemRole::VETERINARIAN->value)
             ->exists();
 
         $veterinarian = $this->veterinarianRepository->findByUserId($userId, $companyId);
@@ -184,10 +186,12 @@ class ResolveVeterinaryPortalAccess
      */
     private function resolveObservedVeterinarian(Request $request, int $userId, int $companyId): ?object
     {
+        // Any staff member of the company (OWNER, ADMIN, FOREMAN), never another veterinarian.
         $canManage = DB::table('company_user')
-            ->where('user_id', $userId)
-            ->where('company_id', $companyId)
-            ->whereIn('role', ['admin', 'owner', 'operator'])
+            ->join('roles', 'roles.id', '=', 'company_user.role_id')
+            ->where('company_user.user_id', $userId)
+            ->where('company_user.company_id', $companyId)
+            ->whereIn('roles.code', SystemRole::staffCodes())
             ->exists();
 
         if (!$canManage) {
