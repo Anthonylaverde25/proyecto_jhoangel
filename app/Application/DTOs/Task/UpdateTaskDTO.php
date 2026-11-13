@@ -8,6 +8,7 @@ use App\Core\Enums\TaskUrgency;
 
 /**
  * A partial edit: null keeps the current value. An empty provider list removes every provider.
+ * The assignee and the day change only when their flag is set; then null clears them.
  */
 final class UpdateTaskDTO
 {
@@ -20,6 +21,10 @@ final class UpdateTaskDTO
         public readonly ?string $description = null,
         public readonly ?TaskUrgency $urgency = null,
         public readonly ?array $providerIds = null,
+        public readonly bool $changesAssignee = false,
+        public readonly ?int $employeeId = null,
+        public readonly bool $changesSchedule = false,
+        public readonly ?\DateTimeImmutable $scheduledFor = null,
     ) {
     }
 }

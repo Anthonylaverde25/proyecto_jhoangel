@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\TransferOrders;
 
+use App\Core\Enums\SystemRole;
 use App\Models\Activity;
+use App\Models\User;
 use App\Models\Batch;
 use App\Models\BatchType;
 use App\Models\Caravan;
@@ -492,6 +494,26 @@ class TransferOrderTest extends VeterinaryTestCase
     }
 
     // ------------------------------------------------------------------ closing
+
+    public function test_the_foreman_discards_a_draft_but_cannot_void_an_issued_order(): void
+    {
+        $foreman = User::create(['name' => 'Encargado', 'email' => 'encargado-' . uniqid() . '@prueba.com', 'password' => bcrypt('secret123')]);
+        $this->linkUserToCompany($foreman, (int) $this->company->id, SystemRole::FOREMAN);
+        $as = fn (string $path, array $payload = []) => $this->actingAs($foreman, 'sanctum')
+            ->withHeader('X-Company-ID', (string) $this->company->id)
+            ->postJson($this->url($path), $payload);
+
+        $target = $this->existingBatch('Recría Encargado TR');
+        $draft = $this->emitSingle($this->animals(['TR-F1']), ['target_batch_id' => $target->id], false)->json('id');
+        $issued = $this->emitSingle($this->animals(['TR-F2']), ['target_batch_id' => $target->id])->json('id');
+
+        $as("/transfer-orders/{$draft}/cancel")->assertOk()->assertJsonPath('status', 'CANCELLED');
+
+        $as("/transfer-orders/{$issued}/cancel", ['reason' => 'No se hace'])
+            ->assertForbidden()
+            ->assertJsonPath('permissions', ['herd.transfers.void']);
+        $this->assertSame('ISSUED', TransferOrder::query()->findOrFail($issued)->status);
+    }
 
     public function test_cancelling_requires_a_reason_and_frees_the_animals(): void
     {

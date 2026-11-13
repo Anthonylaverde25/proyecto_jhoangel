@@ -45,6 +45,8 @@ class TaskController extends Controller
             description: (string) $request->validated('description'),
             urgency: $request->urgency(),
             providerIds: $request->providerIds(),
+            employeeId: $request->employeeId(),
+            scheduledFor: $request->scheduledFor(),
         ));
 
         return (new TaskResource($task))->response()->setStatusCode(201);
@@ -67,6 +69,10 @@ class TaskController extends Controller
             description: $request->description(),
             urgency: $request->urgency(),
             providerIds: $request->providerIds(),
+            changesAssignee: $request->changesAssignee(),
+            employeeId: $request->employeeId(),
+            changesSchedule: $request->changesSchedule(),
+            scheduledFor: $request->scheduledFor(),
         ));
 
         return $task !== null

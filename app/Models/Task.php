@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 /**
- * A to-do of a company: text, urgency and the providers it concerns.
+ * A to-do of a company: text, urgency, the providers it concerns, its employee and day.
  */
 class Task extends Model
 {
@@ -22,11 +22,20 @@ class Task extends Model
         'company_id',
         'description',
         'urgency',
+        'employee_id',
+        'scheduled_for',
     ];
 
     protected $casts = [
         'company_id' => 'integer',
+        'employee_id' => 'integer',
+        'scheduled_for' => 'date:Y-m-d',
     ];
+
+    public function employee(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'employee_id');
+    }
 
     /** The pivot carries company_id: write it on attach (composite foreign keys). */
     public function providers(): BelongsToMany

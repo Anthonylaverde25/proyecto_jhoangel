@@ -6,6 +6,7 @@ namespace App\Application\Mappers;
 
 use App\Core\Entities\TaskEntity;
 use App\Core\Enums\TaskUrgency;
+use App\Core\ValueObjects\TaskAssigneeRef;
 use App\Core\ValueObjects\TaskProviderRef;
 use App\Models\Partner;
 use App\Models\Task;
@@ -28,6 +29,10 @@ final class TaskMapper
             description: (string) $model->description,
             urgency: TaskUrgency::tryFrom((string) $model->urgency) ?? TaskUrgency::default(),
             providers: $providers,
+            assignee: $model->employee_id !== null
+                ? new TaskAssigneeRef((int) $model->employee_id, (string) $model->employee?->fullName())
+                : null,
+            scheduledFor: $model->scheduled_for ? new DateTimeImmutable((string) $model->scheduled_for) : null,
             createdAt: $model->created_at ? new DateTimeImmutable((string) $model->created_at) : null,
             updatedAt: $model->updated_at ? new DateTimeImmutable((string) $model->updated_at) : null,
         );

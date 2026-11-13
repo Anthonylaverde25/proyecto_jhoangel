@@ -48,10 +48,8 @@ class CompanyContextMiddleware
             ], Response::HTTP_FORBIDDEN);
         }
 
-        // NOTE: legacy endpoints in routes/api/legacy-unauthenticated.php are still declared outside `auth:sanctum`.
-        // For those the context is granted as before to avoid dropping the tenant scope
-        // entirely (which would widen, not narrow, the data exposed). Moving them behind
-        // the guard is tracked as a separate hardening task.
+        // Every company-scoped route sits behind `auth:sanctum` (legacy.php included since
+        // 2026-11-13); a request without a user is rejected by the guard right after this.
         $this->companyContext->setCompanyId($companyId);
 
         return $next($request);

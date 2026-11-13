@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use Tests\Concerns\ActsAsCompanyOwner;
 use App\Models\Batch;
 use App\Models\BatchType;
 use App\Models\Caravan;
@@ -15,6 +16,8 @@ use Tests\TestCase;
 
 class ReserveBatchTest extends TestCase
 {
+    use ActsAsCompanyOwner;
+
     private Tenant $tenant;
     private Company $company;
 
@@ -33,6 +36,8 @@ class ReserveBatchTest extends TestCase
         $companyContext = new \App\Core\Contexts\CompanyContext();
         $companyContext->setCompanyId($this->company->id);
         $this->app->instance(\App\Core\Interfaces\ICompanyContext::class, $companyContext);
+
+        $this->actAsOwnerOfEveryCompany();
     }
 
 

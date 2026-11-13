@@ -15,6 +15,7 @@ use App\Models\Company;
 use App\Models\Tenant;
 use App\Models\WeighingType;
 use Illuminate\Support\Facades\Artisan;
+use Tests\Concerns\ActsAsCompanyOwner;
 use Tests\TestCase;
 
 /**
@@ -23,6 +24,8 @@ use Tests\TestCase;
  */
 class CaravanWeighingTest extends TestCase
 {
+    use ActsAsCompanyOwner;
+
     private Tenant $tenant;
     private Company $company;
 
@@ -41,6 +44,8 @@ class CaravanWeighingTest extends TestCase
         $companyContext = new \App\Core\Contexts\CompanyContext();
         $companyContext->setCompanyId($this->company->id);
         $this->app->instance(\App\Core\Interfaces\ICompanyContext::class, $companyContext);
+
+        $this->actAsOwnerOfEveryCompany();
     }
 
     protected function tearDown(): void
@@ -207,6 +212,7 @@ class CaravanWeighingTest extends TestCase
         $this->assertFalse($entry['affects_adpv']);
         $this->assertSame('AVERAGE', $entry['default_method']);
 
+        // Hiding a type is configuration (settings.livestock.write): the fixture signs in as an owner.
         $birthId = WeighingType::idOf(WeighingTypeCode::BIRTH);
         $this->patchJson("http://test.localhost/api/weighing-types/{$birthId}/active", ['is_active' => false], $this->headers())
             ->assertOk()

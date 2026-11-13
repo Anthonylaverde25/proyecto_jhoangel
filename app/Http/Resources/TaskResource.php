@@ -28,6 +28,10 @@ class TaskResource extends JsonResource
                 static fn (TaskProviderRef $provider): array => ['id' => $provider->id, 'name' => $provider->name],
                 $this->getProviders()
             ),
+            'assignee' => $this->getAssignee() !== null
+                ? ['id' => $this->getAssignee()->id, 'name' => $this->getAssignee()->name]
+                : null,
+            'scheduled_for' => $this->getScheduledFor()?->format('Y-m-d'),
             'created_at' => $this->getCreatedAt()?->format(DATE_ATOM),
             'updated_at' => $this->getUpdatedAt()?->format(DATE_ATOM),
         ];

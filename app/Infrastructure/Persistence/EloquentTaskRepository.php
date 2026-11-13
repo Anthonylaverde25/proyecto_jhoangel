@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\DB;
 
 class EloquentTaskRepository implements ITaskRepository
 {
+    private const RELATIONS = ['providers:id,name', 'employee:id,first_name,last_name'];
+
     public function create(TaskEntity $task, array $providerIds): TaskEntity
     {
         return DB::transaction(function () use ($task, $providerIds): TaskEntity {
@@ -22,20 +24,22 @@ class EloquentTaskRepository implements ITaskRepository
                 'company_id' => $task->getCompanyId(),
                 'description' => $task->getDescription(),
                 'urgency' => $task->getUrgency()->value,
+                'employee_id' => $task->getAssignee()?->id,
+                'scheduled_for' => $task->getScheduledFor()?->format('Y-m-d'),
             ]);
 
             $model->providers()->attach(
                 array_fill_keys($providerIds, ['company_id' => $task->getCompanyId()])
             );
 
-            return TaskMapper::toDomain($model->load('providers:id,name'));
+            return TaskMapper::toDomain($model->load(self::RELATIONS));
         });
     }
 
     public function findForCompany(int $taskId, int $companyId): ?TaskEntity
     {
         $model = Task::query()
-            ->with('providers:id,name')
+            ->with(self::RELATIONS)
             ->where('tasks.company_id', $companyId)
             ->find($taskId);
 
@@ -52,6 +56,8 @@ class EloquentTaskRepository implements ITaskRepository
             $model->update([
                 'description' => $task->getDescription(),
                 'urgency' => $task->getUrgency()->value,
+                'employee_id' => $task->getAssignee()?->id,
+                'scheduled_for' => $task->getScheduledFor()?->format('Y-m-d'),
             ]);
 
             if ($providerIds !== null) {
@@ -62,16 +68,17 @@ class EloquentTaskRepository implements ITaskRepository
                 $model->touch();
             }
 
-            return TaskMapper::toDomain($model->load('providers:id,name'));
+            return TaskMapper::toDomain($model->load(self::RELATIONS));
         });
     }
 
     public function paginate(TaskFilter $filter): array
     {
         $query = Task::query()
-            ->with('providers:id,name')
+            ->with(self::RELATIONS)
             ->where('tasks.company_id', $filter->companyId)
             ->when($filter->urgency !== null, fn (Builder $q) => $q->where('urgency', $filter->urgency?->value))
+            ->when($filter->employeeId !== null, fn (Builder $q) => $q->where('tasks.employee_id', $filter->employeeId))
             ->when($filter->providerId !== null, fn (Builder $q) => $q->whereHas(
                 'providers',
                 fn (Builder $p) => $p->where('partners.id', $filter->providerId)

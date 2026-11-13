@@ -2,39 +2,129 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\BatchController;
+use App\Http\Controllers\Api\CaravanCategoryChangeController;
 use App\Http\Controllers\Api\CaravanController;
+use App\Http\Controllers\Api\CastrationController;
 use App\Http\Controllers\Api\ChangeCaravanCategoryController;
+use App\Http\Controllers\Api\DeathController;
 use App\Http\Controllers\Api\HerdSummaryController;
+use App\Http\Controllers\Api\ImportCaravansController;
 use App\Http\Controllers\Api\ListActivityMovementsController;
 use App\Http\Controllers\Api\ListReplacementHeifersController;
 use App\Http\Controllers\Api\LookupCaravansController;
+use App\Http\Controllers\Api\ObtainCact01OrderController;
 use App\Http\Controllers\Api\OperationalKpiController;
 use App\Http\Controllers\Api\PaternityController;
+use App\Http\Controllers\Api\ProcessCact01Controller;
+use App\Http\Controllers\Api\ProcessIng01Controller;
 use App\Http\Controllers\Api\RecordAiWeighingController;
 use App\Http\Controllers\Api\RegisterNewCaravansController;
+use App\Http\Controllers\Api\ResolveCact01SourceBatchController;
+use App\Http\Controllers\Api\TagCalvesController;
+use App\Http\Controllers\Api\WeighingOrderController;
+use App\Http\Controllers\Api\WeighingTypeController;
 use Illuminate\Support\Facades\Route;
 
-// Electronic reader at the chute: strict registration of new animals.
+/*
+| Hacienda (herd.*): caravans, batches, weighings and transfers. Transfer orders live in
+| orders.php with the other management orders.
+|
+| Open to any member on purpose: the lists and lookups of caravans and batches and the
+| reference catalogs. Orders, sales, service, consumption and the assistant pick from them.
+| The herd screens, the detail and history of a record and every write are guarded.
+*/
+
+// ─── Selectors and reference data (open) ─────────────────────────────────────
+Route::get('/caravans/summary', [CaravanController::class, 'summary']);
+Route::get('/caravans', [CaravanController::class, 'index']);
+// Electronic reader at the chute: which tags exist.
 Route::post('/caravans/lookup', LookupCaravansController::class);
-Route::get('/caravans/{id}', [CaravanController::class, 'show'])->whereNumber('id');
-Route::post('/caravans/register-new', RegisterNewCaravansController::class);
-
-// The only write on the herd open to an AI client (see RestrictMcpTokenScope).
-Route::post('/caravans/{id}/ai-weighing', RecordAiWeighingController::class)->whereNumber('id');
-
-// Manual category change: the owner's decision or a load correction, always in the category history.
-Route::get('/caravans/{id}/category-options', [ChangeCaravanCategoryController::class, 'options'])->whereNumber('id');
-Route::post('/caravans/category-changes', [ChangeCaravanCategoryController::class, 'store']);
-Route::post('/caravans/{id}/ai-category-change', [ChangeCaravanCategoryController::class, 'storeFromAi'])->whereNumber('id');
+Route::get('/weighing-types', [WeighingTypeController::class, 'index']);
+Route::get('/death-causes', [DeathController::class, 'causes']);
+Route::get('/death-batches', [DeathController::class, 'deathBatches']);
+Route::get('/dashboard/operational-kpis', [OperationalKpiController::class, 'index']);
+Route::get('/dashboard/herd-summary', HerdSummaryController::class);
 
 // "Paternidad pendiente": the males that can be chosen as sire (id and tag only).
 Route::get('/paternity/sire-options', [PaternityController::class, 'sireOptions']);
 
-Route::get('/dashboard/operational-kpis', [OperationalKpiController::class, 'index']);
-Route::get('/dashboard/herd-summary', HerdSummaryController::class);
+// ─── Caravanas (herd.animals) ────────────────────────────────────────────────
+Route::middleware('permission:herd.animals.view')->group(function (): void {
+    Route::get('/caravans/{id}', [CaravanController::class, 'show'])->whereNumber('id');
+    Route::get('/caravans/movements', [CaravanController::class, 'allMovements']);
+    Route::get('/caravans/{id}/movements', [CaravanController::class, 'movements']);
+    Route::get('/caravans/{id}/pedigree', [CaravanController::class, 'pedigree']);
+    Route::get('/caravans/{id}/category-changes', [CaravanCategoryChangeController::class, 'index'])->whereNumber('id');
+    Route::get('/caravans/{id}/category-options', [ChangeCaravanCategoryController::class, 'options'])->whereNumber('id');
+    Route::get('/batches/{batchId}/untagged-calves', [TagCalvesController::class, 'index'])->whereNumber('batchId');
+    Route::get('/batches/{batchId}/castration-candidates', [CastrationController::class, 'candidates'])->whereNumber('batchId');
+    // Replacement heifers of the own herd, one flat row each (assistant and MCP reads).
+    Route::get('/replacement/heifers', ListReplacementHeifersController::class);
+});
+
+Route::middleware('permission:herd.animals.write')->group(function (): void {
+    Route::post('/caravans', [CaravanController::class, 'upsert']);
+    Route::post('/caravans/bulk', [CaravanController::class, 'bulkStore']);
+    Route::post('/caravans/import', ImportCaravansController::class);
+    Route::post('/caravans/register-new', RegisterNewCaravansController::class);
+    Route::post('/caravans/tag', [TagCalvesController::class, 'store']);
+    Route::post('/caravans/deaths', [DeathController::class, 'store']);
+    Route::post('/caravans/castrations', [CastrationController::class, 'store']);
+    // The rancher's own breeding flag, independent of the veterinary verdict.
+    Route::post('/caravans/bulk-breeding-eligibility', [CaravanController::class, 'bulkBreedingEligibility']);
+    // Manual category change: the owner's decision or a load correction, always in the category history.
+    Route::post('/caravans/category-changes', [ChangeCaravanCategoryController::class, 'store']);
+    Route::post('/caravans/{id}/ai-category-change', [ChangeCaravanCategoryController::class, 'storeFromAi'])->whereNumber('id');
+    // ING-01 (direct purchase sheet, scanned): registers the animals that came in.
+    Route::post('/work-templates/ing-01/process', ProcessIng01Controller::class)->middleware('dry.run');
+});
+
+Route::post('/caravans/castrations/{id}/void', [CastrationController::class, 'void'])->whereNumber('id')
+    ->middleware('permission:herd.animals.void');
+
+// ─── Lotes (herd.batches) ────────────────────────────────────────────────────
+// `reserve` must be declared before the resource's `{batch}`.
+Route::get('/batches/reserve', [BatchController::class, 'reserve'])->middleware('permission:herd.batches.write');
+Route::get('/batches', [BatchController::class, 'index']);
+Route::post('/batches', [BatchController::class, 'store'])->middleware('permission:herd.batches.write');
+Route::get('/batches/{batch}', [BatchController::class, 'show'])->middleware('permission:herd.batches.view');
+
+Route::middleware('permission:herd.batches.view')->group(function (): void {
+    Route::get('/batches/{id}/overview', [BatchController::class, 'overview'])->whereNumber('id');
+    Route::get('/batches/{id}/weights', [BatchController::class, 'getWeightHistory']);
+    Route::get('/batches/{id}/weights/by-category', [BatchController::class, 'getCategoryWeightSeries'])->whereNumber('id');
+});
+
+Route::middleware('permission:herd.batches.write')->group(function (): void {
+    Route::post('/batches/assign-to-own', [BatchController::class, 'assignExternalToOwn']);
+    Route::patch('/batches/{id}/activity', [BatchController::class, 'changeActivity']);
+    Route::patch('/batches/{id}/management', [BatchController::class, 'changeManagement']);
+});
+
+// ─── Pesadas (herd.weighings) ────────────────────────────────────────────────
+Route::middleware('permission:herd.weighings.view')->group(function (): void {
+    Route::get('/caravans/{id}/weights', [CaravanController::class, 'listWeights']);
+    Route::get('/batches/{batchId}/weighing-orders', [WeighingOrderController::class, 'byBatch'])->whereNumber('batchId');
+});
+
+Route::middleware('permission:herd.weighings.write')->group(function (): void {
+    Route::post('/caravans/{id}/weights', [CaravanController::class, 'recordWeight']);
+    Route::post('/caravans/bulk-weights', [CaravanController::class, 'bulkRecordWeights']);
+    Route::post('/weighing-orders/register-batch', [WeighingOrderController::class, 'registerBatch']);
+    // The only weighing open to an AI client (see RestrictMcpTokenScope).
+    Route::post('/caravans/{id}/ai-weighing', RecordAiWeighingController::class)->whereNumber('id');
+});
+
+// ─── Traslados (herd.transfers) — transfer orders are in orders.php ──────────
+Route::post('/caravans/bulk-transfer', [CaravanController::class, 'bulkTransfer'])->middleware('permission:herd.transfers.write');
 
 // Animals moved between batches and activities, one flat row each (assistant and MCP reads).
-Route::get('/activities/movements', ListActivityMovementsController::class);
+Route::get('/activities/movements', ListActivityMovementsController::class)->middleware('permission:herd.transfers.view');
 
-// Replacement heifers of the own herd, one flat row each (assistant and MCP reads).
-Route::get('/replacement/heifers', ListReplacementHeifersController::class);
+// CACT-01 (transfer sheet, scanned): the field executes the order it carries.
+Route::middleware('permission:herd.orders.execute,herd.transfers.write')->group(function (): void {
+    Route::post('/work-templates/cact-01/process', ProcessCact01Controller::class)->middleware('dry.run');
+    Route::post('/work-templates/cact-01/order', ObtainCact01OrderController::class);
+    Route::post('/work-templates/cact-01/source-batch', ResolveCact01SourceBatchController::class);
+});

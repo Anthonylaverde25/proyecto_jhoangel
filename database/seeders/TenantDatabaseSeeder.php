@@ -26,6 +26,8 @@ class TenantDatabaseSeeder extends Seeder
             OwnerUserSeeder::class,
             // Development only: the FOREMAN member to try permissions (skipped outside local).
             ForemanUserSeeder::class,
+            // Links every staff access to its employee, with sample contact data (development).
+            StaffEmployeeSeeder::class,
             DocumentStatusSeeder::class,
             GestationLossReasonSeeder::class,
             DeathCauseSeeder::class,

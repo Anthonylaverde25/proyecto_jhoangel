@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\ItemCategoryController;
 use App\Http\Controllers\Api\ItemController;
 use App\Http\Controllers\Api\ItemPresentationController;
@@ -9,21 +10,37 @@ use App\Http\Controllers\Api\PartnerContactController;
 use App\Http\Controllers\Api\PartnerController;
 use App\Http\Controllers\Api\ProviderController;
 use App\Http\Controllers\Api\UnitOfMeasureController;
+use App\Http\Controllers\Api\WeighingTypeController;
 use Illuminate\Support\Facades\Route;
 
-// Catalog of items and services (Delivery B1): per company.
+// Configuración → Hacienda: the order of the productive flow and the weighing types in use. Moved
+// out of legacy.php; reading both lists is still served there.
+Route::middleware('permission:settings.livestock.write')->group(function (): void {
+    Route::put('/activities/config', [ActivityController::class, 'updateConfig']);
+    Route::patch('/activities/{id}/toggle', [ActivityController::class, 'toggle'])->whereNumber('id');
+    Route::patch('/weighing-types/{id}/active', [WeighingTypeController::class, 'toggle'])->whereNumber('id');
+});
+
+// Catalog of items and services (Delivery B1): per company. Reading units and categories is open
+// to any member (selectors); creating and changing them is Configuración → Insumos.
 Route::controller(UnitOfMeasureController::class)->prefix('units-of-measure')->group(function (): void {
     Route::get('/', 'index');
-    Route::post('/', 'store');
-    Route::patch('/{id}', 'update')->whereNumber('id');
-    Route::patch('/{id}/active', 'setActive')->whereNumber('id');
+
+    Route::middleware('permission:settings.supplies.write')->group(function (): void {
+        Route::post('/', 'store');
+        Route::patch('/{id}', 'update')->whereNumber('id');
+        Route::patch('/{id}/active', 'setActive')->whereNumber('id');
+    });
 });
 
 Route::controller(ItemCategoryController::class)->prefix('item-categories')->group(function (): void {
     Route::get('/', 'index');
-    Route::post('/', 'store');
-    Route::patch('/{id}', 'update')->whereNumber('id');
-    Route::patch('/{id}/active', 'setActive')->whereNumber('id');
+
+    Route::middleware('permission:settings.supplies.write')->group(function (): void {
+        Route::post('/', 'store');
+        Route::patch('/{id}', 'update')->whereNumber('id');
+        Route::patch('/{id}/active', 'setActive')->whereNumber('id');
+    });
 });
 
 Route::controller(ItemController::class)->prefix('items')->group(function (): void {
@@ -60,5 +77,5 @@ Route::controller(PartnerContactController::class)->prefix('partners/{id}/contac
 });
 
 // Transitional alias of /partners (egreso plan v5, 03 §2); the rest of /providers is still in
-// legacy-unauthenticated.php.
+// legacy.php.
 Route::patch('/providers/{id}/roles', [ProviderController::class, 'updateRoles'])->whereNumber('id');

@@ -21,7 +21,7 @@ final class CreateTaskUseCase
     public function __invoke(CreateTaskDTO $dto): TaskEntity
     {
         return $this->tasks->create(
-            TaskEntity::create($dto->companyId, trim($dto->description), $dto->urgency),
+            TaskEntity::create($dto->companyId, trim($dto->description), $dto->urgency, $dto->employeeId, $dto->scheduledFor),
             array_values(array_unique($dto->providerIds)),
         );
     }

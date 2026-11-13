@@ -9,7 +9,7 @@ use App\Core\Entities\TaskEntity;
 use App\Core\Interfaces\ITaskRepository;
 
 /**
- * Edits the text, urgency and/or providers of a task of the active company.
+ * Edits the text, urgency, providers, assignee and/or day of a task of the active company.
  */
 final class UpdateTaskUseCase
 {
@@ -25,8 +25,16 @@ final class UpdateTaskUseCase
             return null;
         }
 
+        $task = $task->withChanges($dto->description !== null ? trim($dto->description) : null, $dto->urgency);
+        if ($dto->changesAssignee) {
+            $task = $task->withAssignee($dto->employeeId);
+        }
+        if ($dto->changesSchedule) {
+            $task = $task->withSchedule($dto->scheduledFor);
+        }
+
         return $this->tasks->update(
-            $task->withChanges($dto->description !== null ? trim($dto->description) : null, $dto->urgency),
+            $task,
             $dto->providerIds !== null ? array_values(array_unique($dto->providerIds)) : null,
         );
     }

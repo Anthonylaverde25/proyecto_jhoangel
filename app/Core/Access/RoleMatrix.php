@@ -10,23 +10,28 @@ use App\Core\Enums\SystemRole;
  * What each system role grants. Patterns (`commercial.*`, `herd.orders.*`) are expanded by
  * PermissionCatalog::expand() when the matrix is synchronized; the database only stores codes.
  *
- * FOREMAN (encargado) works the herd but neither voids nor configures, and has no access to the
- * commercial module by default: purchases, sales, suppliers and customers stay with OWNER/ADMIN.
+ * FOREMAN (encargado) works the herd but neither voids nor configures: no access to the commercial
+ * module (purchases, sales, suppliers, customers), the settings module nor the health module by
+ * default; they stay with OWNER/ADMIN. Reading the catalogs as selectors needs no permission.
  * A single permission can still be granted to one member (company_user_permissions).
  */
 final class RoleMatrix
 {
     /** @var array<string, list<string>> role code => grant patterns */
     public const GRANTS = [
-        'OWNER' => ['commercial.*', 'herd.*'],
-        'ADMIN' => ['commercial.*', 'herd.*'],
+        'OWNER' => ['commercial.*', 'herd.*', 'breeding.*', 'settings.*', 'health.*'],
+        'ADMIN' => ['commercial.*', 'herd.*', 'breeding.*', 'settings.*', 'health.*'],
         'FOREMAN' => [
             'herd.animals.view', 'herd.animals.write',
             'herd.batches.view', 'herd.batches.write',
             'herd.weighings.view', 'herd.weighings.write',
             'herd.transfers.view', 'herd.transfers.write',
             'herd.orders.view', 'herd.orders.execute',
-            'herd.settings.view',
+            // The whole breeding cycle in the field, without voiding.
+            'breeding.services.view', 'breeding.services.write',
+            'breeding.diagnosis.view', 'breeding.diagnosis.write',
+            'breeding.births.view', 'breeding.births.write',
+            'breeding.weaning.view', 'breeding.weaning.write',
         ],
         'VETERINARIAN' => [],
     ];

@@ -29,6 +29,8 @@ class StoreTaskRequest extends FormRequest
         return [
             'description' => ['required', 'string', 'min:3', 'max:' . TaskEntity::MAX_DESCRIPTION_LENGTH],
             'urgency' => ['nullable', 'string', Rule::in(TaskUrgency::codes())],
+            'employee_id' => ['nullable', 'integer', Rule::exists('employees', 'id')->where('company_id', $companyId)],
+            'scheduled_for' => ['nullable', 'date_format:Y-m-d'],
             'provider_ids' => ['nullable', 'array', 'max:' . TaskEntity::MAX_PROVIDERS],
             'provider_ids.*' => [
                 'integer',
@@ -45,6 +47,20 @@ class StoreTaskRequest extends FormRequest
         return $code !== null ? TaskUrgency::from((string) $code) : TaskUrgency::default();
     }
 
+    public function employeeId(): ?int
+    {
+        $id = $this->validated('employee_id');
+
+        return $id !== null ? (int) $id : null;
+    }
+
+    public function scheduledFor(): ?\DateTimeImmutable
+    {
+        $day = $this->validated('scheduled_for');
+
+        return $day !== null ? new \DateTimeImmutable((string) $day) : null;
+    }
+
     /** @return list<int> */
     public function providerIds(): array
     {
@@ -56,6 +72,8 @@ class StoreTaskRequest extends FormRequest
     {
         return [
             'description.required' => 'Escribí el texto de la tarea.',
+            'employee_id.exists' => 'El responsable no es un empleado de esta empresa.',
+            'scheduled_for.date_format' => 'La fecha programada no es válida.',
             'description.min' => 'La tarea debe tener al menos 3 caracteres.',
             'description.max' => 'La tarea no puede superar los ' . TaskEntity::MAX_DESCRIPTION_LENGTH . ' caracteres.',
             'urgency.in' => 'La urgencia debe ser no urgente, urgente o muy urgente.',

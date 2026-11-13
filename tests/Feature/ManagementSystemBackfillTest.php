@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use Tests\Concerns\ActsAsCompanyOwner;
 use App\Models\Activity;
 use App\Models\Batch;
 use App\Models\BatchType;
@@ -25,6 +26,8 @@ use Tests\TestCase;
  */
 class ManagementSystemBackfillTest extends TestCase
 {
+    use ActsAsCompanyOwner;
+
     private Tenant $tenant;
     private Company $company;
 
@@ -39,6 +42,8 @@ class ManagementSystemBackfillTest extends TestCase
 
         $this->company = Company::first();
         $this->assertNotNull($this->company);
+
+        $this->actAsOwnerOfEveryCompany();
     }
 
     protected function tearDown(): void

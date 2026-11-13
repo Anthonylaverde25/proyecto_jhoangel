@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Castrations;
 
+use Tests\Concerns\ActsAsCompanyOwner;
 use App\Models\AnimalCategory;
 use App\Models\Batch;
 use App\Models\Caravan;
@@ -19,6 +20,8 @@ use Tests\TestCase;
 
 class CastrationCandidatesTest extends TestCase
 {
+    use ActsAsCompanyOwner;
+
     private Tenant $tenant;
     private Company $company;
     private Batch $batch;
@@ -50,6 +53,8 @@ class CastrationCandidatesTest extends TestCase
         $this->toritoCatId = (int) $categories['TORITO'];
         $this->novillitoCatId = (int) $categories['NOVILLITO'];
         $this->toroCatId = (int) $categories['TORO'];
+
+        $this->actAsOwnerOfEveryCompany();
     }
 
     protected function tearDown(): void

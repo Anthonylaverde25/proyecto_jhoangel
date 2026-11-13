@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Application\UseCases\Veterinary\AcceptInvitationUseCase;
 use App\Application\UseCases\Veterinary\InviteVeterinarianUseCase;
 use App\Core\Interfaces\IUserInvitationRepository;
+use App\Core\ValueObjects\NewEmployeeData;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -59,9 +60,12 @@ class VeterinarianInvitationController extends Controller
 
         return response()->json([
             'data' => [
+                'kind' => $invitation->isMemberInvitation() ? 'member' : 'veterinarian',
                 'email' => $invitation->getEmail(),
                 'veterinarian_name' => $invitation->getVeterinarianName(),
                 'license_number' => $invitation->getLicenseNumber(),
+                'company_name' => $invitation->getCompanyName(),
+                'role_name' => $invitation->getRole()?->label(),
                 'expires_at' => $invitation->getExpiresAt()->format('Y-m-d H:i:s'),
             ],
         ]);
@@ -74,11 +78,19 @@ class VeterinarianInvitationController extends Controller
     ): JsonResponse {
         $validated = $request->validate([
             'name' => ['nullable', 'string', 'max:150'],
+            // A member's invitation: the person joins the staff (required by the use case).
+            'first_name' => ['nullable', 'string', 'max:100'],
+            'last_name' => ['nullable', 'string', 'max:100'],
+            'phone' => ['nullable', 'string', 'max:50'],
             // The producer never sees this, and never gets to choose it.
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
-        $user = $useCase($token, (string) ($validated['name'] ?? ''), (string) $validated['password']);
+        $person = filled($validated['first_name'] ?? null) || filled($validated['last_name'] ?? null) || filled($validated['phone'] ?? null)
+            ? new NewEmployeeData((string) ($validated['first_name'] ?? ''), (string) ($validated['last_name'] ?? ''), (string) ($validated['phone'] ?? ''))
+            : null;
+
+        $user = $useCase($token, (string) ($validated['name'] ?? ''), (string) $validated['password'], $person);
 
         return response()->json([
             'data' => ['email' => $user->email, 'name' => $user->name],

@@ -31,19 +31,75 @@ final class PermissionCatalog
             'submodules' => [
                 'animals' => ['name' => 'Caravanas', 'actions' => ['view', 'write', 'void']],
                 'batches' => ['name' => 'Lotes', 'actions' => ['view', 'write']],
-                'weighings' => ['name' => 'Pesadas', 'actions' => ['view', 'write', 'void']],
+                // A weighing is never deleted: no void.
+                'weighings' => ['name' => 'Pesadas', 'actions' => ['view', 'write']],
                 'transfers' => ['name' => 'Traslados', 'actions' => ['view', 'write', 'void']],
                 'orders' => ['name' => 'Órdenes a ejecutar', 'actions' => ['view', 'execute']],
-                'settings' => ['name' => 'Configuración', 'actions' => ['view', 'write']],
+            ],
+        ],
+        // The company's configuration screen (/settings), one submodule per menu group. It guards
+        // the screen and every write; reading the catalogs stays open to any member, because the
+        // work screens use them as selectors. Per-user preferences (appearance, theme) are not
+        // company configuration and need no permission.
+        'settings' => [
+            'name' => 'Configuración',
+            'submodules' => [
+                'company' => ['name' => 'Datos de la empresa', 'actions' => ['view', 'write']],
+                // Who enters the company and what they may do. Only through a role: never a single grant.
+                'users' => ['name' => 'Usuarios y permisos', 'actions' => ['manage']],
+                // The people who work for the company (employees), with or without access to the system.
+                'staff' => ['name' => 'Personal', 'actions' => ['view', 'write']],
+                // Activities, animal categories, breeds, dentition, weighing types, work templates.
+                'livestock' => ['name' => 'Hacienda', 'actions' => ['view', 'write']],
+                // Warehouses (and cryo tanks), units of measure, item categories.
+                'supplies' => ['name' => 'Insumos', 'actions' => ['view', 'write']],
+                // Connecting an AI client (MCP) on the member's behalf: issuing a token or approving
+                // an OAuth request, and keeping the ones already issued working.
+                'ai' => ['name' => 'Conexiones de IA', 'actions' => ['manage']],
+            ],
+        ],
+        // Reproducción: one submodule per stage of the breeding cycle. Discarding what never started
+        // is write; cutting an issued order or an insemination is void.
+        'breeding' => [
+            'name' => 'Reproducción',
+            'submodules' => [
+                // Service orders (natural and AI), bulls, inseminations, closing the service, LSER-01.
+                'services' => ['name' => 'Servicio', 'actions' => ['view', 'write', 'void']],
+                // Gestation diagnosis (manual, bulk, AI, OCR), not diagnosed, incidents, abortion and loss.
+                'diagnosis' => ['name' => 'Tacto', 'actions' => ['view', 'write']],
+                // Calving orders, births, PAR-01, pending paternity.
+                'births' => ['name' => 'Parición', 'actions' => ['view', 'write', 'void']],
+                // Weaning orders, deviations, DEST-01.
+                'weaning' => ['name' => 'Destete', 'actions' => ['view', 'write', 'void']],
+            ],
+        ],
+        // Sanidad (/health). Reading a bull's health verdict stays open: choosing a bull for
+        // service (orders, replacement, start of service, TOR-01/LSER-01) hides the unfit ones
+        // with it. Recording or changing that verdict is this module.
+        'health' => [
+            'name' => 'Sanidad',
+            'submodules' => [
+                // Pre-service: bull evaluations, chute sheet, diagnoses, lab results, clinical history.
+                'evaluations' => ['name' => 'Evaluación pre-servicio', 'actions' => ['view', 'write']],
+                // Diagnostic protocols digitized from external evidence (lab reports).
+                'protocols' => ['name' => 'Protocolos de diagnóstico', 'actions' => ['view', 'write', 'void']],
+                // Licensed professionals and their batch assignments.
+                'veterinarians' => ['name' => 'Veterinarios', 'actions' => ['view', 'write']],
+                // Temporary keys of the veterinary portal.
+                'portal' => ['name' => 'Portal veterinario', 'actions' => ['view', 'write']],
             ],
         ],
     ];
+
+    /** Granted only by a role, never as a single permission: it would let a member escalate. */
+    public const ROLE_ONLY_PREFIXES = ['settings.users.'];
 
     public const ACTION_NAMES = [
         'view' => 'Ver',
         'write' => 'Operar',
         'void' => 'Anular',
         'execute' => 'Ejecutar',
+        'manage' => 'Administrar',
     ];
 
     /**
@@ -64,6 +120,17 @@ final class PermissionCatalog
         }
 
         return $codes;
+    }
+
+    public static function isGrantable(string $code): bool
+    {
+        foreach (self::ROLE_ONLY_PREFIXES as $prefix) {
+            if (str_starts_with($code, $prefix)) {
+                return false;
+            }
+        }
+
+        return in_array($code, self::codes(), true);
     }
 
     /**

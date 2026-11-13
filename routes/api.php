@@ -24,13 +24,13 @@ Route::middleware([
     // Public on purpose: the credential travels in the request (login, invitation, signed URL).
     require __DIR__.'/api/public.php';
 
-    // TODO(security): legacy endpoints still served without `auth:sanctum`. Move each route to
-    // its bounded-context file below once no client calls it without a token.
-    require __DIR__.'/api/legacy-unauthenticated.php';
-
     Route::middleware('auth:sanctum')->group(function (): void {
+        // Not yet split into the files below nor guarded by module permissions. First, so the
+        // registration order (and therefore route precedence) stays as it was.
+        require __DIR__.'/api/legacy.php';
         require __DIR__.'/api/account.php';
         require __DIR__.'/api/herd.php';
+        require __DIR__.'/api/breeding.php';
         require __DIR__.'/api/assistant.php';
         require __DIR__.'/api/orders.php';
         require __DIR__.'/api/catalog.php';

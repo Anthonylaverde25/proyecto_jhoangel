@@ -14,7 +14,8 @@ final class UserEntity
         private string $name,
         private string $email,
         private string $role = 'admin',
-        private array $companies = []
+        private array $companies = [],
+        private bool $mustChangePassword = false,
     ) {}
 
     public function getId(): int
@@ -40,6 +41,12 @@ final class UserEntity
     public function setEmail(string $email): void
     {
         $this->email = $email;
+    }
+
+    /** An account created with an initial password: the app asks to replace it before going on. */
+    public function mustChangePassword(): bool
+    {
+        return $this->mustChangePassword;
     }
 
     public function getRole(): string

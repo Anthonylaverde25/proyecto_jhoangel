@@ -43,10 +43,9 @@ class PermissionSetTest extends TestCase
     {
         $codes = RoleMatrix::permissionsOf(SystemRole::FOREMAN);
 
-        $this->assertCount(11, $codes);
+        $this->assertCount(18, $codes);
         $this->assertContains('herd.orders.execute', $codes);
-        $this->assertContains('herd.settings.view', $codes);
-        $this->assertNotContains('herd.settings.write', $codes);
+        $this->assertEmpty(array_filter($codes, fn (string $code) => str_starts_with($code, 'settings.')));
         $this->assertEmpty(array_filter($codes, fn (string $code) => str_starts_with($code, 'commercial.') || str_ends_with($code, '.void')));
         $this->assertSame(RoleMatrix::permissionsOf(SystemRole::OWNER), RoleMatrix::permissionsOf(SystemRole::ADMIN));
     }

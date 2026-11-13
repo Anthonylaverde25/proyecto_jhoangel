@@ -35,6 +35,8 @@ final class AppServiceProvider extends ServiceProvider
     {
         $this->app->singleton(ICompanyContext::class, CompanyContext::class);
         $this->app->bind(\App\Core\Interfaces\IAccessControl::class, \App\Infrastructure\Access\DatabaseAccessControl::class);
+        $this->app->bind(\App\Core\Interfaces\IMembershipRepository::class, \App\Infrastructure\Persistence\DatabaseMembershipRepository::class);
+        $this->app->bind(\App\Core\Interfaces\IEmployeeRepository::class, \App\Infrastructure\Persistence\DatabaseEmployeeRepository::class);
     }
 
     /**

@@ -22,6 +22,7 @@ class UserInvitation extends Model
     protected $fillable = [
         'company_id',
         'veterinarian_id',
+        'role_id',
         'email',
         'token_hash',
         'expires_at',
@@ -34,6 +35,7 @@ class UserInvitation extends Model
     protected $casts = [
         'company_id' => 'integer',
         'veterinarian_id' => 'integer',
+        'role_id' => 'integer',
         'expires_at' => 'datetime',
         'accepted_at' => 'datetime',
         'accepted_user_id' => 'integer',
@@ -43,6 +45,11 @@ class UserInvitation extends Model
     public function veterinarian(): BelongsTo
     {
         return $this->belongsTo(Veterinarian::class);
+    }
+
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class);
     }
 
     /** Usable exactly once, and only while it lasts. */

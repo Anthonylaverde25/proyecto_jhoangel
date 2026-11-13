@@ -14,15 +14,18 @@ use Illuminate\Support\Facades\Route;
 Route::post('/assistant/chat', [AssistantController::class, 'chat']);
 
 // AI clients over MCP (Claude, Gemini): read-only connections served by ai-agent.
-// RestrictMcpTokenScope keeps MCP tokens out of everything here but /mcp/session.
+// RestrictMcpTokenScope keeps MCP tokens out of everything here but /mcp/session, and cuts the
+// tokens of a member who no longer holds settings.ai.manage.
 Route::prefix('mcp')->group(function (): void {
-    Route::controller(McpConnectionController::class)->group(function (): void {
+    // Configuración → Conexiones de IA: the member's own connections.
+    Route::controller(McpConnectionController::class)->middleware('permission:settings.ai.manage')->group(function (): void {
         Route::get('/connections', 'index');
         Route::post('/connections', 'store');
         Route::delete('/connections/{id}', 'destroy')->whereNumber('id');
     });
 
-    // OAuth consent screen of the SPA.
+    // OAuth consent screen of the SPA. Approving needs settings.ai.manage in the chosen company
+    // (checked by the use case); denying stays open so the AI client gets a clean access_denied.
     Route::controller(McpAuthorizationController::class)->group(function (): void {
         Route::get('/oauth/authorization-request', 'show');
         Route::post('/oauth/authorize', 'approve');

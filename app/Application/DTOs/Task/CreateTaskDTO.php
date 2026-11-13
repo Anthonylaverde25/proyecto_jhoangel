@@ -16,6 +16,8 @@ final class CreateTaskDTO
         public readonly string $description,
         public readonly TaskUrgency $urgency = TaskUrgency::NOT_URGENT,
         public readonly array $providerIds = [],
+        public readonly ?int $employeeId = null,
+        public readonly ?\DateTimeImmutable $scheduledFor = null,
     ) {
     }
 }

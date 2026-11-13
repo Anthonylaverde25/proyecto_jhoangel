@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Mcp;
 
+use App\Core\Enums\SystemRole;
 use App\Models\McpConnection;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -85,5 +86,57 @@ class McpConnectionApiTest extends McpTestCase
         $this->callWith($other->createToken('session')->plainTextToken, 'DELETE', "/mcp/connections/{$connection['id']}")
             ->assertNotFound();
         $this->callWith($connection['token'], 'GET', '/dashboard/herd-summary')->assertOk();
+    }
+
+    public function test_a_foreman_can_neither_list_nor_issue_nor_revoke_connections(): void
+    {
+        $connection = $this->issueManualConnection();
+        $this->linkUserToCompany($this->user, (int) $this->company->id, SystemRole::FOREMAN);
+
+        foreach ([['GET', '/mcp/connections'], ['POST', '/mcp/connections'], ['DELETE', "/mcp/connections/{$connection['id']}"]] as [$method, $path]) {
+            $this->callWith($this->sessionToken, $method, $path, ['name' => 'Claude campo', 'ttl_days' => 30])
+                ->assertForbidden()
+                ->assertJsonPath('permissions', ['settings.ai.manage']);
+        }
+
+        $this->assertSame(1, McpConnection::query()->count());
+    }
+
+    public function test_a_connection_stops_working_when_its_member_loses_the_permission(): void
+    {
+        $connection = $this->issueManualConnection();
+        $this->callWith($connection['token'], 'GET', '/dashboard/herd-summary')->assertOk();
+        $this->callWith($connection['token'], 'GET', '/mcp/session', withCompany: false)->assertOk();
+
+        $this->linkUserToCompany($this->user, (int) $this->company->id, SystemRole::FOREMAN);
+
+        $this->callWith($connection['token'], 'GET', '/dashboard/herd-summary')->assertForbidden();
+        $this->callWith($connection['token'], 'GET', '/mcp/session', withCompany: false)->assertForbidden();
+
+        // Back to a role that holds it: the same connection works again (it was cut, not revoked).
+        $this->linkUserToCompany($this->user, (int) $this->company->id, SystemRole::ADMIN);
+        $this->callWith($connection['token'], 'GET', '/dashboard/herd-summary')->assertOk();
+    }
+
+    public function test_the_whatsapp_channel_of_a_foreman_keeps_working_without_the_ai_connections_permission(): void
+    {
+        // The channel mints a turn token on a `whatsapp` connection of whoever writes (ProcessWhatsAppMessageUseCase).
+        $this->linkUserToCompany($this->user, (int) $this->company->id, SystemRole::FOREMAN);
+        $token = $this->user->createToken('WhatsApp turn', ['mcp:read']);
+        DB::table('mcp_connections')->insert([
+            'user_id' => $this->user->id,
+            'company_id' => $this->company->id,
+            'source' => 'whatsapp',
+            'personal_access_token_id' => $token->accessToken->getKey(),
+            'name' => 'WhatsApp',
+            'expires_at' => now()->addDays(30),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->callWith($token->plainTextToken, 'GET', '/dashboard/herd-summary')->assertOk();
+        $this->callWith($token->plainTextToken, 'GET', '/mcp/session', withCompany: false)->assertOk();
+        // Still pinned to its company and to reading.
+        $this->callWith($token->plainTextToken, 'POST', '/batches', ['name' => 'X'])->assertForbidden();
     }
 }

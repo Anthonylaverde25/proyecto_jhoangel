@@ -6,79 +6,42 @@ use App\Http\Controllers\Api\BullClinicalHistoryController;
 use App\Http\Controllers\Api\BullHealthEvaluationController;
 use App\Http\Controllers\Api\ProcessLabResultsController;
 use App\Http\Controllers\Api\SanitaryExposureAlertController;
-use App\Http\Controllers\Api\ServiceOrderAiController;
-use App\Http\Controllers\Api\ServiceOrderController;
-use App\Http\Controllers\Api\ServiceOrderInseminationController;
-use App\Http\Controllers\Api\ServiceOrderIssuanceController;
+use App\Http\Controllers\Api\ProcessTor01Controller;
 use Illuminate\Support\Facades\Route;
 
-// How a service order comes to exist: started or planned over its batches, or registered afterwards.
-Route::controller(ServiceOrderIssuanceController::class)->prefix('service-orders')->group(function (): void {
-    Route::post('/issue', 'issue');
-    Route::post('/register', 'register');
-    Route::get('/bull-locations', 'bullLocations');
-    Route::get('/busy-bulls', 'busyBulls');
-    Route::get('/pending-tacto-females', 'pendingTactoFemales');
-    Route::post('/{id}/start', 'startPlanned')->whereNumber('id');
-    Route::patch('/{id}/planned', 'updatePlanned')->whereNumber('id');
-});
-
-// Service orders (natural service and AI).
-Route::controller(ServiceOrderController::class)->prefix('service-orders')->group(function (): void {
-    Route::get('/', 'index');
-    Route::post('/', 'store');
-    Route::get('/{id}', 'show');
-    Route::post('/{id}/approve', 'approve');
-    Route::post('/{id}/close-diagnosis', 'closeDiagnosis')->whereNumber('id');
-    Route::get('/{id}/diagnosis', 'diagnosis')->whereNumber('id');
-    Route::post('/{id}/not-diagnosed', 'markNotDiagnosed')->whereNumber('id');
-    Route::post('/{id}/incidents/{incidentId}/resolve', 'resolveIncident')->whereNumber(['id', 'incidentId']);
-    Route::patch('/{id}/status', 'updateStatus');
-    Route::post('/{id}/upload-pdf', 'uploadPdf');
-    Route::post('/{id}/replace-bull', 'replaceBull')->whereNumber('id');
-    Route::post('/{id}/retire-bull', 'retireBull')->whereNumber('id');
-    Route::get('/{id}/bull-replacements', 'getBullReplacements')->whereNumber('id');
-    Route::get('/{id}/bull-history', 'bullHistory')->whereNumber('id');
-    Route::get('/{id}/bull-origins', 'bullOrigins')->whereNumber('id');
-    Route::post('/{id}/close-service', 'closeService')->whereNumber('id');
-});
-
-// Tacto from an AI client (assistant, MCP): dictated verdicts, closing preview and closing with its decisions.
-Route::controller(ServiceOrderAiController::class)->prefix('service-orders/{id}')->group(function (): void {
-    Route::post('/ai-diagnoses', 'diagnoses')->whereNumber('id');
-    Route::get('/closing-preview', 'closingPreview')->whereNumber('id');
-    Route::post('/ai-close', 'close')->whereNumber('id');
-});
-
-// AI service orders (semen S-B): inseminations, end of service, repaso bulls.
-Route::controller(ServiceOrderInseminationController::class)->prefix('service-orders/{id}')->group(function (): void {
-    Route::get('/inseminations', 'index')->whereNumber('id');
-    Route::post('/inseminations', 'store')->whereNumber('id');
-    Route::post('/inseminations/{inseminationId}/void', 'void')->whereNumber(['id', 'inseminationId']);
-    Route::post('/end-service', 'endService')->whereNumber('id');
-    Route::post('/repaso-bulls', 'addRepasoBulls')->whereNumber('id');
-});
+// Service orders, tacto, inseminations: routes/api/breeding.php (Reproducción).
 
 // Females that served with a bull found positive to a contagious pathogen.
+// A sanitary fact (Sanidad → health.evaluations), not a breeding one.
 Route::controller(SanitaryExposureAlertController::class)->prefix('sanitary-exposure-alerts')->group(function (): void {
-    Route::get('/', 'index');
-    Route::post('/open-for-females', 'openForFemales');
-    Route::get('/{id}', 'show')->whereNumber('id');
-    Route::post('/{id}/review-females', 'reviewFemales')->whereNumber('id');
-    Route::post('/{id}/resolve', 'resolve')->whereNumber('id');
+    Route::get('/', 'index')->middleware('permission:health.evaluations.view');
+    // A read (POST for the list of females): the tacto screen warns about exposed females with it.
+    Route::post('/open-for-females', 'openForFemales')->middleware('permission:health.evaluations.view,breeding.diagnosis.view');
+    Route::get('/{id}', 'show')->whereNumber('id')->middleware('permission:health.evaluations.view');
+    Route::post('/{id}/review-females', 'reviewFemales')->whereNumber('id')->middleware('permission:health.evaluations.write');
+    Route::post('/{id}/resolve', 'resolve')->whereNumber('id')->middleware('permission:health.evaluations.write');
 });
 
-// Pre-service, bull health and veterinary diagnoses.
+// Pre-service, bull health and veterinary diagnoses (Sanidad → health.evaluations). Reading the
+// bulls and pathogens stays open: every screen that picks a bull for service reads the verdict to
+// hide the unfit ones. Recording or changing it is guarded.
 Route::controller(BullHealthEvaluationController::class)->group(function (): void {
     Route::get('/pre-service/bulls', 'getBulls');
     Route::get('/pathogens', 'getPathogens');
-    Route::post('/pre-service/bull-evaluations', 'registerBullEvaluation');
+    Route::post('/pre-service/bull-evaluations', 'registerBullEvaluation')->middleware('permission:health.evaluations.write');
 
     // Chute planilla: a full working day issues an extraction act (ADR-11 / ADR-13).
-    Route::post('/pre-service/evaluation-sheets', 'registerEvaluationSheet');
-    Route::post('/caravans/{caravanId}/diagnoses', 'createDiagnosis');
-    Route::patch('/diagnoses/{id}/resolve', 'resolveDiagnosis');
+    Route::post('/pre-service/evaluation-sheets', 'registerEvaluationSheet')->middleware('permission:health.evaluations.write');
+    Route::post('/caravans/{caravanId}/diagnoses', 'createDiagnosis')->middleware('permission:health.evaluations.write');
+    Route::patch('/diagnoses/{id}/resolve', 'resolveDiagnosis')->middleware('permission:health.evaluations.write');
 });
 
-Route::get('/pre-service/bulls/{caravanId}/clinical-history', BullClinicalHistoryController::class);
-Route::post('/pre-service/lab-results', ProcessLabResultsController::class);
+Route::get('/pre-service/bulls/{caravanId}/clinical-history', BullClinicalHistoryController::class)
+    ->middleware('permission:health.evaluations.view');
+Route::post('/pre-service/lab-results', ProcessLabResultsController::class)
+    ->middleware('permission:health.evaluations.write');
+
+// TOR-01 (pre-service chute sheet, scanned): it records bull evaluations, so it is Sanidad too,
+// dry run included. Moved out of legacy.php; the SPA and the mobile scanner send a token.
+Route::post('/work-templates/tor-01/process', ProcessTor01Controller::class)
+    ->middleware(['permission:health.evaluations.write', 'dry.run']);

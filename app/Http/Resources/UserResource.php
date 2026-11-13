@@ -25,6 +25,7 @@ class UserResource extends JsonResource
             'name' => $this->resource->getName(),
             'email' => $this->resource->getEmail(),
             'role' => $this->resource->getRole(),
+            'must_change_password' => $this->resource->mustChangePassword(),
             'data' => [
                 'displayName' => $this->resource->getName(),
                 'photoURL' => 'assets/images/avatars/brian-hughes.jpg',

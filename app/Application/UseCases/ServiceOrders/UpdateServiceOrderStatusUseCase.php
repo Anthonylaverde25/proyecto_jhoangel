@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\ServiceOrders;
 
+use App\Core\Access\Permission;
+use App\Core\Exceptions\AccessDeniedException;
+use App\Core\Interfaces\IAccessControl;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
@@ -18,7 +21,8 @@ final class UpdateServiceOrderStatusUseCase
     public function __construct(
         private readonly IServiceOrderRepository $repository,
         private readonly BatchWeightService $batchWeightService,
-        private readonly IServiceOrderInseminationRepository $inseminations
+        private readonly IServiceOrderInseminationRepository $inseminations,
+        private readonly IAccessControl $access,
     ) {
     }
 
@@ -33,6 +37,17 @@ final class UpdateServiceOrderStatusUseCase
         }
 
         $wasApproved = $entity->getStatus() === ServiceOrderStatus::APPROVED;
+
+        // Discarding a service that never started (draft, planned) is operating it; cancelling or
+        // rejecting one that did is voiding it (breeding.services.void, not the foreman).
+        $cuts = in_array($newStatus, [ServiceOrderStatus::CANCELLED, ServiceOrderStatus::REJECTED], true);
+        $started = !in_array($entity->getStatus(), [ServiceOrderStatus::DRAFT, ServiceOrderStatus::PLANNED], true);
+        if ($cuts && $started && !$this->access->can(Permission::BREEDING_SERVICES_VOID)) {
+            throw AccessDeniedException::missing(
+                [Permission::BREEDING_SERVICES_VOID],
+                'Cancelar un servicio en curso es del dueño o del administrador.'
+            );
+        }
 
         return DB::transaction(function () use ($entity, $companyId, $userId, $newStatus, $wasApproved): ServiceOrderEntity {
             $liveInseminations = $entity->isInsemination() ? $this->inseminations->liveCountByOrder((int) $entity->getId()) : 0;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Caravans;
 
+use Tests\Concerns\ActsAsCompanyOwner;
 use App\Core\Enums\CategoryChangeCause;
 use App\Core\Enums\CategoryChangeSource;
 use App\Models\AnimalCategory;
@@ -20,6 +21,8 @@ use Tests\TestCase;
 
 class RegisterAbortionTest extends TestCase
 {
+    use ActsAsCompanyOwner;
+
     private Tenant $tenant;
     private Company $company;
     private Company $otherCompany;
@@ -60,6 +63,8 @@ class RegisterAbortionTest extends TestCase
             ['code' => 'ABORTION', 'company_id' => $this->company->id],
             ['name' => 'Aborto', 'description' => 'Aborto espontáneo', 'is_active' => true]
         );
+
+        $this->actAsOwnerOfEveryCompany();
     }
 
     protected function tearDown(): void

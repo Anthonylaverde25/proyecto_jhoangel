@@ -45,14 +45,19 @@ Route::controller(FiscalDiscrepancyController::class)->prefix('fiscal-discrepanc
     Route::patch('/{id}/resolve', 'resolve')->whereNumber('id')->middleware('permission:commercial.purchases.write');
 });
 
+// Warehouses: any member reads them (selectors, stock per warehouse); creating and changing them
+// is configuration (Configuración → Insumos), also for a cryo tank needed by a semen entry.
 Route::controller(WarehouseController::class)->prefix('warehouses')->group(function (): void {
     Route::get('/', 'index');
-    Route::get('/next-code', 'nextCode');
     Route::get('/{id}/stock', 'stock')->whereNumber('id');
-    Route::post('/', 'store');
-    Route::patch('/{id}', 'update')->whereNumber('id');
-    Route::patch('/{id}/default', 'setDefault')->whereNumber('id');
-    Route::patch('/{id}/active', 'setActive')->whereNumber('id');
+
+    Route::middleware('permission:settings.supplies.write')->group(function (): void {
+        Route::get('/next-code', 'nextCode');
+        Route::post('/', 'store');
+        Route::patch('/{id}', 'update')->whereNumber('id');
+        Route::patch('/{id}/default', 'setDefault')->whereNumber('id');
+        Route::patch('/{id}/active', 'setActive')->whereNumber('id');
+    });
 });
 
 // Semen stock (semen S-A).
@@ -70,7 +75,6 @@ Route::controller(SemenController::class)->prefix('semen')->group(function (): v
 });
 
 Route::get('/semen/coverage', [ServiceOrderInseminationController::class, 'coverage']);
-Route::get('/inseminations', [ServiceOrderInseminationController::class, 'search']);
 Route::patch('/items/{itemId}/semen-profile', [SemenController::class, 'updateProfile'])->whereNumber('itemId');
 
 Route::controller(ItemDocumentController::class)->prefix('item-documents')->group(function (): void {

@@ -36,7 +36,7 @@ class CommercialAccessTest extends ExitOrderTestCase
 
     public function test_the_catalog_and_the_system_roles_are_loaded_by_the_migrations(): void
     {
-        $this->assertSame(['commercial', 'herd'], DB::table('modules')->orderBy('sort_order')->pluck('code')->all());
+        $this->assertSame(['commercial', 'herd', 'settings', 'breeding', 'health'], DB::table('modules')->orderBy('sort_order')->pluck('code')->all());
         $this->assertSame(count(PermissionCatalog::codes()), DB::table('permissions')->count());
         $this->assertSame(
             ['ADMIN', 'FOREMAN', 'OWNER', 'VETERINARIAN'],
@@ -50,7 +50,7 @@ class CommercialAccessTest extends ExitOrderTestCase
             ->pluck('permissions.code');
 
         $this->assertCount(count(PermissionCatalog::codes()), $grants('OWNER'));
-        $this->assertCount(11, $grants('FOREMAN'));
+        $this->assertCount(18, $grants('FOREMAN'));
         $this->assertFalse($grants('FOREMAN')->contains(fn (string $code) => str_starts_with($code, 'commercial.')));
         $this->assertFalse($grants('FOREMAN')->contains(fn (string $code) => str_ends_with($code, '.void')));
         $this->assertCount(0, $grants('VETERINARIAN'));

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use Tests\Concerns\ActsAsCompanyOwner;
 use App\Core\Enums\AnimalCategory;
 use App\Core\Enums\AnimalSex;
 use App\Models\Batch;
@@ -19,6 +20,8 @@ use Tests\TestCase;
 
 class AssignExternalCaravansToOwnBatchTest extends TestCase
 {
+    use ActsAsCompanyOwner;
+
     private Tenant $tenant;
     private Company $company;
 
@@ -37,6 +40,8 @@ class AssignExternalCaravansToOwnBatchTest extends TestCase
         $companyContext = new \App\Core\Contexts\CompanyContext();
         $companyContext->setCompanyId($this->company->id);
         $this->app->instance(\App\Core\Interfaces\ICompanyContext::class, $companyContext);
+
+        $this->actAsOwnerOfEveryCompany();
     }
 
     protected function tearDown(): void

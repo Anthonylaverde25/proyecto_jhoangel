@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Mcp;
 
+use App\Core\Enums\SystemRole;
 use App\Models\McpConnection;
 
 /**
@@ -105,6 +106,29 @@ class McpOAuthFlowTest extends McpTestCase
 
         $this->assertStringContainsString('error=access_denied', $redirect);
         $this->assertStringContainsString('state=xyz', $redirect);
+    }
+
+    public function test_a_member_without_the_permission_cannot_approve_but_can_deny(): void
+    {
+        $clientId = $this->registerClient();
+        $this->linkUserToCompany($this->user, (int) $this->company->id, SystemRole::FOREMAN);
+
+        $this->callWith($this->sessionToken, 'POST', '/mcp/oauth/authorize', [
+            ...$this->authorizationQuery($clientId),
+            'decision' => 'approve',
+        ])->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN')
+            ->assertJsonPath('permissions', ['settings.ai.manage']);
+
+        $this->assertSame(0, McpConnection::query()->count());
+        $this->assertSame(0, \Illuminate\Support\Facades\DB::table('mcp_oauth_authorization_codes')->count());
+
+        $redirect = $this->callWith($this->sessionToken, 'POST', '/mcp/oauth/authorize', [
+            ...$this->authorizationQuery($clientId),
+            'decision' => 'deny',
+        ])->assertOk()->json('redirect_url');
+
+        $this->assertStringContainsString('error=access_denied', $redirect);
     }
 
     public function test_a_wrong_code_verifier_is_rejected(): void

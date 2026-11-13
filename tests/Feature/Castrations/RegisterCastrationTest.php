@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Castrations;
 
+use Tests\Concerns\ActsAsCompanyOwner;
 use App\Core\Enums\CastrationMethod;
 use App\Core\Enums\CastrationStatus;
 use App\Core\Enums\CategoryChangeCause;
@@ -28,6 +29,8 @@ use Tests\TestCase;
 
 class RegisterCastrationTest extends TestCase
 {
+    use ActsAsCompanyOwner;
+
     private const URL = 'http://test.localhost/api/caravans/castrations';
 
     private Tenant $tenant;
@@ -63,6 +66,8 @@ class RegisterCastrationTest extends TestCase
         $this->toritoCatId = (int) $categories['TORITO'];
         $this->novillitoCatId = (int) $categories['NOVILLITO'];
         $this->toroCatId = (int) $categories['TORO'];
+
+        $this->actAsOwnerOfEveryCompany();
     }
 
     protected function tearDown(): void

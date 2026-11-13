@@ -16,7 +16,7 @@ use Illuminate\Validation\Validator;
  */
 class UpdateTaskRequest extends FormRequest
 {
-    private const EDITABLE = ['description', 'urgency', 'provider_ids'];
+    private const EDITABLE = ['description', 'urgency', 'provider_ids', 'employee_id', 'scheduled_for'];
 
     public function authorize(): bool
     {
@@ -31,6 +31,8 @@ class UpdateTaskRequest extends FormRequest
         return [
             'description' => ['sometimes', 'required', 'string', 'min:3', 'max:' . TaskEntity::MAX_DESCRIPTION_LENGTH],
             'urgency' => ['sometimes', 'required', 'string', Rule::in(TaskUrgency::codes())],
+            'employee_id' => ['sometimes', 'nullable', 'integer', Rule::exists('employees', 'id')->where('company_id', $companyId)],
+            'scheduled_for' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'provider_ids' => ['sometimes', 'present', 'array', 'max:' . TaskEntity::MAX_PROVIDERS],
             'provider_ids.*' => [
                 'integer',
@@ -45,7 +47,7 @@ class UpdateTaskRequest extends FormRequest
         return [
             function (Validator $validator): void {
                 if (!$this->hasAny(self::EDITABLE)) {
-                    $validator->errors()->add('task', 'Indicá qué cambiar de la tarea: texto, urgencia o proveedores.');
+                    $validator->errors()->add('task', 'Indicá qué cambiar de la tarea: texto, urgencia, proveedores, responsable o fecha.');
                 }
             },
         ];
@@ -59,6 +61,32 @@ class UpdateTaskRequest extends FormRequest
     public function urgency(): ?TaskUrgency
     {
         return $this->has('urgency') ? TaskUrgency::from((string) $this->validated('urgency')) : null;
+    }
+
+    /** Whether the assignee is being changed (to an employee, or to nobody with null). */
+    public function changesAssignee(): bool
+    {
+        return $this->has('employee_id');
+    }
+
+    public function employeeId(): ?int
+    {
+        $id = $this->validated('employee_id');
+
+        return $id !== null ? (int) $id : null;
+    }
+
+    /** Whether the scheduled day is being changed (to a day, or to none with null). */
+    public function changesSchedule(): bool
+    {
+        return $this->has('scheduled_for');
+    }
+
+    public function scheduledFor(): ?\DateTimeImmutable
+    {
+        $day = $this->validated('scheduled_for');
+
+        return $day !== null ? new \DateTimeImmutable((string) $day) : null;
     }
 
     /** @return list<int>|null null when the providers are not being changed */
@@ -75,6 +103,8 @@ class UpdateTaskRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'employee_id.exists' => 'El responsable no es un empleado de esta empresa.',
+            'scheduled_for.date_format' => 'La fecha programada no es válida.',
             'description.min' => 'La tarea debe tener al menos 3 caracteres.',
             'description.max' => 'La tarea no puede superar los ' . TaskEntity::MAX_DESCRIPTION_LENGTH . ' caracteres.',
             'urgency.in' => 'La urgencia debe ser no urgente, urgente o muy urgente.',

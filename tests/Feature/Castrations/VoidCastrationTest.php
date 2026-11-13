@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Castrations;
 
+use Tests\Concerns\ActsAsCompanyOwner;
 use App\Core\Enums\CastrationMethod;
 use App\Core\Enums\CategoryChangeCause;
 use App\Core\Enums\CategoryChangeSource;
@@ -19,6 +20,8 @@ use Tests\TestCase;
 
 class VoidCastrationTest extends TestCase
 {
+    use ActsAsCompanyOwner;
+
     private Tenant $tenant;
     private Company $company;
     private Batch $batch;
@@ -50,6 +53,8 @@ class VoidCastrationTest extends TestCase
         $this->toritoCatId = (int) $categories['TORITO'];
         $this->novillitoCatId = (int) $categories['NOVILLITO'];
         $this->novilloCatId = (int) $categories['NOVILLO'];
+
+        $this->actAsOwnerOfEveryCompany();
     }
 
     protected function tearDown(): void

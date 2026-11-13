@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use Tests\Concerns\ActsAsCompanyOwner;
 use App\Models\AnimalCategory;
 use App\Models\Tenant;
 use Database\Seeders\AnimalCategorySeeder;
@@ -12,6 +13,8 @@ use Tests\TestCase;
 
 class AnimalCategoryApiTest extends TestCase
 {
+    use ActsAsCompanyOwner;
+
     private Tenant $tenant;
 
     protected function setUp(): void
@@ -23,6 +26,8 @@ class AnimalCategoryApiTest extends TestCase
         $this->tenant->domains()->create(['domain' => 'test-cat.localhost']);
         tenancy()->initialize($this->tenant);
         $this->seed(AnimalCategorySeeder::class);
+
+        $this->actAsOwnerOfEveryCompany();
     }
 
     protected function tearDown(): void

@@ -18,6 +18,7 @@ final class TaskFilter
         public readonly ?string $search = null,
         public readonly int $page = 1,
         public readonly int $perPage = self::DEFAULT_PER_PAGE,
+        public readonly ?int $employeeId = null,
     ) {
     }
 }

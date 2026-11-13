@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace App\Core\Entities;
 
 use App\Core\Enums\TaskUrgency;
+use App\Core\ValueObjects\TaskAssigneeRef;
 use App\Core\ValueObjects\TaskProviderRef;
 use DateTimeImmutable;
 
 /**
- * A to-do of a company: its text, how urgent it is and the providers it concerns.
- * No assignee, status or due date yet.
+ * A to-do of a company: its text, how urgent it is, the providers it concerns and, optionally,
+ * the employee and the day it is scheduled for. No status yet.
  */
 final class TaskEntity
 {
@@ -26,14 +27,29 @@ final class TaskEntity
         private readonly string $description,
         private readonly TaskUrgency $urgency = TaskUrgency::NOT_URGENT,
         private readonly array $providers = [],
+        private readonly ?TaskAssigneeRef $assignee = null,
+        private readonly ?DateTimeImmutable $scheduledFor = null,
         private readonly ?DateTimeImmutable $createdAt = null,
         private readonly ?DateTimeImmutable $updatedAt = null,
     ) {
     }
 
-    public static function create(int $companyId, string $description, TaskUrgency $urgency): self
-    {
-        return new self(null, $companyId, $description, $urgency);
+    public static function create(
+        int $companyId,
+        string $description,
+        TaskUrgency $urgency,
+        ?int $employeeId = null,
+        ?DateTimeImmutable $scheduledFor = null,
+    ): self {
+        return new self(
+            null,
+            $companyId,
+            $description,
+            $urgency,
+            [],
+            $employeeId !== null ? new TaskAssigneeRef($employeeId, '') : null,
+            $scheduledFor,
+        );
     }
 
     /** The same task with a new text and/or urgency; null keeps the current value. */
@@ -45,9 +61,53 @@ final class TaskEntity
             $description ?? $this->description,
             $urgency ?? $this->urgency,
             $this->providers,
+            $this->assignee,
+            $this->scheduledFor,
             $this->createdAt,
             $this->updatedAt,
         );
+    }
+
+    /** The same task scheduled for another employee, or for nobody (null). */
+    public function withAssignee(?int $employeeId): self
+    {
+        return new self(
+            $this->id,
+            $this->companyId,
+            $this->description,
+            $this->urgency,
+            $this->providers,
+            $employeeId !== null ? new TaskAssigneeRef($employeeId, '') : null,
+            $this->scheduledFor,
+            $this->createdAt,
+            $this->updatedAt,
+        );
+    }
+
+    /** The same task scheduled for another day, or for none (null). */
+    public function withSchedule(?DateTimeImmutable $scheduledFor): self
+    {
+        return new self(
+            $this->id,
+            $this->companyId,
+            $this->description,
+            $this->urgency,
+            $this->providers,
+            $this->assignee,
+            $scheduledFor,
+            $this->createdAt,
+            $this->updatedAt,
+        );
+    }
+
+    public function getAssignee(): ?TaskAssigneeRef
+    {
+        return $this->assignee;
+    }
+
+    public function getScheduledFor(): ?DateTimeImmutable
+    {
+        return $this->scheduledFor;
     }
 
     public function getId(): ?int

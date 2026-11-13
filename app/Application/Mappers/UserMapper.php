@@ -15,7 +15,9 @@ class UserMapper
             id: $model->id,
             name: $model->name,
             email: $model->email,
-            role: 'admin' // Logic for roles can be added here
+            // Fuse's session marker only; the real role belongs to each membership (companies[].role).
+            role: 'admin',
+            mustChangePassword: (bool) $model->must_change_password,
         );
 
         if ($model->relationLoaded('companies')) {

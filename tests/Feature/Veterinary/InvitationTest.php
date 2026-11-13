@@ -44,6 +44,9 @@ class InvitationTest extends VeterinaryTestCase
         // The producer never learns it: it is hashed, and they never typed it.
         $this->assertTrue(Hash::check('una-clave-suya', $user->password));
 
+        // The veterinarian is external: their access carries no employee.
+        $this->assertNull(DB::table('company_user')->where('user_id', $user->id)->value('employee_id'));
+
         $this->assertSame(
             $user->id,
             (int) Veterinarian::withoutGlobalScopes()->find($sosa->id)->user_id

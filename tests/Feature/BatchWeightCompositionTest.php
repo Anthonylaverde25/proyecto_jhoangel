@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use Tests\Concerns\ActsAsCompanyOwner;
 use App\Core\Enums\WeighingTypeCode;
 use App\Models\WeighingType;
 use App\Models\Activity;
@@ -23,6 +24,8 @@ use Tests\TestCase;
  */
 class BatchWeightCompositionTest extends TestCase
 {
+    use ActsAsCompanyOwner;
+
     private Tenant $tenant;
     private Company $company;
 
@@ -41,6 +44,8 @@ class BatchWeightCompositionTest extends TestCase
         $companyContext = new \App\Core\Contexts\CompanyContext();
         $companyContext->setCompanyId($this->company->id);
         $this->app->instance(\App\Core\Interfaces\ICompanyContext::class, $companyContext);
+
+        $this->actAsOwnerOfEveryCompany();
     }
 
     protected function tearDown(): void

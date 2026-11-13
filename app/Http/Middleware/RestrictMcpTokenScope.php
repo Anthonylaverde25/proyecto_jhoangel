@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Core\Access\Permission;
+use App\Core\Entities\McpConnectionEntity;
+use App\Core\Interfaces\IAccessControl;
 use App\Core\Interfaces\IMcpConnectionRepository;
 use App\Core\Interfaces\IMcpTokenGateway;
 use Closure;
@@ -38,8 +41,10 @@ final class RestrictMcpTokenScope
         'PATCH' => ['api/tasks/*'],
     ];
 
-    public function __construct(private readonly IMcpConnectionRepository $connections)
-    {
+    public function __construct(
+        private readonly IMcpConnectionRepository $connections,
+        private readonly IAccessControl $access,
+    ) {
     }
 
     public function handle(Request $request, Closure $next): Response
@@ -64,6 +69,17 @@ final class RestrictMcpTokenScope
         $connection = $this->connections->findActiveByAccessTokenId((int) $token->getKey());
         if ($connection === null) {
             return response()->json(['message' => 'La conexión de IA fue revocada o venció.'], Response::HTTP_UNAUTHORIZED);
+        }
+
+        // A connection the member made from Configuración → Conexiones de IA (manual token or OAuth)
+        // works only while they may connect AI clients in that company: losing settings.ai.manage
+        // cuts it at once. The WhatsApp channel is not such a connection: its turn token is minted
+        // by the system for whoever writes, and it acts with that member's own permissions.
+        if (
+            $connection->getSource() !== McpConnectionEntity::SOURCE_WHATSAPP
+            && !$this->access->permissionsFor($connection->getUserId(), $connection->getCompanyId())->has(Permission::SETTINGS_AI_MANAGE)
+        ) {
+            return $this->deny('El rol del usuario en esta empresa ya no permite conexiones de IA. Tiene que pedírselo al dueño o al administrador.');
         }
 
         // The session endpoint is how ai-agent learns the company, so it is the only route without the header.

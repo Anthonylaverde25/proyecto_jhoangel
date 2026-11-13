@@ -7,7 +7,10 @@ namespace App\Application\UseCases\Mcp;
 use App\Application\DTOs\Mcp\McpAuthorizationRequestDTO;
 use App\Application\Services\McpAuthorizationRequestValidator;
 use App\Application\Services\McpPublicUrls;
+use App\Core\Access\Permission;
 use App\Core\Entities\McpAuthorizationCodeEntity;
+use App\Core\Exceptions\AccessDeniedException;
+use App\Core\Interfaces\IAccessControl;
 use App\Core\Exceptions\McpConnectionException;
 use App\Core\Interfaces\IMcpAuthorizationCodeRepository;
 use App\Core\Interfaces\IMcpTokenGateway;
@@ -16,12 +19,14 @@ use DateTimeImmutable;
 /**
  * The user's answer on the consent screen, turned into the redirect back to the AI client:
  * an authorization code pinned to the user and the chosen company, or `access_denied`.
+ * Approving needs settings.ai.manage in that company; denying needs nothing.
  */
 final class ApproveMcpAuthorizationUseCase
 {
     public function __construct(
         private readonly McpAuthorizationRequestValidator $validate,
         private readonly IMcpAuthorizationCodeRepository $codes,
+        private readonly IAccessControl $access,
     ) {
     }
 
@@ -48,6 +53,13 @@ final class ApproveMcpAuthorizationUseCase
 
         if ($companyId === null || $companyId <= 0) {
             throw McpConnectionException::companyRequired();
+        }
+
+        if (!$this->access->permissionsFor($userId, $companyId)->has(Permission::SETTINGS_AI_MANAGE)) {
+            throw AccessDeniedException::missing(
+                [Permission::SETTINGS_AI_MANAGE],
+                'Tu rol en esta empresa no permite conectar clientes de IA. Pedíselo al dueño o al administrador.'
+            );
         }
 
         $code = bin2hex(random_bytes(32));

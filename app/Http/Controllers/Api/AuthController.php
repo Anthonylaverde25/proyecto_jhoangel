@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use App\Application\UseCases\Auth\ChangeOwnPasswordUseCase;
 use App\Application\UseCases\Auth\LoginUseCase;
 use App\Application\Mappers\UserMapper;
 use App\Http\Resources\UserResource;
@@ -40,6 +41,22 @@ class AuthController extends Controller
     public function logout(Request $request)
     {
         $request->user()->currentAccessToken()->delete();
+
+        return response()->noContent();
+    }
+
+    /** The signed-in user replaces their password; it also ends a provisional one. */
+    public function changePassword(Request $request, ChangeOwnPasswordUseCase $useCase)
+    {
+        $validated = $request->validate([
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ], [
+            'password.min' => 'La clave nueva tiene que tener al menos 8 caracteres.',
+            'password.confirmed' => 'Las dos claves nuevas no coinciden.',
+        ]);
+
+        $useCase((int) $request->user()->id, (string) $validated['current_password'], (string) $validated['password']);
 
         return response()->noContent();
     }

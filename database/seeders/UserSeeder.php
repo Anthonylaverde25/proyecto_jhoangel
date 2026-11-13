@@ -27,6 +27,7 @@ class UserSeeder extends Seeder
 
         DB::table('company_user_permissions')->delete();
         DB::table('company_user')->delete();
+        DB::table('employees')->delete();
         DB::table('users')->delete();
         DB::table('companies')->delete();
 
