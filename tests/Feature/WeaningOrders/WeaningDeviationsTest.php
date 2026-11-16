@@ -82,6 +82,48 @@ class WeaningDeviationsTest extends WeaningOrderTestCase
         $this->assertStringContainsString('Vendida al pie', $notWeaned->first()['actual']);
     }
 
+    public function test_a_calf_kept_in_its_category_against_the_planned_one_is_recorded(): void
+    {
+        $calf = $this->nursingCalf('WD-K1', 'H');
+        $id = $this->emitSingle([$calf], [
+            'category_mode' => 'DECLARED',
+            'animals' => [['caravan_id' => $calf->id, 'destination_key' => 'd1', 'target_category_id' => $this->categoryId('VAQUILLONA')]],
+        ])->assertStatus(201)->json('id');
+
+        // The screen sends the current pair: the calf stays a ternero and the plan is not applied.
+        $this->apiAs('POST', "/weaning-orders/{$id}/execute", [
+            'animals' => [['caravan_id' => $calf->id, 'category_id' => $this->categoryId('TERNERO')]],
+        ])->assertStatus(201);
+
+        $this->assertSame($this->categoryId('TERNERO'), (int) $calf->fresh()->category_id);
+
+        $category = collect($this->apiAs('GET', '/weaning-deviations')->json())
+            ->where('identification', 'WD-K1')
+            ->firstWhere('kind', 'CATEGORY');
+
+        $this->assertNotNull($category);
+        $this->assertSame('No cambia', $category['actual']);
+        $this->assertStringContainsString('Vaquillona', $category['planned']);
+    }
+
+    public function test_a_declared_category_applied_as_planned_records_no_category_deviation(): void
+    {
+        $calf = $this->nursingCalf('WD-K2', 'H');
+        $id = $this->emitSingle([$calf], [
+            'category_mode' => 'DECLARED',
+            'animals' => [['caravan_id' => $calf->id, 'destination_key' => 'd1', 'target_category_id' => $this->categoryId('VAQUILLONA')]],
+        ])->assertStatus(201)->json('id');
+
+        $this->apiAs('POST', "/weaning-orders/{$id}/execute", [
+            'animals' => [['caravan_id' => $calf->id, 'category_id' => $this->categoryId('VAQUILLONA')]],
+        ])->assertStatus(201);
+
+        $this->assertSame($this->categoryId('VAQUILLONA'), (int) $calf->fresh()->category_id);
+        $this->assertNull(
+            collect($this->apiAs('GET', '/weaning-deviations')->json())->where('identification', 'WD-K2')->firstWhere('kind', 'CATEGORY')
+        );
+    }
+
     public function test_following_the_plan_records_nothing(): void
     {
         $calf = $this->nursingCalf('WD-P1', 'M');

@@ -19,6 +19,7 @@ use App\Core\Entities\AnimalSubcategoryEntity;
 use App\Core\Entities\BatchEntity;
 use App\Core\Entities\CaravanEntity;
 use App\Core\Entities\WeaningOrderEntity;
+use App\Core\Entities\WeaningOrderAnimalEntity;
 use App\Core\Enums\AnimalSex;
 use App\Core\Enums\BatchWeightCause;
 use App\Core\Enums\CastrationStatus;
@@ -267,7 +268,7 @@ final class ProcessDest01SubmissionUseCase
                 $categoryByRow[$index] = $change;
             }
 
-            $categoryDeviation = $this->categoryDeviation($change, $calf, $order);
+            $categoryDeviation = $categoryErrors === [] ? $this->categoryDeviation($change, $calf, $order, $dto->rows[$index]) : null;
 
             if ($categoryDeviation !== null) {
                 $categoryDeviationByCaravanId[(int) $calf->getId()] = $categoryDeviation;
@@ -697,17 +698,24 @@ final class ProcessDest01SubmissionUseCase
 
     /**
      * The C/S a calf changed to when it is not the one its order declared — or the order said the
-     * category does not change. An order that left it for the chute planned none to deviate from.
+     * category does not change. Also a calf the row explicitly keeps in its own category when the
+     * order planned another one: "No cambia" against the plan. An order that left it for the chute
+     * planned none to deviate from.
      *
      * @param array{category: AnimalCategoryEntity, subcategory: ?AnimalSubcategoryEntity}|null $change
+     * @param array<string, mixed> $row
      * @return array{planned: string, actual: string, metadata: array<string, mixed>}|null
      */
-    private function categoryDeviation(?array $change, CaravanEntity $calf, ?WeaningOrderEntity $order): ?array
+    private function categoryDeviation(?array $change, CaravanEntity $calf, ?WeaningOrderEntity $order, array $row): ?array
     {
         $line = $order?->animalByCaravanId((int) $calf->getId());
 
-        if ($change === null || $line === null || $order->getCategoryMode() === TransferOrderCategoryMode::AT_CHUTE) {
+        if ($line === null || $order->getCategoryMode() === TransferOrderCategoryMode::AT_CHUTE) {
             return null;
+        }
+
+        if ($change === null) {
+            return $this->keptAgainstPlan($calf, $line, $row);
         }
 
         $categoryId = (int) $change['category']->getId();
@@ -725,6 +733,39 @@ final class ProcessDest01SubmissionUseCase
                 'planned_subcategory_id' => $line->getTargetSubcategoryId(),
                 'category_id' => $categoryId,
                 'subcategory_id' => $subcategoryId,
+            ],
+        ];
+    }
+
+    /**
+     * A calf the row explicitly keeps in its own category (a pair chosen on a screen, or the C/S cell
+     * written at the chute) while its order planned another one. A row that says nothing follows the
+     * plan, so it deviates from nothing.
+     *
+     * @param array<string, mixed> $row
+     * @return array{planned: string, actual: string, metadata: array<string, mixed>}|null
+     */
+    private function keptAgainstPlan(CaravanEntity $calf, WeaningOrderAnimalEntity $line, array $row): ?array
+    {
+        $declared = ($row['category_id'] ?? null) !== null || !AnimalCategoryTextResolver::isBlank($row['cs_nueva'] ?? null);
+
+        if (!$declared || !$line->hasTargetCategory()) {
+            return null;
+        }
+
+        if ($line->getTargetCategoryId() === $calf->getCategoryId()
+            && ($line->getTargetSubcategoryId() === null || $line->getTargetSubcategoryId() === $calf->getSubcategoryId())) {
+            return null;
+        }
+
+        return [
+            'planned' => (string) $line->getTargetCategoryLabel(),
+            'actual' => 'No cambia',
+            'metadata' => [
+                'planned_category_id' => $line->getTargetCategoryId(),
+                'planned_subcategory_id' => $line->getTargetSubcategoryId(),
+                'category_id' => $calf->getCategoryId(),
+                'subcategory_id' => $calf->getSubcategoryId(),
             ],
         ];
     }
