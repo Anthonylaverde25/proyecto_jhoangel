@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\Caravans;
 
+use App\Application\Services\FirstCalvingPromotion;
 use App\Core\Entities\CaravanEntity;
+use App\Core\Enums\CategoryChangeCause;
 use App\Core\Enums\AnimalCategory;
 use App\Core\Enums\AnimalSex;
 use App\Core\Exceptions\DomainException;
-use App\Core\Interfaces\IAnimalCategoryRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\ValueObjects\FemaleReproductiveDetails;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +29,7 @@ final class RegisterPerinatalDeathUseCase
 
     public function __construct(
         private readonly ICaravanRepository $caravanRepository,
-        private readonly IAnimalCategoryRepository $animalCategoryRepository
+        private readonly FirstCalvingPromotion $firstCalving
     ) {
     }
 
@@ -45,22 +46,21 @@ final class RegisterPerinatalDeathUseCase
                 throw new DomainException('El animal especificado como madre debe ser hembra.');
             }
 
+            $gestationId = $mother->getActiveGestation()?->getId();
             $mother->getActiveGestation()?->closeGestation(
                 success: true,
                 endDate: $birthDate,
                 notes: self::GESTATION_NOTE
             );
 
-            // She calved: a cow from now on, the same rule as a live calving.
-            $cowCategoryId = $this->animalCategoryRepository->findByCode('VACA')?->getId();
-            if ($cowCategoryId !== null) {
-                $mother->setCategoryId($cowCategoryId);
-            }
-
             $arrivalCategory = $mother->getReproductiveDetails()?->getArrivalCategory() ?? AnimalCategory::VACA;
             $mother->recordFemaleDetails(new FemaleReproductiveDetails(true, $arrivalCategory));
+            $saved = $this->caravanRepository->save($mother);
 
-            return $this->caravanRepository->save($mother);
+            // She calved: a cow from now on, the same rule as a live calving.
+            $this->firstCalving->promote($saved, CategoryChangeCause::CALVING, $birthDate, $gestationId, null);
+
+            return $this->caravanRepository->findById($motherId) ?? $saved;
         });
     }
 }

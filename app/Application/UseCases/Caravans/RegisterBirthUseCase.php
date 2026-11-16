@@ -22,6 +22,8 @@ use App\Application\DTOs\RecordCaravanWeightDTO;
 use Illuminate\Support\Facades\DB;
 use App\Core\Enums\BatchWeightCause;
 use App\Application\Services\Paternity\SireCheck;
+use App\Application\Services\FirstCalvingPromotion;
+use App\Core\Enums\CategoryChangeCause;
 
 
 final class RegisterBirthUseCase
@@ -33,7 +35,8 @@ final class RegisterBirthUseCase
         private readonly BatchWeightService $batchWeightService,
         private readonly IAnimalCategoryRepository $animalCategoryRepository,
         private readonly IBirthOrderRepository $birthOrderRepository,
-        private readonly SireCheck $sireCheck
+        private readonly SireCheck $sireCheck,
+        private readonly FirstCalvingPromotion $firstCalving
     ) {
     }
 
@@ -202,12 +205,6 @@ final class RegisterBirthUseCase
 
             $this->lineageRepository->save($lineageEntity);
 
-            // 8. Promote Mother: Vaquillona -> Vaca (after first calving)
-            $vacaCatEntity = $this->animalCategoryRepository->findByCode('VACA');
-            if ($vacaCatEntity) {
-                $mother->setCategoryId($vacaCatEntity->getId());
-            }
-
             // Update Mother state to empty
             $motherReproductiveDetails = $mother->getReproductiveDetails();
             $arrivalCategory = $motherReproductiveDetails !== null 
@@ -215,7 +212,10 @@ final class RegisterBirthUseCase
                 : AnimalCategory::VACA;
 
             $mother->recordFemaleDetails(new FemaleReproductiveDetails(true, $arrivalCategory));
-            $this->caravanRepository->save($mother);
+            $savedMother = $this->caravanRepository->save($mother);
+
+            // 8. She calved: a heifer becomes Vaca · Rodeo General, with the event in her history.
+            $this->firstCalving->promote($savedMother, CategoryChangeCause::CALVING, $dto->birthDate, $activeGestation?->getId(), null);
 
             // 8. Record initial weight in caravan_weights if provided
             $weightRecorded = false;
