@@ -379,6 +379,69 @@ class ServiceOrderIssuanceTest extends VeterinaryTestCase
         )->assertStatus(201);
     }
 
+    public function test_a_back_dated_order_cannot_take_a_bull_that_served_elsewhere_on_those_days(): void
+    {
+        $cowB = $this->cow('REG-B-1', $this->rodeoB);
+        $this->cow('ISS-A-1', $this->rodeoA);
+        $bull = $this->bullIn('ANTHONY-TORO-TEST-004', $this->bullPaddock);
+        $code = $this->register($this->rodeoB, [$cowB->id], [$this->stay($bull, $this->bullPaddock, $this->bullPaddock)])
+            ->assertStatus(201)
+            ->json('orders.0.code');
+
+        // Not active today, but on 15/08 he was with the cows of Rodeo B.
+        $response = $this->issue([
+            ['batch_id' => $this->rodeoA->id, 'male_caravan_ids' => [$bull->id], 'service_type' => 'single'],
+        ], today: true, startDate: '2026-08-15');
+
+        $response->assertStatus(422)->assertJsonStructure(['errors' => ['lots.0']]);
+        $this->assertStringContainsString($code, $response->json('errors')['lots.0'][0]);
+        $this->assertSame(0, $this->ordersOn($this->rodeoA));
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
+        $this->assertSame(2, CaravanMovement::where('caravan_id', $bull->id)->count());
+    }
+
+    public function test_a_bull_can_start_a_service_the_day_he_left_another(): void
+    {
+        $cowB = $this->cow('REG-B-1', $this->rodeoB);
+        $this->cow('ISS-A-1', $this->rodeoA);
+        $bull = $this->bullIn('ANTHONY-TORO-TEST-004', $this->bullPaddock);
+        $this->register($this->rodeoB, [$cowB->id], [$this->stay($bull, $this->bullPaddock, $this->bullPaddock)])->assertStatus(201);
+
+        $this->issue([
+            ['batch_id' => $this->rodeoA->id, 'male_caravan_ids' => [$bull->id], 'service_type' => 'single'],
+        ], today: true, startDate: '2026-10-01')->assertStatus(201);
+
+        $this->assertSame($this->rodeoA->id, $bull->fresh()->batch_id);
+    }
+
+    public function test_a_start_cannot_land_before_the_last_movement_of_the_bull(): void
+    {
+        $this->cow('ISS-A-1', $this->rodeoA);
+        $bull = $this->bullIn('ANTHONY-TORO-TEST-004', $this->bullPaddock);
+        $this->movement($bull, $this->rodeoB, $this->bullPaddock, '2026-10-15');
+
+        $response = $this->issue([
+            ['batch_id' => $this->rodeoA->id, 'male_caravan_ids' => [$bull->id], 'service_type' => 'single'],
+        ], today: true, startDate: '2026-10-01');
+
+        $response->assertStatus(422);
+        $this->assertStringContainsString('15/10/2026', $response->json('errors')['lots.0'][0]);
+        $this->assertSame(0, $this->ordersOn($this->rodeoA));
+    }
+
+    public function test_a_registered_stay_cannot_cross_a_movement_of_the_bull_to_another_batch(): void
+    {
+        $cow = $this->cow('REG-A-1', $this->rodeoA);
+        $bull = $this->bullIn('ANTHONY-TORO-TEST-004', $this->bullPaddock);
+        // On 01/09 he went to Rodeo B: he cannot have been with Rodeo A until 01/10.
+        $this->movement($bull, $this->bullPaddock, $this->rodeoB, '2026-09-01');
+
+        $response = $this->register($this->rodeoA, [$cow->id], [$this->stay($bull, $this->bullPaddock, $this->bullPaddock)]);
+
+        $response->assertStatus(422)->assertJsonStructure(['errors' => ['lots.0.bulls.0.male_caravan_id']]);
+        $this->assertStringContainsString('01/09/2026', $response->json('errors')['lots.0.bulls.0.male_caravan_id'][0]);
+    }
+
     public function test_a_female_with_a_current_pregnancy_is_not_registered(): void
     {
         $cow = $this->cow('REG-A-1', $this->rodeoA);
@@ -641,12 +704,25 @@ class ServiceOrderIssuanceTest extends VeterinaryTestCase
     }
 
     /** @param list<array<string, mixed>> $lots */
-    private function issue(array $lots, bool $today, string $method = 'NATURAL')
+    private function issue(array $lots, bool $today, string $method = 'NATURAL', ?string $startDate = null)
     {
         return $this->apiAs('POST', '/service-orders/issue', [
             'service_method' => $method,
-            'start_date' => $today ? now()->toDateString() : now()->addDays(7)->toDateString(),
+            'start_date' => $startDate ?? ($today ? now()->toDateString() : now()->addDays(7)->toDateString()),
             'lots' => $lots,
+        ]);
+    }
+
+    private function movement(Caravan $bull, Batch $from, Batch $to, string $day): void
+    {
+        CaravanMovement::create([
+            'company_id' => $this->company->id,
+            'caravan_id' => $bull->id,
+            'renspa' => 'NO_DEFINIDO',
+            'type' => 'TRANSFER',
+            'movement_date' => $day,
+            'from_batch_id' => $from->id,
+            'to_batch_id' => $to->id,
         ]);
     }
 

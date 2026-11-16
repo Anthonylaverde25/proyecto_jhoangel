@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\Batches;
 
 use App\Application\DTOs\ServiceOrders\StartBatchServiceOrderDTO;
+use App\Application\Services\BullPresenceGuard;
 use App\Application\Services\PendingTactoFemales;
 use App\Application\Services\Insemination\PlannedSemenGuard;
 use App\Core\Entities\ServiceOrderEntity;
@@ -48,7 +49,8 @@ final class StartBatchServiceOrderUseCase
         private readonly BullServiceFitnessPolicy $fitnessPolicy,
         private readonly BatchWeightService $batchWeightService,
         private readonly PlannedSemenGuard $plannedSemenGuard,
-        private readonly PendingTactoFemales $pendingTacto
+        private readonly PendingTactoFemales $pendingTacto,
+        private readonly BullPresenceGuard $bullPresence
     ) {
     }
 
@@ -127,6 +129,12 @@ final class StartBatchServiceOrderUseCase
         );
         if ($conflicts !== []) {
             throw ServiceOrderDomainException::activeOrderConflict('caravan', (int) reset($conflicts));
+        }
+
+        // 5. Nor, on the start day, in another batch: a back-dated start must not overlap a stay
+        // already recorded in another order, nor land before the bull's last movement.
+        foreach ($maleCaravans as $bull) {
+            $this->bullPresence->assertCanJoinOn((int) $bull->id, (string) $bull->identification, $dto->plannedStartDate, $dto->companyId);
         }
 
         $femaleCaravans = Caravan::withoutGlobalScopes()

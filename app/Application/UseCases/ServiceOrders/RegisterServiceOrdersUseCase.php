@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\DTOs\ServiceOrders\RegisterServiceOrdersDTO;
+use App\Application\Services\BullPresenceGuard;
 use App\Application\Services\RegisteredBullStayRecorder;
 use App\Application\Services\Stock\FieldErrorBag;
 use App\Core\Entities\ServiceOrderEntity;
@@ -14,6 +15,7 @@ use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Exceptions\ServiceOrderSheetException;
 use App\Core\Interfaces\IBatchRepository;
+use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\ServiceOrderCodeGenerator;
 use App\Core\Services\ServiceStartPolicy;
@@ -34,7 +36,9 @@ final class RegisterServiceOrdersUseCase
         private readonly IBatchRepository $batches,
         private readonly ServiceStartPolicy $startPolicy,
         private readonly ServiceOrderCodeGenerator $codeGenerator,
-        private readonly RegisteredBullStayRecorder $bullStays
+        private readonly RegisteredBullStayRecorder $bullStays,
+        private readonly BullPresenceGuard $bullPresence,
+        private readonly ICaravanRepository $caravans
     ) {
     }
 
@@ -196,6 +200,10 @@ final class RegisterServiceOrdersUseCase
         $sexes = $this->orders->verifyAnimalsSexAndOwnership($maleIds, $dto->companyId);
         $batchIds = array_merge(...array_map(fn ($bull) => [$bull->originBatchId, $bull->destinationBatchId], $lot['bulls']));
         $known = $this->orders->findCompanyBatchIds($batchIds, $dto->companyId);
+        $tags = [];
+        foreach ($maleIds as $maleId) {
+            $tags[$maleId] = $this->caravans->findById($maleId)?->getIdentification()->getValue() ?? "#{$maleId}";
+        }
 
         foreach ($lot['bulls'] as $row => $bull) {
             $cell = "{$key}.bulls.{$row}";
@@ -218,9 +226,15 @@ final class RegisterServiceOrdersUseCase
                 $errors->add("{$cell}.retired_at", 'La salida debe ser posterior a la entrada y estar dentro de las fechas del servicio.');
             }
 
-            $overlap = $this->orders->findOverlappingBullOrder($bull->maleCaravanId, $dto->companyId, $bull->joinedAt, $bull->retiredAt);
-            if ($overlap !== null) {
-                $errors->add("{$cell}.male_caravan_id", "Este toro estuvo en la orden {$overlap} en esas fechas.");
+            $conflict = $this->bullPresence->conflictStayingBetween(
+                $bull->maleCaravanId,
+                $tags[$bull->maleCaravanId] ?? "#{$bull->maleCaravanId}",
+                $bull->joinedAt,
+                $bull->retiredAt,
+                $dto->companyId
+            );
+            if ($conflict !== null) {
+                $errors->add("{$cell}.male_caravan_id", $conflict);
             }
             foreach ($stays[$bull->maleCaravanId] ?? [] as $stay) {
                 if ($bull->joinedAt < $stay['until'] && $bull->retiredAt > $stay['from']) {

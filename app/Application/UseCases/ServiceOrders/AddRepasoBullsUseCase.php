@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\ServiceOrders;
 
+use App\Application\Services\BullPresenceGuard;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\AnimalSex;
 use App\Core\Enums\BatchWeightCause;
@@ -28,6 +29,7 @@ final class AddRepasoBullsUseCase
         private readonly IServiceOrderRepository $orders,
         private readonly BullServiceFitnessPolicy $fitnessPolicy,
         private readonly BatchWeightService $batchWeightService,
+        private readonly BullPresenceGuard $bullPresence,
     ) {
     }
 
@@ -78,6 +80,9 @@ final class AddRepasoBullsUseCase
         $conflicts = $this->orders->findActiveOrdersByCaravans($maleCaravanIds, $companyId);
         if ($conflicts !== []) {
             throw ServiceOrderDomainException::activeOrderConflict('caravan', (int) reset($conflicts));
+        }
+        foreach ($maleCaravanIds as $maleId) {
+            $this->bullPresence->assertCanJoinOn($maleId, (string) $bulls->get($maleId)->identification, $joinedAt, $companyId);
         }
 
         DB::transaction(function () use ($order, $companyId, $userId, $bulls, $sanitaryStatusByBull, $maleCaravanIds, $joinedAt): void {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\DTOs\ServiceOrders\ReplaceServiceBullDTO;
+use App\Application\Services\BullPresenceGuard;
 use App\Application\Services\ServiceBullRetirement;
 use App\Application\UseCases\Veterinary\RaiseSanitaryExposureAlertUseCase;
 use App\Core\Enums\AnimalSex;
@@ -29,7 +30,8 @@ final class ReplaceServiceBullUseCase
         private readonly BullServiceFitnessPolicy $fitnessPolicy,
         private readonly BatchWeightService $batchWeightService,
         private readonly ServiceBullRetirement $retirement,
-        private readonly RaiseSanitaryExposureAlertUseCase $raiseExposureAlert
+        private readonly RaiseSanitaryExposureAlertUseCase $raiseExposureAlert,
+        private readonly BullPresenceGuard $bullPresence
     ) {
     }
 
@@ -77,6 +79,12 @@ final class ReplaceServiceBullUseCase
 
         // The day both stays turn over: it decides which bull can be the sire of each calf.
         $this->retirement->assertStayClosesOn($dto->replacementDate, $activeServiceMale, $retiredBull, $replacementBull);
+        $this->bullPresence->assertCanJoinOn(
+            (int) $replacementBull->id,
+            (string) $replacementBull->identification,
+            $dto->replacementDate,
+            $dto->companyId
+        );
 
         // 4. Resolver lote de destino del toro saliente
         $destinationBatchId = $this->retirement->resolveDestination(

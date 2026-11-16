@@ -23,6 +23,7 @@ final class UpdateServiceOrderStatusUseCase
         private readonly BatchWeightService $batchWeightService,
         private readonly IServiceOrderInseminationRepository $inseminations,
         private readonly IAccessControl $access,
+        private readonly VoidServiceOrderUseCase $voidOrder,
     ) {
     }
 
@@ -47,6 +48,11 @@ final class UpdateServiceOrderStatusUseCase
                 [Permission::BREEDING_SERVICES_VOID],
                 'Cancelar un servicio en curso es del dueño o del administrador.'
             );
+        }
+
+        // A started order is not just relabelled: it is voided, which undoes the trip of its bulls.
+        if ($cuts && $started) {
+            return ($this->voidOrder)($id, $companyId, $userId, 'Anulada desde el cambio de estado.');
         }
 
         return DB::transaction(function () use ($entity, $companyId, $userId, $newStatus, $wasApproved): ServiceOrderEntity {

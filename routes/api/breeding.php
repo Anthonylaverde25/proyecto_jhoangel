@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\ServiceOrderAiController;
 use App\Http\Controllers\Api\ServiceOrderController;
 use App\Http\Controllers\Api\ServiceOrderInseminationController;
 use App\Http\Controllers\Api\ServiceOrderIssuanceController;
+use App\Http\Controllers\Api\VoidServiceOrderController;
 use App\Http\Controllers\Api\WeaningDeviationController;
 use App\Http\Controllers\Api\WeaningOrderController;
 use Illuminate\Support\Facades\Route;
@@ -75,6 +76,10 @@ Route::middleware('permission:breeding.services.write')->group(function (): void
 
 Route::post('/service-orders/{id}/inseminations/{inseminationId}/void', [ServiceOrderInseminationController::class, 'void'])
     ->whereNumber(['id', 'inseminationId'])
+    ->middleware('permission:breeding.services.void');
+// A started order loaded by mistake is undone as if it never happened (owner / admin).
+Route::post('/service-orders/{id}/void', VoidServiceOrderController::class)
+    ->whereNumber('id')
     ->middleware('permission:breeding.services.void');
 
 // ─── Tacto (breeding.diagnosis) ──────────────────────────────────────────────

@@ -148,6 +148,53 @@ interface IServiceOrderRepository
     public function findBullLocations(array $bullIds, int $companyId, string $onDay, string $movedAfterDay): array;
 
     /**
+     * Females of the order whose tacto is already loaded: a verdict, a "sin diagnóstico" or a
+     * gestation started by this order.
+     */
+    public function countFemalesWithVerdict(int $orderId, int $companyId): int;
+
+    /**
+     * Codes of the orders that continue this one.
+     *
+     * @return string[]
+     */
+    public function findChildOrderCodes(int $orderId, int $companyId): array;
+
+    /**
+     * The trip of each bull through the order, to void it: his entry and exit movements, the batch
+     * he came from, whether he died in the service, and the first movement he made afterwards that
+     * the order did not write.
+     *
+     * @return list<array{caravan_id: int, identification: string, movement_ids: int[], origin_batch_id: ?int, died: bool, later_movement_day: ?string}>
+     */
+    public function findBullStaysToVoid(int $orderId, int $companyId): array;
+
+    /**
+     * Erases those movements and puts each bull where his remaining trip leaves him.
+     *
+     * @param list<array{caravan_id: int, identification: string, movement_ids: int[], origin_batch_id: ?int, died: bool, later_movement_day: ?string}> $stays
+     * @return int[] the batches whose head count changed
+     */
+    public function undoBullStays(array $stays, int $companyId): array;
+
+    /**
+     * The order did not happen: it stays in the history as cancelled, with its reason and what was
+     * undone, and its days stop holding bulls or females.
+     *
+     * @param array<string, mixed> $metadata
+     */
+    public function markVoided(int $orderId, int $companyId, int $userId, string $reason, array $metadata): void;
+
+    /** Day (Y-m-d) of the latest recorded movement of the animal, if it ever moved. */
+    public function findLastBullMovementDay(int $bullId, int $companyId): ?string;
+
+    /**
+     * Day (Y-m-d) of the first movement of the animal strictly between these two days, if any: on
+     * those days it was moved somewhere else. The boundary days themselves are not counted.
+     */
+    public function findBullMovementDayBetween(int $bullId, int $companyId, string $from, string $until): ?string;
+
+    /**
      * A dated movement of a bull, between batches declared by the operator. It does not change the
      * batch the bull is in today.
      */

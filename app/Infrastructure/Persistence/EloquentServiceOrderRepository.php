@@ -498,6 +498,223 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         return $locations;
     }
 
+    public function countFemalesWithVerdict(int $orderId, int $companyId): int
+    {
+        $onSheet = ServiceOrderFemale::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $orderId)
+            ->where(fn ($query) => $query
+                ->where('reproductive_status', '!=', 'UNCHECKED')
+                ->orWhereNotNull('diagnosed_at')
+                ->orWhereNotNull('not_diagnosed_reason')
+                ->orWhereNotNull('gestation_id'))
+            ->pluck('female_caravan_id');
+
+        $inRounds = ServiceOrderFemaleDiagnosis::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $orderId)
+            ->pluck('female_caravan_id');
+
+        $pregnant = DB::table('caravan_gestations')
+            ->join('caravans', 'caravans.id', '=', 'caravan_gestations.caravan_id')
+            ->where('caravans.company_id', $companyId)
+            ->where('caravan_gestations.service_order_id', $orderId)
+            ->pluck('caravan_gestations.caravan_id');
+
+        return $onSheet->merge($inRounds)->merge($pregnant)->map(fn ($id) => (int) $id)->unique()->count();
+    }
+
+    public function findChildOrderCodes(int $orderId, int $companyId): array
+    {
+        return ServiceOrder::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->where('parent_service_order_id', $orderId)
+            ->pluck('code')
+            ->map(fn ($code) => (string) $code)
+            ->all();
+    }
+
+    public function findBullStaysToVoid(int $orderId, int $companyId): array
+    {
+        $order = ServiceOrder::withoutGlobalScopes()->where('company_id', $companyId)->find($orderId);
+        if ($order === null) {
+            return [];
+        }
+
+        $servicedBatchId = (int) $order->batch_id;
+        $rowsByBull = ServiceOrderMale::withoutGlobalScopes()
+            ->where('service_order_id', $orderId)
+            ->get()
+            ->groupBy('male_caravan_id');
+        $stays = [];
+
+        foreach ($rowsByBull as $bullId => $rows) {
+            $bull = Caravan::withoutGlobalScopes()->where('company_id', $companyId)->find((int) $bullId);
+            if ($bull === null) {
+                continue;
+            }
+
+            $movements = [];
+            $originBatchId = null;
+            foreach ($rows as $row) {
+                $entry = $row->joined_at !== null
+                    ? $this->bullMovementOn((int) $bullId, $companyId, 'to_batch_id', $servicedBatchId, (string) $row->joined_at)
+                    : null;
+                if ($entry !== null) {
+                    $movements[] = $entry;
+                    $originBatchId ??= $entry->from_batch_id !== null ? (int) $entry->from_batch_id : null;
+                }
+                $exit = $row->retired_at !== null
+                    ? $this->bullMovementOn((int) $bullId, $companyId, 'from_batch_id', $servicedBatchId, (string) $row->retired_at)
+                    : null;
+                if ($exit !== null) {
+                    $movements[] = $exit;
+                }
+            }
+
+            $stays[] = [
+                'caravan_id' => (int) $bullId,
+                'identification' => (string) $bull->identification,
+                'movement_ids' => array_values(array_unique(array_map(fn (CaravanMovement $movement) => (int) $movement->id, $movements))),
+                'origin_batch_id' => $originBatchId,
+                'died' => $bull->death()->exists() || $rows->contains(fn ($row) => $row->exit_reason === 'DEATH'),
+                'later_movement_day' => $this->firstMovementAfter((int) $bullId, $companyId, $movements),
+            ];
+        }
+
+        return $stays;
+    }
+
+    public function undoBullStays(array $stays, int $companyId): array
+    {
+        $touched = [];
+
+        foreach ($stays as $stay) {
+            $bull = Caravan::withoutGlobalScopes()->where('company_id', $companyId)->find($stay['caravan_id']);
+            if ($bull === null) {
+                continue;
+            }
+
+            if ($stay['movement_ids'] !== []) {
+                CaravanMovement::withoutGlobalScopes()->whereIn('id', $stay['movement_ids'])->delete();
+            }
+
+            // Where his remaining trip leaves him; with nothing left, the batch he came from.
+            $last = CaravanMovement::withoutGlobalScopes()
+                ->where('company_id', $companyId)
+                ->where('caravan_id', $bull->id)
+                ->orderByDesc('movement_date')
+                ->orderByDesc('id')
+                ->first();
+            $batchId = $last?->to_batch_id ?? $stay['origin_batch_id'] ?? $bull->batch_id;
+            $batchId = $batchId !== null ? (int) $batchId : null;
+
+            if ($batchId !== ($bull->batch_id !== null ? (int) $bull->batch_id : null)) {
+                if ($bull->batch_id !== null) {
+                    $touched[(int) $bull->batch_id] = true;
+                }
+                $bull->batch_id = $batchId;
+                $bull->batch_assigned_at = $last?->movement_date ?? $bull->batch_assigned_at;
+                $bull->save();
+            }
+            if ($batchId !== null) {
+                $touched[$batchId] = true;
+            }
+        }
+
+        return array_map('intval', array_keys($touched));
+    }
+
+    public function markVoided(int $orderId, int $companyId, int $userId, string $reason, array $metadata): void
+    {
+        $order = ServiceOrder::withoutGlobalScopes()->where('company_id', $companyId)->findOrFail($orderId);
+        $fromStatus = (string) $order->status;
+
+        $order->status = ServiceOrderStatus::CANCELLED->value;
+        $order->rejection_reason = $reason;
+        $order->reviewed_by_user_id = $userId;
+        $order->reviewed_at = now();
+        $order->save();
+
+        ServiceOrderMale::withoutGlobalScopes()
+            ->where('service_order_id', $orderId)
+            ->where('status', ServiceOrderMaleStatus::ACTIVE->value)
+            ->update(['status' => ServiceOrderMaleStatus::COMPLETED->value]);
+
+        DB::table('service_order_histories')->insert([
+            'company_id' => $companyId,
+            'service_order_id' => $orderId,
+            'from_status' => $fromStatus,
+            'to_status' => ServiceOrderStatus::CANCELLED->value,
+            'action_user_id' => $userId,
+            'action_reason' => "Orden anulada: {$reason}",
+            'action_metadata' => json_encode($metadata, JSON_UNESCAPED_UNICODE),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+    }
+
+    /** The movement of a bull into ('to_batch_id') or out of ('from_batch_id') a batch on a day. */
+    private function bullMovementOn(int $bullId, int $companyId, string $side, int $batchId, string $day): ?CaravanMovement
+    {
+        return CaravanMovement::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->where('caravan_id', $bullId)
+            ->where($side, $batchId)
+            ->whereDate('movement_date', substr($day, 0, 10))
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    /**
+     * First day the bull moved after the order's own movements, by a movement the order did not
+     * write. Same day counts when it was recorded later.
+     *
+     * @param list<CaravanMovement> $own
+     */
+    private function firstMovementAfter(int $bullId, int $companyId, array $own): ?string
+    {
+        if ($own === []) {
+            return null;
+        }
+
+        $anchorDay = max(array_map(fn (CaravanMovement $movement) => substr((string) $movement->movement_date, 0, 10), $own));
+        $anchorId = max(array_map(fn (CaravanMovement $movement) => (int) $movement->id, $own));
+
+        $day = CaravanMovement::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->where('caravan_id', $bullId)
+            ->whereNotIn('id', array_map(fn (CaravanMovement $movement) => (int) $movement->id, $own))
+            ->where(fn ($query) => $query
+                ->whereDate('movement_date', '>', $anchorDay)
+                ->orWhere(fn ($sameDay) => $sameDay->whereDate('movement_date', $anchorDay)->where('id', '>', $anchorId)))
+            ->min('movement_date');
+
+        return $day !== null ? substr((string) $day, 0, 10) : null;
+    }
+
+    public function findLastBullMovementDay(int $bullId, int $companyId): ?string
+    {
+        $day = CaravanMovement::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->where('caravan_id', $bullId)
+            ->max('movement_date');
+
+        return $day !== null ? substr((string) $day, 0, 10) : null;
+    }
+
+    public function findBullMovementDayBetween(int $bullId, int $companyId, string $from, string $until): ?string
+    {
+        $day = CaravanMovement::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->where('caravan_id', $bullId)
+            ->whereDate('movement_date', '>', substr($from, 0, 10))
+            ->whereDate('movement_date', '<', substr($until, 0, 10))
+            ->min('movement_date');
+
+        return $day !== null ? substr((string) $day, 0, 10) : null;
+    }
+
     public function recordBullMovement(int $bullId, int $companyId, int $fromBatchId, int $toBatchId, string $date, string $observations): void
     {
         $batch = Batch::withoutGlobalScopes()->with('farm')->find($toBatchId);

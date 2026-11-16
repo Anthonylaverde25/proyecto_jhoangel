@@ -55,6 +55,8 @@ class TestScenariosSeeder extends Seeder
             ServiceOnOperationalBatchTestSeeder::class,
             // Entrega C1: Lote de prueba de castración con machos castrables y casos de borde.
             CastrationTestSeeder::class,
+            // Vacas limpias ORD-V-01..12 para recorrer el ciclo de cría por órdenes con fechas pasadas.
+            OrderCycleTestCowsSeeder::class,
         ]);
     }
 }

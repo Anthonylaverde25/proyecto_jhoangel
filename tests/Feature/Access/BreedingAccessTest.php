@@ -37,6 +37,7 @@ class BreedingAccessTest extends VeterinaryTestCase
         ['POST', '/batches/1/start-service', 'breeding.services.write'],
         ['POST', '/work-templates/lser-01/process', 'breeding.services.write'],
         ['POST', '/service-orders/1/inseminations/1/void', 'breeding.services.void'],
+        ['POST', '/service-orders/1/void', 'breeding.services.void'],
         ['GET', '/service-orders/1/diagnosis', 'breeding.diagnosis.view'],
         ['GET', '/service-orders/1/closing-preview', 'breeding.diagnosis.view'],
         ['POST', '/service-orders/1/close-diagnosis', 'breeding.diagnosis.write'],
@@ -95,12 +96,13 @@ class BreedingAccessTest extends VeterinaryTestCase
         }
     }
 
-    public function test_the_foreman_passes_every_route_but_voiding_an_insemination(): void
+    public function test_the_foreman_passes_every_route_but_voiding(): void
     {
-        foreach (self::GUARDED as [$method, $path]) {
+        foreach (self::GUARDED as [$method, $path, $permission]) {
             $status = $this->as($this->foreman, $method, $path)->status();
 
-            if ($path === '/service-orders/1/inseminations/1/void') {
+            // Voiding an insemination or a started order is the owner's or the admin's.
+            if ($permission === 'breeding.services.void') {
                 $this->assertSame(403, $status);
             } else {
                 // Empty payloads and fake ids fail validation or lookup: what matters is that the
