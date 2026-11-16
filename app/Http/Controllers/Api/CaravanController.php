@@ -336,9 +336,9 @@ class CaravanController extends Controller
 
         try {
             $dto = \App\Application\DTOs\RegisterGestationDiagnosisDTO::fromArray($validated);
-            $entity = ($this->registerGestationDiagnosis)($dto, $companyId);
+            $result = ($this->registerGestationDiagnosis)($dto, $companyId);
 
-            return response()->json(new CaravanResource($entity));
+            return response()->json($this->diagnosisPayload($result));
         } catch (\App\Core\Exceptions\MotherCalfSeparationException $e) {
             // Rendered with its code and field, so the screen asks for the kind of weaning.
             throw $e;
@@ -362,9 +362,9 @@ class CaravanController extends Controller
         }, $validated['diagnoses']);
 
         try {
-            $entities = ($this->bulkRegisterGestationDiagnosis)($dtos, $companyId);
+            $results = ($this->bulkRegisterGestationDiagnosis)($dtos, $companyId);
             return response()->json(
-                CaravanResource::collection($entities),
+                array_map(fn (\App\Application\DTOs\GestationDiagnosisResult $result): array => $this->diagnosisPayload($result), $results),
                 201
             );
         } catch (\App\Core\Exceptions\MotherCalfSeparationException $e) {
@@ -373,6 +373,16 @@ class CaravanController extends Controller
         } catch (\App\Core\Exceptions\DomainException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
+    }
+
+    /**
+     * The caravan after its tacto, plus the warning when the months fall outside its service.
+     *
+     * @return array<string, mixed>
+     */
+    private function diagnosisPayload(\App\Application\DTOs\GestationDiagnosisResult $result): array
+    {
+        return (new CaravanResource($result->caravan))->resolve() + ['conception_warning' => $result->conceptionWarning()];
     }
 
     /**

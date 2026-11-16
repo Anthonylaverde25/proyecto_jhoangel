@@ -143,6 +143,60 @@ final class ServiceOrderEntity
     }
 
     /**
+     * The days this female could have conceived in the order, from what happened (never the plan):
+     * from her entry, or the first bull that was with her, to her exit, or the last bull that left
+     * (the last insemination in AI without repaso). Ends no later than $onDate. Null when her entry
+     * is unknown.
+     *
+     * @return array{from: string, until: string}|null
+     */
+    public function getServiceWindowFor(int $femaleId, string $onDate): ?array
+    {
+        $onDate = substr($onDate, 0, 10);
+        $exposure = null;
+        foreach ($this->femaleExposures as $row) {
+            if ((int) $row['female_caravan_id'] === $femaleId) {
+                $exposure = $row;
+                break;
+            }
+        }
+
+        $from = $exposure['exposed_from'] ?? $this->actualStartDate;
+        if ($from === null) {
+            return null;
+        }
+        $from = substr($from, 0, 10);
+        $herUntil = isset($exposure['exposed_until']) ? substr((string) $exposure['exposed_until'], 0, 10) : null;
+
+        $bullFrom = null;
+        $bullUntil = null;
+        foreach ($this->maleDetails as $male) {
+            $joined = isset($male['joined_at']) ? substr((string) $male['joined_at'], 0, 10) : $from;
+            $retired = isset($male['retired_at']) ? substr((string) $male['retired_at'], 0, 10) : $onDate;
+            if ($joined > ($herUntil ?? $onDate) || $retired < $from) {
+                continue;
+            }
+            $bullFrom = $bullFrom === null ? $joined : min($bullFrom, $joined);
+            $bullUntil = $bullUntil === null ? $retired : max($bullUntil, $retired);
+        }
+
+        $until = $herUntil ?? $onDate;
+        if ($this->isInsemination()) {
+            // Straws first, repaso bulls after: she could conceive until the later of both.
+            $lastStraw = isset($exposure['last_insemination_on']) ? substr((string) $exposure['last_insemination_on'], 0, 10) : null;
+            $serviceEnd = max($lastStraw ?? '', $bullUntil ?? '');
+            if ($serviceEnd !== '') {
+                $until = min($until, $serviceEnd);
+            }
+        } elseif ($bullFrom !== null) {
+            $from = max($from, $bullFrom);
+            $until = min($until, (string) $bullUntil);
+        }
+
+        return ['from' => $from, 'until' => min($until, $onDate)];
+    }
+
+    /**
      * Where the pregnancy diagnosis stands, from the current verdict of every female.
      *
      * @param string|null $exposureEndsOn the day the open exposures are about to end (closing day)

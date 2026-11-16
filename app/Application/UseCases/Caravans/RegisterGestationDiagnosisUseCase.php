@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\Caravans;
 
+use App\Application\DTOs\GestationDiagnosisResult;
 use App\Application\DTOs\RegisterGestationDiagnosisDTO;
 use App\Application\Services\CaravanBatchRelocation;
 use App\Core\Entities\CaravanEntity;
@@ -18,6 +19,8 @@ use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
+use App\Core\Services\DiagnosedConceptionCheck;
+use App\Core\ValueObjects\ConceptionOutsideService;
 use App\Core\ValueObjects\FemaleReproductiveDetails;
 use App\Core\ValueObjects\SireEntry;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +31,10 @@ use Illuminate\Support\Facades\DB;
  * The verdict goes to the round of its day (created with the first verdict of that day) and
  * becomes the current one of the female; the previous verdict stays in the history. Stage and
  * months are what was declared: nothing is defaulted.
+ *
+ * Declared months that place the conception outside the female's service are recorded anyway: the
+ * order gets an open incident, the row carries the warning, and the order's bull is not confirmed
+ * as the sire (she may have come pregnant). A later tacto that fits settles the incident.
  */
 final class RegisterGestationDiagnosisUseCase
 {
@@ -43,15 +50,15 @@ final class RegisterGestationDiagnosisUseCase
     /**
      * @throws DomainException
      */
-    public function __invoke(RegisterGestationDiagnosisDTO $dto, int $companyId): CaravanEntity
+    public function __invoke(RegisterGestationDiagnosisDTO $dto, int $companyId): GestationDiagnosisResult
     {
-        return DB::transaction(fn (): CaravanEntity => $this->register($dto, $companyId));
+        return DB::transaction(fn (): GestationDiagnosisResult => $this->register($dto, $companyId));
     }
 
     /**
      * @throws DomainException
      */
-    private function register(RegisterGestationDiagnosisDTO $dto, int $companyId): CaravanEntity
+    private function register(RegisterGestationDiagnosisDTO $dto, int $companyId): GestationDiagnosisResult
     {
         $caravan = $this->caravanRepository->findById($dto->caravanId);
         if ($caravan === null) {
@@ -94,7 +101,7 @@ final class RegisterGestationDiagnosisUseCase
             return $this->registerPregnant($dto, $companyId, $caravan, $serviceOrder, $roundId, $diagnosisDate, $category);
         }
 
-        return $this->registerEmpty($dto, $companyId, $caravan, $roundId, $diagnosisDate, $category);
+        return new GestationDiagnosisResult($this->registerEmpty($dto, $companyId, $caravan, $roundId, $diagnosisDate, $category));
     }
 
     private function registerPregnant(
@@ -105,18 +112,20 @@ final class RegisterGestationDiagnosisUseCase
         int $roundId,
         string $diagnosisDate,
         AnimalCategory $category
-    ): CaravanEntity {
+    ): GestationDiagnosisResult {
         [$stage, $months] = $this->resolveGestationDetails($dto->gestationStage, $dto->gestationMonths);
         $previousVerdict = $this->serviceOrderRepository->findLatestDiagnosedVerdict($dto->serviceOrderId, $dto->caravanId);
         $caravan->recordFemaleDetails(new FemaleReproductiveDetails(false, $category));
+        $outside = $this->checkConception($serviceOrder, $dto->caravanId, $diagnosisDate, $months);
 
         $activeGestation = $caravan->getActiveGestation();
         if ($activeGestation !== null && $activeGestation->getServiceOrderId() === $dto->serviceOrderId) {
             // A re-check of the same pregnancy: it keeps its sires and states its stage again.
             $activeGestation->restage($stage, $months);
+            $this->settleSoleSire($caravan, $serviceOrder, $outside, $months !== null);
         } else {
             $caravan->startNewGestation($diagnosisDate, $stage, $months, $dto->serviceOrderId);
-            $this->assignSires($caravan, $serviceOrder);
+            $this->assignSires($caravan, $serviceOrder, confirmSoleBull: $outside === null);
         }
 
         $saved = $this->caravanRepository->save($caravan);
@@ -139,7 +148,103 @@ final class RegisterGestationDiagnosisUseCase
             $this->raisePregnantOutsideServiceBatch($dto, $companyId, $saved, $serviceOrder, $diagnosisDate);
         }
 
-        return $saved;
+        if ($months !== null) {
+            $this->syncConceptionIncident($dto, $companyId, $saved, $diagnosisDate, $outside);
+        }
+
+        return new GestationDiagnosisResult($saved, $outside);
+    }
+
+    /** Only declared months are checked: a stage alone is not a figure to hold against the service. */
+    private function checkConception(ServiceOrderEntity $serviceOrder, int $femaleId, string $diagnosisDate, ?float $months): ?ConceptionOutsideService
+    {
+        if ($months === null) {
+            return null;
+        }
+
+        $window = $serviceOrder->getServiceWindowFor($femaleId, $diagnosisDate);
+
+        return $window !== null ? DiagnosedConceptionCheck::evaluate($diagnosisDate, $months, $window) : null;
+    }
+
+    /**
+     * A re-check with months decides the sire again: outside the service nobody is confirmed;
+     * inside it, the sole bull of the order is (as at a first tacto).
+     */
+    private function settleSoleSire(CaravanEntity $caravan, ServiceOrderEntity $serviceOrder, ?ConceptionOutsideService $outside, bool $hasMonths): void
+    {
+        $gestation = $caravan->getActiveGestation();
+        if ($gestation === null || !$hasMonths) {
+            return;
+        }
+
+        if ($outside !== null) {
+            $gestation->unconfirmSires();
+
+            return;
+        }
+
+        $soleBullId = $serviceOrder->getSoleBullId();
+        if ($soleBullId !== null && $gestation->getConfirmedSire() === null) {
+            foreach ($gestation->getSires() as $sire) {
+                if ($sire->getSireId() === $soleBullId) {
+                    $gestation->confirmSire($soleBullId);
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * One open incident per female: raised when the months fall outside, settled by a later tacto
+     * whose months fit.
+     */
+    private function syncConceptionIncident(
+        RegisterGestationDiagnosisDTO $dto,
+        int $companyId,
+        CaravanEntity $caravan,
+        string $diagnosisDate,
+        ?ConceptionOutsideService $outside
+    ): void {
+        $open = array_values(array_filter(
+            $this->incidentRepository->listByOrder($dto->serviceOrderId),
+            static fn (array $incident): bool => $incident['type'] === ServiceOrderIncidentType::CONCEPTION_OUTSIDE_SERVICE->value
+                && (int) $incident['female_caravan_id'] === $dto->caravanId
+                && $incident['status'] === 'OPEN'
+        ));
+
+        if ($outside === null) {
+            foreach ($open as $incident) {
+                $this->incidentRepository->resolve(
+                    (int) $incident['id'],
+                    'Tacto del ' . date('d/m/Y', (int) strtotime($diagnosisDate)) . ': los meses declarados entran en el servicio.',
+                    $dto->userId
+                );
+            }
+
+            return;
+        }
+
+        if ($open !== []) {
+            return;
+        }
+
+        $this->incidentRepository->raise(
+            companyId: $companyId,
+            serviceOrderId: $dto->serviceOrderId,
+            femaleCaravanId: $dto->caravanId,
+            type: ServiceOrderIncidentType::CONCEPTION_OUTSIDE_SERVICE,
+            detail: GestationDiagnosisResult::message($caravan->getIdentification()->getValue(), $outside),
+            metadata: [
+                'diagnosis_date' => $diagnosisDate,
+                'declared_months' => $outside->declaredMonths,
+                'direction' => $outside->direction,
+                'days' => $outside->days,
+                'implied_conception_date' => $outside->impliedConceptionDate,
+                'boundary_date' => $outside->boundaryDate,
+            ],
+            raisedByUserId: $dto->userId
+        );
     }
 
     private function registerEmpty(
@@ -203,16 +308,17 @@ final class RegisterGestationDiagnosisUseCase
 
     /**
      * The bulls that were with her become candidate sires. The sire is confirmed at the chute only
-     * when the order had a single bull all along; otherwise paternity is settled later, on the calf.
+     * when the order had a single bull all along and the months fit its service; otherwise
+     * paternity is settled later, on the calf.
      */
-    private function assignSires(CaravanEntity $caravan, ServiceOrderEntity $serviceOrder): void
+    private function assignSires(CaravanEntity $caravan, ServiceOrderEntity $serviceOrder, bool $confirmSoleBull): void
     {
         $activeGestation = $caravan->getActiveGestation();
         if ($activeGestation === null) {
             return;
         }
 
-        $soleBullId = $serviceOrder->getSoleBullId();
+        $soleBullId = $confirmSoleBull ? $serviceOrder->getSoleBullId() : null;
         foreach ($serviceOrder->getSireCandidateIdsFor((int) $caravan->getId()) as $maleId) {
             $activeGestation->addSire(new SireEntry($maleId, '', $maleId === $soleBullId));
         }

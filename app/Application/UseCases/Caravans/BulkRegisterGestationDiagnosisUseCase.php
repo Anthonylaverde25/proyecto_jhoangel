@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\Caravans;
 
+use App\Application\DTOs\GestationDiagnosisResult;
 use App\Application\DTOs\RegisterGestationDiagnosisDTO;
-use App\Core\Entities\CaravanEntity;
 use Illuminate\Support\Facades\DB;
 
 final class BulkRegisterGestationDiagnosisUseCase
@@ -20,16 +20,16 @@ final class BulkRegisterGestationDiagnosisUseCase
      *
      * @param RegisterGestationDiagnosisDTO[] $dtos
      * @param int $companyId
-     * @return CaravanEntity[]
+     * @return GestationDiagnosisResult[]
      */
     public function __invoke(array $dtos, int $companyId): array
     {
         return DB::transaction(function () use ($dtos, $companyId) {
-            $updatedCaravans = [];
+            $results = [];
             foreach ($dtos as $dto) {
-                $updatedCaravans[] = ($this->registerGestationDiagnosisUseCase)($dto, $companyId);
+                $results[] = ($this->registerGestationDiagnosisUseCase)($dto, $companyId);
             }
-            return $updatedCaravans;
+            return $results;
         });
     }
 }

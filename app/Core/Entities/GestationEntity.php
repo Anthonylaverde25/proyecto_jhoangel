@@ -204,6 +204,13 @@ class GestationEntity
         }
     }
 
+    /** Every sire stays a candidate: none of them is the father until someone confirms it. */
+    public function unconfirmSires(): void
+    {
+        foreach ($this->sires as $key => $sire) {
+            $this->sires[$key] = new SireEntry($sire->getSireId(), $sire->getSireIdentification(), false);
+        }
+    }
 
     /**
      * The female was sold pregnant: the gestation is no longer followed here, and it is neither a

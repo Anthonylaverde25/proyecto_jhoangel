@@ -54,7 +54,7 @@ final class CloseServiceOrderDiagnosisUseCase
     }
 
     /**
-     * @return array{order: ServiceOrderEntity, continuation_order: ?ServiceOrderEntity, transfer_order: ?TransferOrderEntity, moved_female_ids: int[]}
+     * @return array{order: ServiceOrderEntity, continuation_order: ?ServiceOrderEntity, transfer_order: ?TransferOrderEntity, moved_female_ids: int[], conception_warnings: list<string>}
      *
      * @throws ServiceOrderDomainException
      */
@@ -85,7 +85,7 @@ final class CloseServiceOrderDiagnosisUseCase
     }
 
     /**
-     * @return array{order: ServiceOrderEntity, continuation_order: ?ServiceOrderEntity, transfer_order: ?TransferOrderEntity, moved_female_ids: int[]}
+     * @return array{order: ServiceOrderEntity, continuation_order: ?ServiceOrderEntity, transfer_order: ?TransferOrderEntity, moved_female_ids: int[], conception_warnings: list<string>}
      *
      * @throws DomainException
      */
@@ -94,8 +94,12 @@ final class CloseServiceOrderDiagnosisUseCase
         $orderId = (int) $order->getId();
 
         // 1. Verdicts of step 1.
+        $conceptionWarnings = [];
         foreach ($dto->diagnoses as $diagnosis) {
-            ($this->registerDiagnosis)($diagnosis, $dto->companyId);
+            $warning = ($this->registerDiagnosis)($diagnosis, $dto->companyId)->conceptionWarning();
+            if ($warning !== null) {
+                $conceptionWarnings[] = $warning['message'];
+            }
         }
 
         if ($dto->notDiagnosed !== []) {
@@ -182,6 +186,7 @@ final class CloseServiceOrderDiagnosisUseCase
             'continuation_order' => $continuation,
             'transfer_order' => $transfer,
             'moved_female_ids' => array_values(array_unique($movedFemaleIds)),
+            'conception_warnings' => $conceptionWarnings,
         ];
     }
 

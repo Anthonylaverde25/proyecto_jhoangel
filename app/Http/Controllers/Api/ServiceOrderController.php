@@ -130,6 +130,7 @@ class ServiceOrderController extends Controller
                     ? ['id' => $result['transfer_order']->getId(), 'code' => $result['transfer_order']->getCode()]
                     : null,
                 'moved_female_ids' => $result['moved_female_ids'],
+                'conception_warnings' => $result['conception_warnings'],
             ]);
         } catch (ServiceOrderDomainException $e) {
             return $this->domainError($e);

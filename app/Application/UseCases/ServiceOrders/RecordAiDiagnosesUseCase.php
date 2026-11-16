@@ -37,7 +37,7 @@ final class RecordAiDiagnosesUseCase
     }
 
     /**
-     * @return list<array{caravan_id: int, identification: string, verdict: string, previous_verdict: string, outcome: string}>
+     * @return list<array{caravan_id: int, identification: string, verdict: string, previous_verdict: string, outcome: string, conception_warning?: string}>
      *
      * @throws ServiceOrderDomainException
      */
@@ -69,7 +69,7 @@ final class RecordAiDiagnosesUseCase
 
     /**
      * @param array{caravan_id: int, is_pregnant: bool, gestation_stage: ?string, gestation_months: ?float} $row
-     * @return array{caravan_id: int, identification: string, verdict: string, previous_verdict: string, outcome: string}
+     * @return array{caravan_id: int, identification: string, verdict: string, previous_verdict: string, outcome: string, conception_warning?: string}
      *
      * @throws DomainException
      */
@@ -97,7 +97,7 @@ final class RecordAiDiagnosesUseCase
             return ['outcome' => self::ALREADY_RECORDED] + $result;
         }
 
-        ($this->registerDiagnosis)(new RegisterGestationDiagnosisDTO(
+        $recorded = ($this->registerDiagnosis)(new RegisterGestationDiagnosisDTO(
             caravanId: $row['caravan_id'],
             serviceOrderId: $dto->serviceOrderId,
             isPregnant: $row['is_pregnant'],
@@ -108,7 +108,9 @@ final class RecordAiDiagnosesUseCase
             userId: $dto->userId
         ), $dto->companyId);
 
-        return $result;
+        $warning = $recorded->conceptionWarning();
+
+        return $warning !== null ? $result + ['conception_warning' => $warning['message']] : $result;
     }
 
     /**

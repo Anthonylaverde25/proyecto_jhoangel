@@ -13,12 +13,15 @@ enum ServiceOrderIncidentType: string
     case PREGNANT_OUTSIDE_SERVICE_BATCH = 'PREGNANT_OUTSIDE_SERVICE_BATCH';
     /** Moved into a batch under natural service while another order still waits for her tacto. */
     case JOINED_WITH_PENDING_TACTO = 'JOINED_WITH_PENDING_TACTO';
+    /** The months declared at the tacto place the conception before her service started or after it ended. */
+    case CONCEPTION_OUTSIDE_SERVICE = 'CONCEPTION_OUTSIDE_SERVICE';
 
     public function label(): string
     {
         return match ($this) {
             self::PREGNANT_OUTSIDE_SERVICE_BATCH => 'Preñada fuera del lote de servicio',
             self::JOINED_WITH_PENDING_TACTO => 'Entró al servicio con tacto pendiente',
+            self::CONCEPTION_OUTSIDE_SERVICE => 'Concepción fuera del servicio',
         };
     }
 }
