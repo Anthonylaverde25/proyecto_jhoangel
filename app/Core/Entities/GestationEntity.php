@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace App\Core\Entities;
 
 use App\Core\Enums\GestationStage;
+use App\Core\Services\DiagnosedConceptionCheck;
 use App\Core\ValueObjects\SireEntry;
 
 class GestationEntity
 {
+    /** A bovine gestation lasts about 283 days (nine months and ten days), not nine months. */
+    public const GESTATION_DAYS = 283;
+
     /**
      * @param SireEntry[] $sires
      */
@@ -58,7 +62,7 @@ class GestationEntity
         if ($this->estimatedDueDate === null && $this->startDate !== null && $monthsForEstimate !== null) {
             try {
                 $startDateObj = new \DateTime($this->startDate);
-                $daysRemaining = (int) round((9.0 - $monthsForEstimate) * 30.4375);
+                $daysRemaining = (int) round(self::GESTATION_DAYS - $monthsForEstimate * DiagnosedConceptionCheck::DAYS_PER_MONTH);
                 if ($daysRemaining < 0) {
                     $daysRemaining = 0;
                 }
