@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\CaravanController;
 use App\Http\Controllers\Api\CastrationController;
 use App\Http\Controllers\Api\ChangeCaravanCategoryController;
 use App\Http\Controllers\Api\DeathController;
+use App\Http\Controllers\Api\DehorningController;
 use App\Http\Controllers\Api\HerdSummaryController;
 use App\Http\Controllers\Api\ImportCaravansController;
 use App\Http\Controllers\Api\ListActivityMovementsController;
@@ -52,6 +53,7 @@ Route::get('/paternity/sire-options', [PaternityController::class, 'sireOptions'
 // ─── Caravanas (herd.animals) ────────────────────────────────────────────────
 Route::middleware('permission:herd.animals.view')->group(function (): void {
     Route::get('/caravans/{id}', [CaravanController::class, 'show'])->whereNumber('id');
+    Route::get('/caravans/{id}/datasheet', [CaravanController::class, 'datasheet'])->whereNumber('id');
     Route::get('/caravans/movements', [CaravanController::class, 'allMovements']);
     Route::get('/caravans/{id}/movements', [CaravanController::class, 'movements']);
     Route::get('/caravans/{id}/pedigree', [CaravanController::class, 'pedigree']);
@@ -59,6 +61,7 @@ Route::middleware('permission:herd.animals.view')->group(function (): void {
     Route::get('/caravans/{id}/category-options', [ChangeCaravanCategoryController::class, 'options'])->whereNumber('id');
     Route::get('/batches/{batchId}/untagged-calves', [TagCalvesController::class, 'index'])->whereNumber('batchId');
     Route::get('/batches/{batchId}/castration-candidates', [CastrationController::class, 'candidates'])->whereNumber('batchId');
+    Route::get('/batches/{batchId}/dehorning-candidates', [DehorningController::class, 'candidates'])->whereNumber('batchId');
     // Replacement heifers of the own herd, one flat row each (assistant and MCP reads).
     Route::get('/replacement/heifers', ListReplacementHeifersController::class);
 });
@@ -71,6 +74,7 @@ Route::middleware('permission:herd.animals.write')->group(function (): void {
     Route::post('/caravans/tag', [TagCalvesController::class, 'store']);
     Route::post('/caravans/deaths', [DeathController::class, 'store']);
     Route::post('/caravans/castrations', [CastrationController::class, 'store']);
+    Route::post('/caravans/dehornings', [DehorningController::class, 'store']);
     // The rancher's own breeding flag, independent of the veterinary verdict.
     Route::post('/caravans/bulk-breeding-eligibility', [CaravanController::class, 'bulkBreedingEligibility']);
     // Manual category change: the owner's decision or a load correction, always in the category history.
@@ -81,6 +85,9 @@ Route::middleware('permission:herd.animals.write')->group(function (): void {
 });
 
 Route::post('/caravans/castrations/{id}/void', [CastrationController::class, 'void'])->whereNumber('id')
+    ->middleware('permission:herd.animals.void');
+
+Route::post('/caravans/dehornings/{id}/void', [DehorningController::class, 'void'])->whereNumber('id')
     ->middleware('permission:herd.animals.void');
 
 // ─── Lotes (herd.batches) ────────────────────────────────────────────────────

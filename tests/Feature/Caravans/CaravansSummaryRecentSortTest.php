@@ -41,6 +41,17 @@ class CaravansSummaryRecentSortTest extends VeterinaryTestCase
         $this->assertSame(['SUM-A', 'SUM-B', 'SUM-C'], array_column($default, 'identification'));
     }
 
+    public function test_search_ignores_tag_separators(): void
+    {
+        $this->caravan('DST-T-06', 'M', '2026-09-01 08:00:00');
+        $this->caravan('DST-T-60', 'M', '2026-09-01 08:00:00');
+
+        foreach (['DSTT06', 'dst t 06', 'DST_T.06', 'DST-T-06'] as $typed) {
+            $found = $this->apiAs('GET', "/caravans/summary?batch_id={$this->batch->id}&search=" . urlencode($typed))->json('data');
+            $this->assertSame(['DST-T-06'], array_column($found, 'identification'), $typed);
+        }
+    }
+
     public function test_each_female_says_whether_she_carries_a_gestation(): void
     {
         $pregnant = $this->caravan('SUM-H1', 'H', '2026-09-01 08:00:00');

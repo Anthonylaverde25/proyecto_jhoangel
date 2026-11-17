@@ -7,8 +7,10 @@ namespace App\Application\Mappers;
 use App\Models\Caravan;
 use App\Core\Entities\CaravanEntity;
 use App\Core\Enums\CastrationMethod;
+use App\Core\Enums\DehorningMethod;
 use App\Core\ValueObjects\CaravanNumber;
 use App\Core\ValueObjects\CastrationRecord;
+use App\Core\ValueObjects\DehorningRecord;
 use App\Core\ValueObjects\DeathRecord;
 use App\Core\ValueObjects\ExitRecord;
 use App\Core\Enums\AnimalCategory;
@@ -122,7 +124,8 @@ class CaravanMapper
             self::death($model),
             self::nursingCalvesCount($model),
             self::exit($model),
-            self::castration($model)
+            self::castration($model),
+            self::dehorning($model)
         );
     }
 
@@ -145,6 +148,32 @@ class CaravanMapper
             $castration->method ? CastrationMethod::tryFrom($castration->method) : null,
             $castration->notes,
             $castration->fromCategory?->code
+        );
+    }
+
+    private static function dehorning(Caravan $model): ?DehorningRecord
+    {
+        if (!$model->exists) {
+            return null;
+        }
+
+        $model->loadMissing('activeDehorning.category');
+        $dehorning = $model->activeDehorning;
+
+        if ($dehorning === null) {
+            return null;
+        }
+
+        return new DehorningRecord(
+            id: (int) $dehorning->id,
+            dehornedOn: $dehorning->dehorned_on instanceof \DateTimeInterface
+                ? $dehorning->dehorned_on->format('Y-m-d')
+                : substr((string) $dehorning->dehorned_on, 0, 10),
+            method: $dehorning->method ? DehorningMethod::tryFrom($dehorning->method) : null,
+            notes: $dehorning->notes,
+            categoryId: $dehorning->category_id ? (int) $dehorning->category_id : null,
+            categoryCode: $dehorning->category?->code,
+            categoryName: $dehorning->category?->name
         );
     }
 

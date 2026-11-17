@@ -28,6 +28,7 @@ final readonly class BatchOverview
         public array $alerts,
         public int $castrationCandidateCount = 0,
         public array $bullsOnService = [],
+        public int $dehorningCandidateCount = 0,
     ) {
     }
 }

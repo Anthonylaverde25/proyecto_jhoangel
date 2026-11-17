@@ -15,6 +15,17 @@ enum CategoryChangeCause: string
     // A manual change the owner decides (torito -> toro, ternero -> novillito).
     case MANAGEMENT_DECISION = 'MANAGEMENT_DECISION';
 
+    /**
+     * The causes that turn a heifer into a cow because she calved: her first calving. An abortion
+     * counts only when the user declared it as a calving ("Pasa a vaca").
+     *
+     * @return list<self>
+     */
+    public static function firstCalvingCauses(): array
+    {
+        return [self::CALVING, self::STILLBIRTH, self::ABORTION_AS_CALVING];
+    }
+
     public function label(): string
     {
         return match ($this) {

@@ -28,6 +28,7 @@ class BatchOverviewResource extends JsonResource
             'last_weighing_date'         => $overview->lastWeighingDate?->format('Y-m-d'),
             'reproductive'               => $overview->reproductive,
             'castration_candidate_count' => $overview->castrationCandidateCount,
+            'dehorning_candidate_count'  => $overview->dehorningCandidateCount,
             'bulls_on_service'           => $overview->bullsOnService,
             'alerts'               => array_map(fn (BatchAlert $alert) => [
                 'type'     => $alert->type,

@@ -7,6 +7,7 @@ namespace App\Core\Entities;
 use App\Core\Enums\AnimalCategory;
 use App\Core\Enums\AnimalSex;
 use App\Core\Enums\CastrationStatus;
+use App\Core\Enums\DehorningStatus;
 use App\Core\Enums\GestationStage;
 use App\Core\Enums\PhysiologicalState;
 use App\Core\Exceptions\AnimalDeathException;
@@ -14,9 +15,11 @@ use App\Core\Exceptions\CaravanExitException;
 use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\UntaggedAnimalException;
 use App\Core\Services\CastrationPolicy;
+use App\Core\Services\DehorningPolicy;
 use App\Core\ValueObjects\AnimalLabel;
 use App\Core\ValueObjects\CaravanNumber;
 use App\Core\ValueObjects\CastrationRecord;
+use App\Core\ValueObjects\DehorningRecord;
 use App\Core\ValueObjects\DeathRecord;
 use App\Core\ValueObjects\ExitRecord;
 use App\Core\ValueObjects\CaravanProvenance;
@@ -62,7 +65,8 @@ final class CaravanEntity
         private ?DeathRecord $death = null,
         private ?int $nursingCalvesCount = null,
         private ?ExitRecord $exit = null,
-        private ?CastrationRecord $castration = null
+        private ?CastrationRecord $castration = null,
+        private ?DehorningRecord $dehorning = null
     ) {
         $this->validateTeeth($teeth);
     }
@@ -212,6 +216,29 @@ final class CaravanEntity
             $this->sex,
             $this->categoryCode,
             $this->castration !== null
+        );
+    }
+
+    /** The active dehorning record, or null when unrecorded. */
+    public function getDehorning(): ?DehorningRecord
+    {
+        return $this->dehorning;
+    }
+
+    public function setDehorning(?DehorningRecord $dehorning): void
+    {
+        $this->dehorning = $dehorning;
+    }
+
+    /**
+     * Resolves the dehorning status via DehorningPolicy.
+     * Returns null for females.
+     */
+    public function getDehorningStatus(): ?DehorningStatus
+    {
+        return (new DehorningPolicy())->status(
+            $this->sex,
+            $this->dehorning !== null
         );
     }
 

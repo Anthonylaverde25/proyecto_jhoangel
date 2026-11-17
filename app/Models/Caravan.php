@@ -189,6 +189,16 @@ class Caravan extends Model
         return $this->hasOne(CaravanCastration::class, 'caravan_id')->whereNull('voided_at');
     }
 
+    public function dehornings(): HasMany
+    {
+        return $this->hasMany(CaravanDehorning::class, 'caravan_id');
+    }
+
+    public function activeDehorning(): HasOne
+    {
+        return $this->hasOne(CaravanDehorning::class, 'caravan_id')->whereNull('voided_at');
+    }
+
     public function categoryChanges(): HasMany
     {
         return $this->hasMany(CaravanCategoryChange::class, 'caravan_id');

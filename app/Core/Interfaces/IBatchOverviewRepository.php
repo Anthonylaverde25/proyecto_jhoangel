@@ -76,4 +76,9 @@ interface IBatchOverviewRepository
      * Total number of castration candidates in the batch (living male calves without active castration and toritos).
      */
     public function castrationCandidateCount(int $batchId, int $companyId): int;
+
+    /**
+     * Total number of dehorning candidates in the batch (living males across all male categories without active dehorning).
+     */
+    public function dehorningCandidateCount(int $batchId, int $companyId): int;
 }

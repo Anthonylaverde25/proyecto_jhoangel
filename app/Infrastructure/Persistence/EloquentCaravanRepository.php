@@ -17,7 +17,10 @@ use App\Application\Mappers\CaravanMapper;
 use App\Core\Enums\AnimalSex;
 use App\Core\Enums\BreedingExclusionReason;
 use App\Core\Enums\CastrationMethod;
+use App\Core\Enums\DehorningMethod;
+use App\Infrastructure\Persistence\Queries\PrimiparitySubquery;
 use App\Core\Services\CastrationPolicy;
+use App\Core\Services\DehorningPolicy;
 use App\Core\ValueObjects\BreedingEligibility;
 
 class EloquentCaravanRepository implements ICaravanRepository
@@ -69,12 +72,12 @@ class EloquentCaravanRepository implements ICaravanRepository
             $gestationModel->sires()->sync($sireSyncData);
         }
 
-        return CaravanMapper::toEntity($model->load(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory']));
+        return CaravanMapper::toEntity($model->load(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category']));
     }
 
     public function findByIdentification(CaravanNumber $identification): ?CaravanEntity
     {
-        $model = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory'])
+        $model = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
             ->where('identification', $identification->getValue())
             ->first();
         
@@ -92,7 +95,7 @@ class EloquentCaravanRepository implements ICaravanRepository
             return [];
         }
 
-        $models = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory'])
+        $models = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
             ->whereIn('identification', $values)
             ->withCount(['offspringAsMother as nursing_calves_count' => fn ($q) => $q->where('is_nursing', true)])
             ->get();
@@ -147,7 +150,7 @@ class EloquentCaravanRepository implements ICaravanRepository
     public function findByIdentificationGlobal(CaravanNumber $identification): ?CaravanEntity
     {
         $model = Caravan::withoutGlobalScopes()
-            ->with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory'])
+            ->with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
             ->where('identification', $identification->getValue())
             ->first();
         
@@ -169,7 +172,7 @@ class EloquentCaravanRepository implements ICaravanRepository
 
     public function findById(int $id): ?CaravanEntity
     {
-        $model = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'batch.farm.provider', 'provider', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory'])
+        $model = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'batch.farm.provider', 'provider', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
             ->withExists('openServiceExposures as is_in_service')
             ->withCount(['offspringAsMother as nursing_calves_count' => fn ($q) => $q->where('is_nursing', true)])
             ->find($id);
@@ -295,6 +298,7 @@ class EloquentCaravanRepository implements ICaravanRepository
                 'exitLine:id,caravan_id,exit_order_id,exited_at,status',
                 'exitLine.exitOrder:id,code',
                 'activeCastration.fromCategory',
+                'activeDehorning.category',
             ])
             ->withExists(['gestations as has_current_gestation' => fn ($q) => $q->where('is_current', true)])
             ->addSelect(['service_order_code_on_stay' => DB::table('service_orders')
@@ -304,7 +308,8 @@ class EloquentCaravanRepository implements ICaravanRepository
                 ->where('service_order_males.status', \App\Core\Enums\ServiceOrderMaleStatus::ACTIVE->value)
                 ->where('service_orders.status', \App\Core\Enums\ServiceOrderStatus::APPROVED->value)
                 ->select('service_orders.code')
-                ->limit(1)]);
+                ->limit(1)])
+            ->addSelect(['is_primiparous' => PrimiparitySubquery::make()]);
 
         if ($criteria->scope === 'own') {
             $this->applyOwnScope($query);
@@ -331,8 +336,14 @@ class EloquentCaravanRepository implements ICaravanRepository
 
         $term = trim((string) $criteria->search);
         if ($term !== '') {
-            $query->where(function ($q) use ($term) {
+            // "DSTT06" or "dst t 06" also finds "DST-T-06": tags compared without separators.
+            $compact = (string) preg_replace('/[^A-Z0-9]/', '', mb_strtoupper($term));
+            $query->where(function ($q) use ($term, $compact) {
                 $q->where('identification', 'LIKE', "%{$term}%")
+                  ->when($compact !== '', fn ($cq) => $cq->orWhereRaw(
+                      "REPLACE(REPLACE(REPLACE(REPLACE(UPPER(identification), '-', ''), '_', ''), ' ', ''), '.', '') LIKE ?",
+                      ["%{$compact}%"]
+                  ))
                   // "4521" also finds "Cría de 4521": an untagged calf by its mother's tag.
                   ->orWhere(fn ($uq) => $uq->whereNull('identification')
                       ->whereHas('lineage.mother', fn ($mq) => $mq->where('identification', 'LIKE', "%{$term}%")))
@@ -379,6 +390,20 @@ class EloquentCaravanRepository implements ICaravanRepository
             'notes'        => $activeCastration->notes,
         ] : null;
 
+        $activeDehorning = $model->relationLoaded('activeDehorning') ? $model->activeDehorning : null;
+        $dehorningPolicy = new DehorningPolicy();
+        $dehorningStatus = $dehorningPolicy->status($animalSexEnum, $activeDehorning !== null);
+        $dehorningData = $activeDehorning !== null ? [
+            'id'            => (int) $activeDehorning->id,
+            'dehorned_on'   => $activeDehorning->dehorned_on instanceof \DateTimeInterface ? $activeDehorning->dehorned_on->format('Y-m-d') : substr((string) $activeDehorning->dehorned_on, 0, 10),
+            'method'        => $activeDehorning->method,
+            'method_label'  => $activeDehorning->method ? DehorningMethod::tryFrom($activeDehorning->method)?->label() : null,
+            'notes'         => $activeDehorning->notes,
+            'category_id'   => $activeDehorning->category_id ? (int) $activeDehorning->category_id : null,
+            'category_code' => $activeDehorning->category?->code,
+            'category_name' => $activeDehorning->category?->name,
+        ] : null;
+
         return new CaravanSummaryRow(
             id: (int) $model->id,
             identification: $model->identification !== null ? (string) $model->identification : null,
@@ -410,6 +435,10 @@ class EloquentCaravanRepository implements ICaravanRepository
             castrationStatusLabel: $castrationStatus?->label(),
             castration: $castrationData,
             serviceOrderCodeOnStay: $model->service_order_code_on_stay !== null ? (string) $model->service_order_code_on_stay : null,
+            dehorningStatus: $dehorningStatus?->value,
+            dehorningStatusLabel: $dehorningStatus?->label(),
+            dehorning: $dehorningData,
+            isPrimiparous: $model->categoryRelation?->code === 'VACA' && (bool) $model->is_primiparous,
         );
     }
 
@@ -428,6 +457,8 @@ class EloquentCaravanRepository implements ICaravanRepository
             'lineage.father',
             'death.cause',
             'provider',
+            'activeCastration.fromCategory',
+            'activeDehorning.category',
         ])->withExists('openServiceExposures as is_in_service')
             ->withCount(['offspringAsMother as nursing_calves_count' => fn ($q) => $q->where('is_nursing', true)]);
 

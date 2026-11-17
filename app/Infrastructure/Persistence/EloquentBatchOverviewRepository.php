@@ -11,6 +11,7 @@ use App\Core\Enums\ServiceOrderMaleStatus;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Enums\TransferOrderStatus;
 use App\Core\Interfaces\IBatchOverviewRepository;
+use App\Core\Services\DehorningPolicy;
 use App\Models\Caravan;
 use App\Models\ServiceOrder;
 use Illuminate\Support\Facades\DB;
@@ -259,6 +260,23 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
                 $q->whereIn('code', ['TERNERO', 'TORITO']);
             })
             ->whereDoesntHave('castrations', function ($q) {
+                $q->whereNull('voided_at');
+            })
+            ->count();
+    }
+
+    public function dehorningCandidateCount(int $batchId, int $companyId): int
+    {
+        return Caravan::withoutGlobalScopes()
+            ->where('caravans.company_id', $companyId)
+            ->where('caravans.batch_id', $batchId)
+            ->where('caravans.sex', 'M')
+            ->whereDoesntHave('death')
+            ->whereDoesntHave('exitLine')
+            ->whereHas('category', function ($q) {
+                $q->whereIn('code', DehorningPolicy::MALE_CATEGORIES);
+            })
+            ->whereDoesntHave('dehornings', function ($q) {
                 $q->whereNull('voided_at');
             })
             ->count();

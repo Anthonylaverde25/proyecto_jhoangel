@@ -18,6 +18,7 @@ final class CaravanUseCases
         public readonly BulkRecordCaravanWeightUseCase $bulkRecordWeights,
         public readonly ListGestatingCaravansByBatchUseCase $listGestatingByBatch,
         public readonly UpdateBreedingEligibilityUseCase $updateBreedingEligibility,
+        public readonly GetCaravanDatasheetUseCase $datasheet,
     ) {
     }
 }

@@ -10,6 +10,7 @@ use App\Application\DTOs\RegisterCaravanDTO;
 use App\Application\UseCases\Caravans\CaravanUseCases;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
+use App\Http\Resources\CaravanDatasheetResource;
 use App\Http\Resources\CaravanResource;
 use App\Http\Resources\CaravanMovementResource;
 use App\Http\Resources\CaravanWeightResource;
@@ -69,6 +70,20 @@ class CaravanController extends Controller
         }
 
         return response()->json(['data' => new CaravanResource($entity)]);
+    }
+
+    /**
+     * Consolidated technical datasheet for one animal. 404 when it does not exist or belongs to another company.
+     */
+    public function datasheet(int $id): JsonResponse
+    {
+        $datasheet = ($this->caravan->datasheet)($id);
+
+        if ($datasheet === null) {
+            return response()->json(['message' => 'Caravana no encontrada.'], 404);
+        }
+
+        return response()->json(['data' => new CaravanDatasheetResource($datasheet)]);
     }
 
     /**

@@ -24,6 +24,7 @@ class HerdAccessTest extends VeterinaryTestCase
     /** Guarded herd routes, with the permission that opens them. */
     private const GUARDED = [
         ['GET', '/caravans/1', 'herd.animals.view'],
+        ['GET', '/caravans/1/datasheet', 'herd.animals.view'],
         ['GET', '/caravans/movements', 'herd.animals.view'],
         ['GET', '/caravans/1/movements', 'herd.animals.view'],
         ['GET', '/caravans/1/pedigree', 'herd.animals.view'],
@@ -36,10 +37,13 @@ class HerdAccessTest extends VeterinaryTestCase
         ['POST', '/caravans/tag', 'herd.animals.write'],
         ['POST', '/caravans/deaths', 'herd.animals.write'],
         ['POST', '/caravans/castrations', 'herd.animals.write'],
+        ['POST', '/caravans/dehornings', 'herd.animals.write'],
+        ['GET', '/batches/1/dehorning-candidates', 'herd.animals.view'],
         ['POST', '/caravans/bulk-breeding-eligibility', 'herd.animals.write'],
         ['POST', '/caravans/category-changes', 'herd.animals.write'],
         ['POST', '/work-templates/ing-01/process', 'herd.animals.write'],
         ['POST', '/caravans/castrations/1/void', 'herd.animals.void'],
+        ['POST', '/caravans/dehornings/1/void', 'herd.animals.void'],
         ['GET', '/batches/reserve', 'herd.batches.write'],
         ['POST', '/batches', 'herd.batches.write'],
         ['GET', '/batches/1', 'herd.batches.view'],
@@ -63,6 +67,7 @@ class HerdAccessTest extends VeterinaryTestCase
     /** Only voiding is out of the foreman's reach (an issued transfer order: see the test below). */
     private const FOREMAN_DENIED = [
         ['POST', '/caravans/castrations/1/void', 'herd.animals.void'],
+        ['POST', '/caravans/dehornings/1/void', 'herd.animals.void'],
     ];
 
     protected function setUp(): void

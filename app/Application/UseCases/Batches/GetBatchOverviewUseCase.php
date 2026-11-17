@@ -80,6 +80,7 @@ final class GetBatchOverviewUseCase
             alerts: $alerts,
             castrationCandidateCount: $this->overview->castrationCandidateCount($batchId, $companyId),
             bullsOnService: $this->overview->bullsOnService($batchId),
+            dehorningCandidateCount: $this->overview->dehorningCandidateCount($batchId, $companyId),
         );
     }
 

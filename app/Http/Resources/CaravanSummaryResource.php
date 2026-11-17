@@ -37,6 +37,9 @@ class CaravanSummaryResource extends JsonResource
             'castration_status' => $row->castrationStatus,
             'castration_status_label' => $row->castrationStatusLabel,
             'castration'        => $row->castration,
+            'dehorning_status'  => $row->dehorningStatus,
+            'dehorning_status_label' => $row->dehorningStatusLabel,
+            'dehorning'         => $row->dehorning,
             'service_order_code_on_stay' => $row->serviceOrderCodeOnStay,
             'category'          => $categoryName,
             'category_id'       => $row->categoryId,
@@ -55,6 +58,8 @@ class CaravanSummaryResource extends JsonResource
             'farm_name'         => $row->farmName,
             'batch_assigned_at' => $row->batchAssignedAt?->format('Y-m-d'),
             'gestation_status'  => $row->gestationStatus,
+            // A cow of her first calving (derived from her category history and calvings).
+            'is_primiparous'    => $row->isPrimiparous,
             'is_breeding_eligible' => $row->isBreedingEligible,
             'breeding_exclusion_reason' => $row->breedingExclusionReason,
             'breeding_exclusion_reason_label' => \App\Core\Enums\BreedingExclusionReason::tryFrom((string) $row->breedingExclusionReason)?->label(),

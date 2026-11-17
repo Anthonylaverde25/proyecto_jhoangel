@@ -52,6 +52,11 @@ final readonly class CaravanSummaryRow
         public ?array $castration = null,
         /** The running service that keeps this bull in the batch for now; null for everyone else. */
         public ?string $serviceOrderCodeOnStay = null,
+        public ?string $dehorningStatus = null,
+        public ?string $dehorningStatusLabel = null,
+        public ?array $dehorning = null,
+        /** A cow of her first calving, as far as the records here tell (see PrimiparitySubquery). */
+        public bool $isPrimiparous = false,
     ) {
     }
 }
