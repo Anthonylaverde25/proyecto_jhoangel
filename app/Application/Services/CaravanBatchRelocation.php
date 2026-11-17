@@ -6,6 +6,7 @@ namespace App\Application\Services;
 
 use App\Core\Entities\CaravanMovementEntity;
 use App\Core\Enums\BatchWeightCause;
+use App\Core\Enums\CategoryChangeSource;
 use App\Core\Interfaces\ICaravanMovementRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Services\BatchWeightService;
@@ -15,14 +16,16 @@ use App\Core\Services\BatchWeightService;
  * the aggregate weight of every batch involved.
  *
  * The movement goes through the movement repository (Eloquent), so its observers run: an animal
- * leaving a serviced batch ends her exposure that day.
+ * leaving a serviced batch ends her exposure that day. A replacement heifer that lands in an
+ * Invernada batch stops being replacement (ReplacementReleaseOnFattening).
  */
 final class CaravanBatchRelocation
 {
     public function __construct(
         private readonly ICaravanRepository $caravanRepository,
         private readonly ICaravanMovementRepository $movementRepository,
-        private readonly BatchWeightService $batchWeightService
+        private readonly BatchWeightService $batchWeightService,
+        private readonly ReplacementReleaseOnFattening $replacementRelease
     ) {
     }
 
@@ -30,7 +33,7 @@ final class CaravanBatchRelocation
      * @param int[] $caravanIds
      * @return int[] the caravans actually moved
      */
-    public function relocate(array $caravanIds, int $companyId, int $targetBatchId, string $movementDate, string $observations): array
+    public function relocate(array $caravanIds, int $companyId, int $targetBatchId, string $movementDate, string $observations, ?int $userId = null): array
     {
         $toMove = [];
         foreach (array_unique($caravanIds) as $caravanId) {
@@ -63,7 +66,7 @@ final class CaravanBatchRelocation
 
         $date = new \DateTimeImmutable(substr($movementDate, 0, 10));
         foreach ($toMove as $caravan) {
-            $this->movementRepository->save(new CaravanMovementEntity(
+            $movement = $this->movementRepository->save(new CaravanMovementEntity(
                 id: null,
                 caravanId: (int) $caravan->getId(),
                 companyId: $companyId,
@@ -74,6 +77,15 @@ final class CaravanBatchRelocation
                 fromBatchId: $caravan->getBatchId(),
                 toBatchId: $targetBatchId
             ));
+
+            $this->replacementRelease->release(
+                caravan: $caravan,
+                targetBatchId: $targetBatchId,
+                occurredOn: $date->format('Y-m-d'),
+                source: CategoryChangeSource::MOVEMENT,
+                sourceId: $movement->getId(),
+                userId: $userId
+            );
         }
 
         foreach (array_keys($sourceBatchIds) as $sourceBatchId) {

@@ -8,6 +8,7 @@ use App\Core\Entities\BatchEntity;
 use App\Core\Entities\CaravanEntity;
 use App\Core\Entities\CaravanMovementEntity;
 use App\Core\Enums\BatchWeightCause;
+use App\Core\Enums\CategoryChangeSource;
 use App\Core\Interfaces\ICaravanMovementRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\ICompanyRepository;
@@ -17,7 +18,8 @@ use App\Core\Services\BatchWeightService;
 /**
  * Moves animals into a batch and records one movement each, closing and reopening the weight
  * series of every batch whose composition changes. Shared by the quick transfer (TRANSFER) and
- * the death (DEATH): the movement type is what tells them apart downstream.
+ * the death (DEATH): the movement type is what tells them apart downstream. A replacement heifer
+ * that lands in an Invernada batch stops being replacement (ReplacementReleaseOnFattening).
  */
 final class CaravanBatchMover
 {
@@ -26,7 +28,8 @@ final class CaravanBatchMover
         private readonly ICaravanMovementRepository $movementRepository,
         private readonly IFarmRepository $farmRepository,
         private readonly ICompanyRepository $companyRepository,
-        private readonly BatchWeightService $batchWeightService
+        private readonly BatchWeightService $batchWeightService,
+        private readonly ReplacementReleaseOnFattening $replacementRelease
     ) {
     }
 
@@ -34,7 +37,7 @@ final class CaravanBatchMover
      * @param array<int, CaravanEntity> $caravans by id, read before anything moves
      * @return array<int, int> caravan id => movement id
      */
-    public function move(array $caravans, BatchEntity $targetBatch, \DateTimeInterface $movementDate, string $type, string $observation): array
+    public function move(array $caravans, BatchEntity $targetBatch, \DateTimeInterface $movementDate, string $type, string $observation, ?int $userId = null): array
     {
         $targetBatchId = (int) $targetBatch->getId();
 
@@ -79,6 +82,15 @@ final class CaravanBatchMover
             ));
 
             $movementIds[$caravanId] = (int) $movement->getId();
+
+            $this->replacementRelease->release(
+                caravan: $caravan,
+                targetBatchId: $targetBatchId,
+                occurredOn: $movementDate->format('Y-m-d'),
+                source: CategoryChangeSource::MOVEMENT,
+                sourceId: (int) $movement->getId(),
+                userId: $userId
+            );
         }
 
         // Opening point of the new composition on both sides: the distance to the closing point

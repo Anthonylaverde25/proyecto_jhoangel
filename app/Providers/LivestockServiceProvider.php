@@ -137,6 +137,12 @@ final class LivestockServiceProvider extends ServiceProvider
     /**
      * Bootstrap livestock domain services and observers.
      */
+    public function register(): void
+    {
+        // One per request: what moved replacement heifers to Invernada, read by ConfirmReplacementRelease.
+        $this->app->scoped(\App\Application\Services\ReplacementReleaseLog::class);
+    }
+
     public function boot(): void
     {
         CaravanMovement::observe(CaravanMovementServiceExposureObserver::class);

@@ -7,6 +7,7 @@ namespace App\Application\UseCases\WorkTemplates;
 use App\Application\DTOs\Cact01\Cact01SubmissionDTO;
 use App\Application\DTOs\CreateBatchDTO;
 use App\Application\Services\CaravanRecategorizer;
+use App\Application\Services\ReplacementReleaseOnFattening;
 use App\Application\Services\CategoryPairNamer;
 use App\Application\Services\CategoryChangeGuard;
 use App\Application\Services\MotherCalfSeparation;
@@ -86,6 +87,7 @@ final class ProcessCact01SubmissionUseCase
         private readonly IAnimalCategoryRepository $categoryRepository,
         private readonly MotherCalfSeparation $separation,
         private readonly CaravanRecategorizer $recategorizer,
+        private readonly ReplacementReleaseOnFattening $replacementRelease,
         private readonly CategoryChangeGuard $categoryGuard,
         private readonly ICaravanCastrationRepository $castrationRepository,
         private readonly IBatchTypeRepository $batchTypeRepository
@@ -530,12 +532,29 @@ final class ProcessCact01SubmissionUseCase
                 $this->caravanRepository->updateBatchAndCategory($caravanId, $targetBatchId, null);
 
                 if ($reclassified !== null) {
+                    // A declared Vaquillona / Reposición that lands in Invernada keeps only the
+                    // category: a fattening batch holds no replacement (ReplacementOnFatteningPolicy).
+                    $declaredSubcategoryId = $this->replacementRelease->subcategoryIn(
+                        (int) $reclassified['category']->getId(),
+                        $reclassified['subcategory']?->getId(),
+                        $targetBatchId
+                    );
+                    if ($declaredSubcategoryId === null && $reclassified['subcategory'] !== null) {
+                        $this->replacementRelease->recordDeclaredRelease(
+                            $animal,
+                            (int) $reclassified['category']->getId(),
+                            $reclassified['subcategory']->getId(),
+                            $targetBatchId
+                        );
+                        $reclassified['subcategory'] = null;
+                    }
+
                     // The change goes to the animal's category history, pointing at the order. Narrow
                     // write: the dentition and the batch of this caravan were already written above.
                     $this->recategorizer->reclassify(
                         caravan: $animal,
                         toCategoryId: (int) $reclassified['category']->getId(),
-                        toSubcategoryId: $reclassified['subcategory']?->getId(),
+                        toSubcategoryId: $declaredSubcategoryId,
                         cause: CategoryChangeCause::MANAGEMENT_DECISION,
                         occurredOn: $date->format('Y-m-d'),
                         source: CategoryChangeSource::TRANSFER_ORDER,
@@ -546,6 +565,17 @@ final class ProcessCact01SubmissionUseCase
                     // Also on the movement: "Historial de movimientos" lists movements only.
                     $notes .= ' Categoría: ' . $this->currentCategoryLabel($animal)
                         . ' → ' . AnimalCategoryTextResolver::label($reclassified['category'], $reclassified['subcategory']) . '.';
+                } elseif ($this->replacementRelease->release(
+                    caravan: $animal,
+                    targetBatchId: $targetBatchId,
+                    occurredOn: $date->format('Y-m-d'),
+                    source: CategoryChangeSource::TRANSFER_ORDER,
+                    sourceId: $order?->getId(),
+                    userId: $dto->actionUserId,
+                    notes: implode(' · ', array_filter([$order?->getCode(), $target['batch']->getName()]))
+                )) {
+                    $notes .= ' Categoría: ' . $this->currentCategoryLabel($animal)
+                        . ' → ' . (string) $animal->getCategoryName() . ' (deja de ser reposición al pasar a Invernada).';
                 }
 
                 $renspa = $target['renspa'];

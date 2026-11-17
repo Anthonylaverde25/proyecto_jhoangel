@@ -25,6 +25,7 @@ class HerdAccessTest extends VeterinaryTestCase
     private const GUARDED = [
         ['GET', '/caravans/1', 'herd.animals.view'],
         ['GET', '/caravans/1/datasheet', 'herd.animals.view'],
+        ['POST', '/caravans/replacement-release/preview', 'herd.animals.view'],
         ['GET', '/caravans/movements', 'herd.animals.view'],
         ['GET', '/caravans/1/movements', 'herd.animals.view'],
         ['GET', '/caravans/1/pedigree', 'herd.animals.view'],

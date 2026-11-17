@@ -16,6 +16,9 @@ enum CategoryChangeSource: string
     case TRANSFER_ORDER = 'TRANSFER_ORDER';
     // Changed when the calf was weaned (an order executed, registered or scanned).
     case WEANING = 'WEANING';
+    // Changed by a plain batch movement (closing a service, an empty at the chute, a quick
+    // transfer): source_id is the caravan movement.
+    case MOVEMENT = 'MOVEMENT';
 
     public function label(): string
     {
@@ -26,6 +29,7 @@ enum CategoryChangeSource: string
             self::AI => 'Asistente de IA',
             self::TRANSFER_ORDER => 'Orden de transferencia',
             self::WEANING => 'Destete',
+            self::MOVEMENT => 'Movimiento de lote',
         };
     }
 }

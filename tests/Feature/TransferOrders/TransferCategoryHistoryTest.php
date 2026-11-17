@@ -77,7 +77,8 @@ class TransferCategoryHistoryTest extends VeterinaryTestCase
 
     public function test_a_transfer_that_keeps_the_category_records_nothing(): void
     {
-        $heifer = $this->animal('HIST-R2', 'H', $this->categoryId('VAQUILLONA'), $this->subcategoryId('VAQUILLONA', 'REPOSICION'));
+        // Not a replacement heifer: one would lose the subcategory in Invernada (ReplacementToFatteningTest).
+        $heifer = $this->animal('HIST-R2', 'H', $this->categoryId('VAQUILLONA'), $this->subcategoryId('VAQUILLONA', 'DESCARTE_FAENA'));
 
         $this->register([['caravan_id' => $heifer->id, 'destination_key' => 'dest']])->assertStatus(201);
 

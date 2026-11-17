@@ -45,6 +45,9 @@ return Application::configure(basePath: dirname(__DIR__))
             // "What would happen?": runs the request and rolls it back (X-Dry-Run: 1).
             'dry.run' => \App\Http\Middleware\DryRunTransaction::class,
 
+            // Replacement heifers sent to Invernada: the user confirms before they stop being replacement.
+            'replacement.release' => \App\Http\Middleware\ConfirmReplacementRelease::class,
+
             // Roles and permissions per company: `permission:commercial.sales.write` (any of the codes).
             'permission' => \App\Http\Middleware\EnsurePermission::class,
         ]);

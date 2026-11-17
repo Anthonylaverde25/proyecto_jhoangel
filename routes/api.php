@@ -29,10 +29,15 @@ Route::middleware([
         // registration order (and therefore route precedence) stays as it was.
         require __DIR__.'/api/legacy.php';
         require __DIR__.'/api/account.php';
-        require __DIR__.'/api/herd.php';
-        require __DIR__.'/api/breeding.php';
+        // Writes that move animals ask before a replacement heifer goes to Invernada (409 + confirm).
+        Route::middleware('replacement.release')->group(function (): void {
+            require __DIR__.'/api/herd.php';
+            require __DIR__.'/api/breeding.php';
+        });
         require __DIR__.'/api/assistant.php';
-        require __DIR__.'/api/orders.php';
+        Route::middleware('replacement.release')->group(function (): void {
+            require __DIR__.'/api/orders.php';
+        });
         require __DIR__.'/api/catalog.php';
         require __DIR__.'/api/stock.php';
         require __DIR__.'/api/service.php';

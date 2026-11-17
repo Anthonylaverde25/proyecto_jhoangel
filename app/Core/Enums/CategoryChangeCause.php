@@ -14,6 +14,8 @@ enum CategoryChangeCause: string
     case CALVING = 'CALVING';
     // A manual change the owner decides (torito -> toro, ternero -> novillito).
     case MANAGEMENT_DECISION = 'MANAGEMENT_DECISION';
+    // A replacement heifer moved to an Invernada batch: she stays a heifer, no longer replacement.
+    case SENT_TO_FATTENING = 'SENT_TO_FATTENING';
 
     /**
      * The causes that turn a heifer into a cow because she calved: her first calving. An abortion
@@ -35,6 +37,7 @@ enum CategoryChangeCause: string
             self::STILLBIRTH => 'Nació muerto',
             self::CALVING => 'Parto',
             self::MANAGEMENT_DECISION => 'Decisión de manejo',
+            self::SENT_TO_FATTENING => 'Pasó a Invernada',
         };
     }
 }

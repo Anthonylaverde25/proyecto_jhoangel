@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\CastrationController;
 use App\Http\Controllers\Api\ChangeCaravanCategoryController;
 use App\Http\Controllers\Api\DeathController;
 use App\Http\Controllers\Api\DehorningController;
+use App\Http\Controllers\Api\ReplacementReleasePreviewController;
 use App\Http\Controllers\Api\HerdSummaryController;
 use App\Http\Controllers\Api\ImportCaravansController;
 use App\Http\Controllers\Api\ListActivityMovementsController;
@@ -62,6 +63,8 @@ Route::middleware('permission:herd.animals.view')->group(function (): void {
     Route::get('/batches/{batchId}/untagged-calves', [TagCalvesController::class, 'index'])->whereNumber('batchId');
     Route::get('/batches/{batchId}/castration-candidates', [CastrationController::class, 'candidates'])->whereNumber('batchId');
     Route::get('/batches/{batchId}/dehorning-candidates', [DehorningController::class, 'candidates'])->whereNumber('batchId');
+    // Before a movement: the replacement heifers that will stop being replacement in Invernada.
+    Route::post('/caravans/replacement-release/preview', ReplacementReleasePreviewController::class);
     // Replacement heifers of the own herd, one flat row each (assistant and MCP reads).
     Route::get('/replacement/heifers', ListReplacementHeifersController::class);
 });

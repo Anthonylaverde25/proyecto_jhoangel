@@ -6,6 +6,7 @@ namespace App\Application\UseCases\Caravans;
 
 use App\Application\DTOs\WeanCaravanDTO;
 use App\Application\Services\CaravanRecategorizer;
+use App\Application\Services\ReplacementReleaseOnFattening;
 use App\Application\UseCases\Batches\CreateBatchUseCase;
 use App\Core\Entities\CaravanMovementEntity;
 use App\Core\Enums\BatchWeightCause;
@@ -45,7 +46,8 @@ final class WeanCaravanUseCase
         private readonly ICompanyRepository $companyRepository,
         private readonly BatchWeightService $batchWeightService,
         private readonly CreateBatchUseCase $createBatchUseCase,
-        private readonly CaravanRecategorizer $recategorizer
+        private readonly CaravanRecategorizer $recategorizer,
+        private readonly ReplacementReleaseOnFattening $replacementRelease
     ) {
     }
 
@@ -134,10 +136,17 @@ final class WeanCaravanUseCase
             // The change goes to the calf's category history, as a management decision taken at
             // weaning. Narrow write: the batch of this caravan was already written above.
             if ($targetCategoryId !== null) {
+                if ($dto->newCategoryId !== null) {
+                    $this->replacementRelease->recordDeclaredRelease($calf, (int) $targetCategoryId, $dto->newSubcategoryId, (int) $targetBatchId);
+                }
+
                 $this->recategorizer->reclassify(
                     caravan: $calf,
                     toCategoryId: (int) $targetCategoryId,
-                    toSubcategoryId: $dto->newCategoryId !== null ? $dto->newSubcategoryId : null,
+                    // A Vaquillona / Reposición weaned into Invernada keeps only the category.
+                    toSubcategoryId: $dto->newCategoryId !== null && $dto->newSubcategoryId !== null
+                        ? $this->replacementRelease->subcategoryIn((int) $targetCategoryId, $dto->newSubcategoryId, (int) $targetBatchId)
+                        : null,
                     cause: CategoryChangeCause::MANAGEMENT_DECISION,
                     occurredOn: substr($dto->weaningDate, 0, 10),
                     source: CategoryChangeSource::WEANING,
