@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Core\Interfaces;
 
+use App\Core\Enums\DeathSource;
+
 /**
  * The deaths of animals, as declared facts.
  */
@@ -18,7 +20,8 @@ interface ICaravanDeathRepository
         ?int $fromBatchId,
         int $deathBatchId,
         ?int $movementId,
-        ?int $userId
+        ?int $userId,
+        DeathSource $source = DeathSource::MANUAL
     ): int;
 
     /**

@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Feature\WhatsApp;
 
+use App\Application\UseCases\WhatsApp\ProcessWhatsAppMessageUseCase;
 use App\Core\Exceptions\AssistantUnavailableException;
 use App\Core\Exceptions\AudioTranscriptionException;
+use App\Core\Interfaces\ICaravanTagReaderGateway;
 use App\Core\Interfaces\ITranscriptionGateway;
+use App\Core\ValueObjects\CaravanTagRead;
 use App\Core\Interfaces\IWhatsAppAssistantGateway;
 use App\Core\Interfaces\IWhatsAppGateway;
 use App\Core\ValueObjects\InboundWhatsAppMessage;
@@ -39,6 +42,11 @@ final class WhatsAppChannelTest extends McpTestCase
     private ?\Closure $assistantResponder = null;
 
     private ?\Closure $transcriptionResponder = null;
+
+    /** @var list<array<string, mixed>> */
+    private array $tagReadCalls = [];
+
+    private ?\Closure $tagReadResponder = null;
 
     protected function setUp(): void
     {
@@ -384,6 +392,91 @@ final class WhatsAppChannelTest extends McpTestCase
         );
     }
 
+    public function test_ear_tag_photo_reads_the_number_and_hands_it_with_the_caption_to_the_assistant(): void
+    {
+        $this->tagReadResponder = static fn (): CaravanTagRead => new CaravanTagRead(true, 'RX-1087', ['RX-1081'], 0.8);
+
+        $this->postSignedWebhook($this->imageWebhookPayload('wamid.image.1', 'img-7788', 'pesa 320'))
+            ->assertOk();
+
+        $this->assertCount(1, $this->tagReadCalls);
+        $this->assertSame('image/jpeg', $this->tagReadCalls[0]['mime_type']);
+
+        $expected = "[Foto de caravana] Número leído: RX-1087. Otras lecturas posibles: RX-1081.\nTexto de la foto: pesa 320";
+        $this->assertCount(1, $this->assistantCalls);
+        $this->assertSame($expected, $this->assistantCalls[0]['messages'][0]['content']);
+
+        $msg = WhatsAppMessage::query()->where('wamid', 'wamid.image.1')->firstOrFail();
+        $this->assertSame('image', $msg->kind);
+        $this->assertSame($expected, $msg->body);
+        $this->assertSame(WhatsAppMessageRecord::STATUS_ANSWERED, $msg->status);
+
+        $this->assertCount(1, $this->sentMessages);
+        $this->assertStringContainsString('📷 _Leí la caravana RX-1087_', $this->sentMessages[0]['body']);
+    }
+
+    public function test_ear_tag_photo_alone_asks_for_the_caravan_card(): void
+    {
+        $this->tagReadResponder = static fn (): CaravanTagRead => new CaravanTagRead(true, 'RX-1144', [], 0.95);
+
+        $this->postSignedWebhook($this->imageWebhookPayload('wamid.image.4', 'img-4'))
+            ->assertOk();
+
+        $this->assertSame(
+            "[Foto de caravana] Número leído: RX-1144.\nPedido: la ficha de esta caravana.",
+            $this->assistantCalls[0]['messages'][0]['content']
+        );
+    }
+
+    public function test_a_header_copied_by_the_model_is_not_shown_twice(): void
+    {
+        $this->assistantResponder = static fn (): array => [
+            'text' => "🏢 *Estancia El Ombú S.A.*\n📷 _Leí la caravana RX1144_\nRX-1144 es un novillito.",
+            'confirmation' => null,
+            'tools_used' => ['ficha_caravana'],
+            'grounded' => true,
+        ];
+        $this->tagReadResponder = static fn (): CaravanTagRead => new CaravanTagRead(true, 'RX1144', [], 0.95);
+
+        $this->postSignedWebhook($this->imageWebhookPayload('wamid.image.5', 'img-5'))
+            ->assertOk();
+
+        $this->assertSame(
+            "🏢 *Estancia El Ombú S.A.*\n📷 _Leí la caravana RX1144_\nRX-1144 es un novillito.",
+            $this->sentMessages[0]['body']
+        );
+    }
+
+    public function test_photo_without_a_readable_ear_tag_asks_for_another_without_calling_assistant(): void
+    {
+        $this->tagReadResponder = static fn (): CaravanTagRead => new CaravanTagRead(false, null);
+
+        $this->postSignedWebhook($this->imageWebhookPayload('wamid.image.2', 'img-1'))
+            ->assertOk();
+
+        $this->assertCount(0, $this->assistantCalls);
+        $this->assertCount(1, $this->sentMessages);
+        $this->assertSame(ProcessWhatsAppMessageUseCase::IMAGE_UNREADABLE_NOTICE, $this->sentMessages[0]['body']);
+    }
+
+    public function test_photo_when_the_reader_is_down_asks_to_type_the_number(): void
+    {
+        $this->tagReadResponder = static function (): CaravanTagRead {
+            throw AssistantUnavailableException::unreachable();
+        };
+
+        $this->postSignedWebhook($this->imageWebhookPayload('wamid.image.3', 'img-2'))
+            ->assertOk();
+
+        $this->assertCount(0, $this->assistantCalls);
+        $this->assertCount(1, $this->sentMessages);
+        $this->assertSame(ProcessWhatsAppMessageUseCase::IMAGE_UNAVAILABLE_NOTICE, $this->sentMessages[0]['body']);
+        $this->assertSame(
+            WhatsAppMessageRecord::STATUS_ANSWERED,
+            WhatsAppMessage::query()->where('wamid', 'wamid.image.3')->value('status')
+        );
+    }
+
     private function bindFakes(): void
     {
         $fakeWhatsapp = new class($this->sentMessages) implements IWhatsAppGateway {
@@ -439,6 +532,10 @@ final class WhatsAppChannelTest extends McpTestCase
 
             public function downloadMedia(string $mediaId): ?array
             {
+                if (str_starts_with($mediaId, 'img-')) {
+                    return ['bytes' => "JPEG-fake-{$mediaId}", 'mime_type' => 'image/jpeg', 'file_size' => 2048];
+                }
+
                 return [
                     'bytes' => "OggS-fake-opus-{$mediaId}",
                     'mime_type' => 'audio/ogg; codecs=opus',
@@ -527,6 +624,30 @@ final class WhatsAppChannelTest extends McpTestCase
         $this->app->instance(IWhatsAppGateway::class, $fakeWhatsapp);
         $this->app->instance(IWhatsAppAssistantGateway::class, $fakeAssistant);
         $this->app->instance(ITranscriptionGateway::class, $fakeTranscription);
+
+        $fakeTagReader = new class($this->tagReadCalls, $this->tagReadResponder) implements ICaravanTagReaderGateway {
+            /** @var list<array<string, mixed>> */
+            private array $calls;
+
+            private ?\Closure $responder;
+
+            /** @param list<array<string, mixed>> $calls */
+            public function __construct(array &$calls, ?\Closure &$responder)
+            {
+                $this->calls = &$calls;
+                $this->responder = &$responder;
+            }
+
+            public function read(string $imageBytes, string $mimeType): CaravanTagRead
+            {
+                $this->calls[] = ['bytes' => $imageBytes, 'mime_type' => $mimeType];
+
+                return $this->responder !== null
+                    ? ($this->responder)($imageBytes, $mimeType)
+                    : new CaravanTagRead(true, '1001', [], 0.9);
+            }
+        };
+        $this->app->instance(ICaravanTagReaderGateway::class, $fakeTagReader);
     }
 
     /**
@@ -628,6 +749,28 @@ final class WhatsAppChannelTest extends McpTestCase
                 ],
             ],
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function imageWebhookPayload(string $wamid, string $mediaId, ?string $caption = null): array
+    {
+        $image = ['id' => $mediaId, 'mime_type' => 'image/jpeg'];
+        if ($caption !== null) {
+            $image['caption'] = $caption;
+        }
+
+        $payload = $this->audioWebhookPayload($wamid, $mediaId);
+        $payload['entry'][0]['changes'][0]['value']['messages'][0] = [
+            'from' => self::ADMIN_WA_ID,
+            'id' => $wamid,
+            'timestamp' => (string) time(),
+            'type' => 'image',
+            'image' => $image,
+        ];
+
+        return $payload;
     }
 
     /**

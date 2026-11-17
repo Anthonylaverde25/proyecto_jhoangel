@@ -235,6 +235,22 @@ final class IngestWhatsAppWebhookUseCase
             );
         }
 
+        if ($type === 'image') {
+            // Body: "media:{id}", plus the caption on the next line when the photo carries one.
+            $mediaId = isset($raw['image']['id']) ? trim((string) $raw['image']['id']) : '';
+            $caption = isset($raw['image']['caption']) ? trim((string) $raw['image']['caption']) : '';
+            $body = $mediaId !== '' ? "media:{$mediaId}" . ($caption !== '' ? "\n{$caption}" : '') : null;
+
+            return new InboundWhatsAppMessage(
+                waId: $from,
+                wamid: $wamid,
+                kind: InboundWhatsAppMessage::KIND_IMAGE,
+                body: $body,
+                profileName: $profileName,
+                sentAt: $sentAt,
+            );
+        }
+
         if ($type === 'interactive' && is_array($raw['interactive'] ?? null)) {
             $interactive = $raw['interactive'];
             $subType = (string) ($interactive['type'] ?? '');

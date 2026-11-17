@@ -46,14 +46,16 @@ class CreateTaskTest extends McpTestCase
             ->assertUnprocessable();
     }
 
-    public function test_an_mcp_token_can_record_a_task(): void
+    public function test_an_mcp_token_records_a_task_only_through_the_ai_route(): void
     {
         $token = $this->issueManualConnection()['token'];
 
-        $this->callWith($token, 'POST', '/tasks', ['description' => 'Llamar al veterinario'])
+        $this->callWith($token, 'POST', '/tasks', ['description' => 'Tarea por la pantalla'])->assertForbidden();
+        $this->callWith($token, 'POST', '/tasks/ai', ['description' => 'Llamar al veterinario'])
             ->assertCreated();
 
         $this->assertDatabaseHas('tasks', ['company_id' => $this->company->id, 'description' => 'Llamar al veterinario']);
+        $this->assertDatabaseMissing('tasks', ['description' => 'Tarea por la pantalla']);
     }
 
     public function test_an_mcp_token_still_cannot_perform_other_writes(): void
@@ -70,7 +72,7 @@ class CreateTaskTest extends McpTestCase
         $this->linkUserToCompany($this->user, $other->id);
         $token = $this->issueManualConnection()['token'];
 
-        $this->callWith($token, 'POST', '/tasks', ['description' => 'Tarea ajena'], companyId: $other->id)
+        $this->callWith($token, 'POST', '/tasks/ai', ['description' => 'Tarea ajena'], companyId: $other->id)
             ->assertForbidden();
 
         $this->assertSame(0, DB::table('tasks')->count());
@@ -81,7 +83,7 @@ class CreateTaskTest extends McpTestCase
         $connection = $this->issueManualConnection();
         $this->callWith($this->sessionToken, 'DELETE', '/mcp/connections/' . $connection['id'])->assertNoContent();
 
-        $this->callWith($connection['token'], 'POST', '/tasks', ['description' => 'Tarea tardía'])
+        $this->callWith($connection['token'], 'POST', '/tasks/ai', ['description' => 'Tarea tardía'])
             ->assertUnauthorized();
     }
 }

@@ -76,7 +76,8 @@ final class RegisterDeathUseCase
                     $caravan->getBatchId(),
                     (int) $deathBatch->getId(),
                     $movementIds[$caravanId] ?? null,
-                    $dto->userId
+                    $dto->userId,
+                    $dto->source
                 );
             }
 

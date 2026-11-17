@@ -73,6 +73,8 @@ Route::middleware('permission:herd.animals.write')->group(function (): void {
     Route::post('/caravans/register-new', RegisterNewCaravansController::class);
     Route::post('/caravans/tag', [TagCalvesController::class, 'store']);
     Route::post('/caravans/deaths', [DeathController::class, 'store']);
+    // The only death registration open to an AI client (see RestrictMcpTokenScope): one caravan.
+    Route::post('/caravans/{id}/ai-death', [DeathController::class, 'storeFromAi'])->whereNumber('id');
     Route::post('/caravans/castrations', [CastrationController::class, 'store']);
     Route::post('/caravans/dehornings', [DehorningController::class, 'store']);
     // The rancher's own breeding flag, independent of the veterinary verdict.

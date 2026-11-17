@@ -65,6 +65,32 @@ class McpTokenScopeTest extends McpTestCase
         $this->assertSame('AI', DB::table('caravan_category_changes')->where('caravan_id', $caravan->id)->value('source_type'));
     }
 
+    public function test_may_register_a_death_only_through_the_ai_route_and_it_is_marked_as_ai(): void
+    {
+        $batch = \App\Models\Batch::create(['company_id' => $this->company->id, 'name' => 'Lote Campo IA', 'is_active' => true]);
+        $caravan = Caravan::create([
+            'company_id' => $this->company->id, 'batch_id' => $batch->id, 'identification' => 'MCP-D-01', 'sex' => 'M', 'teeth' => 0,
+        ]);
+        $cause = DB::table('death_causes')->where('is_active', true)->orderBy('id')->first(['id', 'name']);
+        $body = ['death_date' => now()->toDateString(), 'death_cause_id' => $cause->id, 'observations' => 'Empastado'];
+
+        $this->callWith($this->mcpToken, 'GET', '/death-causes')->assertOk();
+        $this->callWith($this->mcpToken, 'POST', '/caravans/deaths', [...$body, 'caravan_ids' => [$caravan->id]])->assertForbidden();
+
+        $this->callWith($this->mcpToken, 'POST', "/caravans/{$caravan->id}/ai-death", $body)
+            ->assertCreated()
+            ->assertJsonPath('data.identification', 'MCP-D-01')
+            ->assertJsonPath('data.cause_name', $cause->name)
+            ->assertJsonPath('data.from_batch_name', 'Lote Campo IA')
+            ->assertJsonPath('data.death_batch_name', 'Lote de Muertes');
+
+        $this->assertSame('AI', DB::table('caravan_deaths')->where('caravan_id', $caravan->id)->value('source'));
+
+        // An animal dies once: a retry is refused, not recorded twice.
+        $this->callWith($this->mcpToken, 'POST', "/caravans/{$caravan->id}/ai-death", $body)->assertStatus(422);
+        $this->assertSame(1, DB::table('caravan_deaths')->where('caravan_id', $caravan->id)->count());
+    }
+
     public function test_can_use_the_ai_consumption_routes_but_not_the_ones_of_the_screen(): void
     {
         // Reaches the use case (a validation error, not the gate), and never the screen's write.

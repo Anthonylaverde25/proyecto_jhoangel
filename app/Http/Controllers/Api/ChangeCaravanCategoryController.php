@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Application\Services\AiClientWriteJournal;
+use App\Application\Services\AiWriteSubjects;
 use App\Application\UseCases\CategoryChanges\ChangeCaravanCategoryUseCase;
 use App\Application\UseCases\CategoryChanges\ListCaravanCategoryOptionsUseCase;
+use App\Core\Enums\AiWriteAction;
 use App\Core\Enums\CategoryChangeSource;
 use App\Core\Interfaces\ICompanyContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Caravans\ChangeCaravanCategoryRequest;
+use App\Http\Support\AiClientOriginResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -40,11 +44,20 @@ final class ChangeCaravanCategoryController extends Controller
     }
 
     /** One caravan, on behalf of an AI client, after the user confirmed (see RestrictMcpTokenScope). */
-    public function storeFromAi(ChangeCaravanCategoryRequest $request, int $id): JsonResponse
-    {
-        $results = ($this->changeCategory)($request->toDto($this->companyId(), CategoryChangeSource::AI, $id));
+    public function storeFromAi(
+        ChangeCaravanCategoryRequest $request,
+        int $id,
+        AiClientWriteJournal $journal,
+        AiClientOriginResolver $origins,
+    ): JsonResponse {
+        $result = $journal->within(
+            $origins->resolve($request),
+            AiWriteAction::CATEGORY_CHANGE,
+            fn (): ?array => ($this->changeCategory)($request->toDto($this->companyId(), CategoryChangeSource::AI, $id))[0] ?? null,
+            AiWriteSubjects::categoryChange(...),
+        );
 
-        return response()->json(['data' => $results[0] ?? null], 201);
+        return response()->json(['data' => $result], 201);
     }
 
     private function companyId(): int

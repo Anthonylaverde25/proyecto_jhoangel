@@ -26,19 +26,23 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class RestrictMcpTokenScope
 {
+    /** Request attribute holding the McpConnectionEntity behind an AI client token. */
+    public const CONNECTION_ATTRIBUTE = 'mcp_connection';
+
     private const READ_METHODS = ['GET', 'HEAD'];
 
     /** @var array<string, list<string>> the only writes allowed to an MCP token, by method */
     private const ALLOWED_WRITES = [
         'POST' => [
-            'api/tasks',
+            'api/tasks/ai',
             'api/caravans/*/ai-weighing',
             'api/caravans/*/ai-category-change',
+            'api/caravans/*/ai-death',
             'api/item-documents/ai-consumptions',
             'api/service-orders/*/ai-diagnoses',
             'api/service-orders/*/ai-close',
         ],
-        'PATCH' => ['api/tasks/*'],
+        'PATCH' => ['api/tasks/*/ai'],
     ];
 
     public function __construct(
@@ -86,6 +90,9 @@ final class RestrictMcpTokenScope
         if (!$isSessionRoute && (int) $request->header('X-Company-ID', '0') !== $connection->getCompanyId()) {
             return $this->deny('Esta conexión de IA pertenece a otra empresa.');
         }
+
+        // The connection already read here tells AiClientOriginResolver the channel of an AI write.
+        $request->attributes->set(self::CONNECTION_ATTRIBUTE, $connection);
 
         return $next($request);
     }

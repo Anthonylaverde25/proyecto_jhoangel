@@ -28,7 +28,8 @@ class TaskProvidersAndUrgencyTest extends McpTestCase
     /** @param array<string, mixed> $payload */
     private function createTask(array $payload, ?string $token = null): \Illuminate\Testing\TestResponse
     {
-        return $this->callWith($token ?? $this->sessionToken, 'POST', '/tasks', $payload);
+        // An AI client token writes tasks only through the AI route.
+        return $this->callWith($token ?? $this->sessionToken, 'POST', $token !== null ? '/tasks/ai' : '/tasks', $payload);
     }
 
     public function test_a_task_is_not_urgent_unless_said_otherwise(): void

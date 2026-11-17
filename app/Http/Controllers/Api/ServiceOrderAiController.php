@@ -4,15 +4,20 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Application\Services\AiClientWriteJournal;
+use App\Application\Services\AiWriteSubjects;
 use App\Application\UseCases\ServiceOrders\CloseServiceOrderByAiUseCase;
 use App\Application\UseCases\ServiceOrders\GetServiceOrderDiagnosisUseCase;
 use App\Application\UseCases\ServiceOrders\PreviewServiceOrderClosingUseCase;
 use App\Application\UseCases\ServiceOrders\RecordAiDiagnosesUseCase;
+use App\Core\Enums\AiWriteAction;
 use App\Core\Exceptions\ServiceOrderDomainException;
+use App\Core\Interfaces\IServiceOrderRepository;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ServiceOrders\CloseServiceOrderByAiRequest;
 use App\Http\Requests\ServiceOrders\RecordAiDiagnosesRequest;
 use App\Http\Resources\ServiceOrderResource;
+use App\Http\Support\AiClientOriginResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -26,7 +31,10 @@ class ServiceOrderAiController extends Controller
         private readonly RecordAiDiagnosesUseCase $recordDiagnoses,
         private readonly CloseServiceOrderByAiUseCase $closeOrder,
         private readonly GetServiceOrderDiagnosisUseCase $getDiagnosis,
-        private readonly PreviewServiceOrderClosingUseCase $previewClosing
+        private readonly PreviewServiceOrderClosingUseCase $previewClosing,
+        private readonly AiClientWriteJournal $journal,
+        private readonly AiClientOriginResolver $origins,
+        private readonly IServiceOrderRepository $orders,
     ) {
     }
 
@@ -38,7 +46,12 @@ class ServiceOrderAiController extends Controller
 
         try {
             $dto = $request->toDto($id, $companyId, $userId);
-            $results = ($this->recordDiagnoses)($dto);
+            $results = $this->journal->within(
+                $this->origins->resolve($request),
+                AiWriteAction::TACTO_DIAGNOSE,
+                fn (): array => ($this->recordDiagnoses)($dto),
+                fn (array $results): array => AiWriteSubjects::diagnoses($this->orderCode($id, $companyId), $dto->diagnosisDate, $results),
+            );
             $detail = ($this->getDiagnosis)($id, $companyId);
         } catch (ServiceOrderDomainException $e) {
             return $this->domainError($e);
@@ -91,7 +104,12 @@ class ServiceOrderAiController extends Controller
         $userId = $request->user()?->id !== null ? (int) $request->user()->id : null;
 
         try {
-            $result = ($this->closeOrder)($request->toDto($id, (int) $request->header('X-Company-ID'), $userId));
+            $result = $this->journal->within(
+                $this->origins->resolve($request),
+                AiWriteAction::SERVICE_ORDER_CLOSE,
+                fn (): array => ($this->closeOrder)($request->toDto($id, (int) $request->header('X-Company-ID'), $userId)),
+                AiWriteSubjects::serviceOrderClose(...),
+            );
         } catch (ServiceOrderDomainException $e) {
             return $this->domainError($e);
         }
@@ -105,6 +123,11 @@ class ServiceOrderAiController extends Controller
             'transfer_order' => $reference($result['transfer_order']),
             'moved_female_count' => count($result['moved_female_ids']),
         ], $result['already_closed'] ? 200 : 201);
+    }
+
+    private function orderCode(int $orderId, int $companyId): string
+    {
+        return $this->orders->findById($orderId, $companyId)?->getCode() ?? "#{$orderId}";
     }
 
     private function domainError(ServiceOrderDomainException $e): JsonResponse

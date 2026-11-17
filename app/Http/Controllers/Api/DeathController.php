@@ -5,14 +5,20 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Application\DTOs\Caravans\RegisterDeathDTO;
+use App\Application\Services\AiClientWriteJournal;
+use App\Application\Services\AiWriteSubjects;
 use App\Application\Services\DeathBatchResolver;
+use App\Application\UseCases\Caravans\RegisterAiDeathUseCase;
 use App\Application\UseCases\Caravans\RegisterDeathUseCase;
 use App\Core\Entities\BatchEntity;
+use App\Core\Enums\AiWriteAction;
 use App\Core\Interfaces\ICompanyContext;
 use App\Core\Interfaces\IDeathCauseRepository;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Caravans\RegisterAiDeathRequest;
 use App\Http\Requests\Caravans\RegisterDeathRequest;
 use App\Http\Resources\CaravanResource;
+use App\Http\Support\AiClientOriginResolver;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -25,7 +31,8 @@ class DeathController extends Controller
         private readonly IDeathCauseRepository $causes,
         private readonly DeathBatchResolver $deathBatches,
         private readonly RegisterDeathUseCase $registerDeath,
-        private readonly ICompanyContext $companyContext
+        private readonly ICompanyContext $companyContext,
+        private readonly RegisterAiDeathUseCase $registerAiDeath,
     ) {
     }
 
@@ -62,5 +69,33 @@ class DeathController extends Controller
             'message' => count($dead) === 1 ? 'Muerte registrada.' : count($dead) . ' muertes registradas.',
             'data' => CaravanResource::collection($dead),
         ], 201);
+    }
+
+    /** The death of one caravan of the active company, on behalf of an AI client (see RestrictMcpTokenScope). */
+    public function storeFromAi(
+        RegisterAiDeathRequest $request,
+        int $id,
+        AiClientWriteJournal $journal,
+        AiClientOriginResolver $origins,
+    ): JsonResponse {
+        $data = $request->validated();
+        $observations = isset($data['observations']) ? trim((string) $data['observations']) : '';
+
+        $result = $journal->within(
+            $origins->resolve($request),
+            AiWriteAction::DEATH_RECORD,
+            fn () => ($this->registerAiDeath)(
+                $id,
+                (string) $data['death_date'],
+                (int) $data['death_cause_id'],
+                $observations !== '' ? $observations : null,
+                isset($data['death_batch_id']) ? (int) $data['death_batch_id'] : null,
+                (int) $this->companyContext->getCompanyId(),
+                $request->user()?->id !== null ? (int) $request->user()->id : null,
+            ),
+            AiWriteSubjects::death(...),
+        );
+
+        return response()->json(['message' => 'Muerte registrada.', 'data' => $result->toArray()], 201);
     }
 }

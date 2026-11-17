@@ -28,6 +28,7 @@ class CaravanDeath extends Model
         'death_batch_id',
         'caravan_movement_id',
         'registered_by_user_id',
+        'source',
     ];
 
     /**

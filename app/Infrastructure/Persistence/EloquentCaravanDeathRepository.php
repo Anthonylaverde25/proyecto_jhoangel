@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
+use App\Core\Enums\DeathSource;
 use App\Core\Interfaces\ICaravanDeathRepository;
 use App\Models\CaravanDeath;
 use App\Models\ServiceOrderMale;
@@ -19,7 +20,8 @@ final class EloquentCaravanDeathRepository implements ICaravanDeathRepository
         ?int $fromBatchId,
         int $deathBatchId,
         ?int $movementId,
-        ?int $userId
+        ?int $userId,
+        DeathSource $source = DeathSource::MANUAL
     ): int {
         return (int) CaravanDeath::create([
             'company_id' => $companyId,
@@ -31,6 +33,7 @@ final class EloquentCaravanDeathRepository implements ICaravanDeathRepository
             'death_batch_id' => $deathBatchId,
             'caravan_movement_id' => $movementId,
             'registered_by_user_id' => $userId,
+            'source' => $source->value,
         ])->id;
     }
 

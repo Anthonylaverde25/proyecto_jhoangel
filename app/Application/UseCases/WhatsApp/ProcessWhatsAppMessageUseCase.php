@@ -11,6 +11,7 @@ use App\Core\Entities\WhatsAppConversationEntity;
 use App\Core\Exceptions\AssistantUnavailableException;
 use App\Core\Exceptions\AudioTranscriptionException;
 use App\Core\Interfaces\IBatchRepository;
+use App\Core\Interfaces\ICaravanTagReaderGateway;
 use App\Core\Interfaces\ICompanyRepository;
 use App\Core\Interfaces\IMcpConnectionRepository;
 use App\Core\Interfaces\IMcpTokenGateway;
@@ -19,6 +20,7 @@ use App\Core\Interfaces\IWhatsAppAssistantGateway;
 use App\Core\Interfaces\IWhatsAppChannelRuntime;
 use App\Core\Interfaces\IWhatsAppConversationRepository;
 use App\Core\Interfaces\IWhatsAppGateway;
+use App\Core\ValueObjects\CaravanTagRead;
 use App\Core\ValueObjects\InboundWhatsAppMessage;
 use App\Core\ValueObjects\WhatsAppMessageRecord;
 use DateTimeImmutable;
@@ -29,7 +31,13 @@ use DateTimeImmutable;
  */
 final class ProcessWhatsAppMessageUseCase
 {
-    public const UNSUPPORTED_NOTICE = 'Por ahora entiendo texto y notas de voz.';
+    public const UNSUPPORTED_NOTICE = 'Por ahora entiendo texto, notas de voz y fotos de caravanas.';
+    public const IMAGE_UNREADABLE_NOTICE = 'No pude leer el número de la caravana en la foto. Mandá otra más de cerca, con el número completo y a la luz, o escribime el número.';
+    public const IMAGE_TOO_LARGE_NOTICE = 'La foto es muy pesada (10 MB máximo). Mandá otra o escribime el número de la caravana.';
+    public const IMAGE_UNAVAILABLE_NOTICE = 'Ahora no puedo leer fotos. Escribime el número de la caravana y te traigo sus datos.';
+    /** First words of the text an ear tag photo becomes; the assistant prompt keys on them. */
+    public const CARAVAN_PHOTO_PREFIX = '[Foto de caravana]';
+    private const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
     public const UNAVAILABLE_NOTICE = 'El asistente no está disponible ahora. Lo que necesites cargar se puede hacer desde el sistema.';
     public const NO_COMPANIES_NOTICE = 'Tu usuario no tiene empresas asignadas.';
     public const AUDIO_TOO_LARGE_NOTICE = 'Las notas de voz pueden durar hasta 2 minutos (16 MB máximo).';
@@ -49,6 +57,7 @@ final class ProcessWhatsAppMessageUseCase
         private readonly IWhatsAppGateway $whatsapp,
         private readonly IWhatsAppChannelRuntime $runtime,
         private readonly ITranscriptionGateway $transcription,
+        private readonly ICaravanTagReaderGateway $caravanTags,
         private readonly ICompanyRepository $companies,
         private readonly IBatchRepository $batches,
     ) {
@@ -94,6 +103,13 @@ final class ProcessWhatsAppMessageUseCase
 
         if ($message->kind === InboundWhatsAppMessage::KIND_AUDIO) {
             $message = $this->transcribeInboundAudio($conversation, $message, $to);
+            if ($message === null) {
+                return;
+            }
+        }
+
+        if ($message->kind === InboundWhatsAppMessage::KIND_IMAGE) {
+            $message = $this->readInboundCaravanTag($conversation, $message, $to);
             if ($message === null) {
                 return;
             }
@@ -369,11 +385,14 @@ final class ProcessWhatsAppMessageUseCase
         $transcriptionLine = ($targetMessage->kind === InboundWhatsAppMessage::KIND_AUDIO && trim((string) ($targetMessage->body ?? '')) !== '')
             ? '🎙️ _Entendí: «' . trim((string) $targetMessage->body) . '»_'
             : null;
+        if ($targetMessage->kind === InboundWhatsAppMessage::KIND_IMAGE) {
+            $transcriptionLine = $this->caravanPhotoEchoLine((string) ($targetMessage->body ?? ''));
+        }
 
         $confirmation = isset($turnReply['confirmation']) && is_string($turnReply['confirmation'])
             ? trim($turnReply['confirmation'])
             : '';
-        $text = trim((string) ($turnReply['text'] ?? ''));
+        $text = $this->withoutEchoedHeader(trim((string) ($turnReply['text'] ?? '')));
 
         if ($confirmation !== '') {
             $parts = [$header];
@@ -489,6 +508,108 @@ final class ProcessWhatsAppMessageUseCase
         );
 
         return $this->conversations->findMessage($message->id);
+    }
+
+    /**
+     * An ear tag photo becomes the text the assistant gets: the number read (plus ambiguous readings)
+     * and the caption, if any. Nothing is looked up here: the assistant uses the same tools as a
+     * typed number, so only an exact match is taken as the animal.
+     */
+    private function readInboundCaravanTag(
+        WhatsAppConversationEntity $conversation,
+        WhatsAppMessageRecord $message,
+        string $to
+    ): ?WhatsAppMessageRecord {
+        $rawBody = trim((string) ($message->body ?? ''));
+        if (!str_starts_with($rawBody, 'media:')) {
+            // Already read (a retried turn): the body is the text the photo became.
+            if ($rawBody !== '') {
+                return $message;
+            }
+
+            $this->replyAndClose($conversation, $message, $to, self::IMAGE_UNREADABLE_NOTICE);
+
+            return null;
+        }
+
+        $lines = explode("\n", $rawBody, 2);
+        $mediaId = trim(substr($lines[0], strlen('media:')));
+        $caption = trim($lines[1] ?? '');
+        if ($mediaId === '') {
+            $this->replyAndClose($conversation, $message, $to, self::IMAGE_UNREADABLE_NOTICE);
+
+            return null;
+        }
+
+        $media = $this->whatsapp->downloadMedia($mediaId);
+        if ($media === null) {
+            $this->replyAndClose($conversation, $message, $to, self::IMAGE_UNAVAILABLE_NOTICE);
+
+            return null;
+        }
+
+        $fileSize = $media['file_size'] ?? strlen($media['bytes']);
+        if ($fileSize > self::MAX_IMAGE_BYTES || strlen($media['bytes']) > self::MAX_IMAGE_BYTES) {
+            $this->replyAndClose($conversation, $message, $to, self::IMAGE_TOO_LARGE_NOTICE);
+
+            return null;
+        }
+
+        try {
+            $read = $this->caravanTags->read($media['bytes'], $media['mime_type']);
+        } catch (AssistantUnavailableException) {
+            $this->replyAndClose($conversation, $message, $to, self::IMAGE_UNAVAILABLE_NOTICE);
+
+            return null;
+        }
+
+        if (!$read->isReadable()) {
+            $this->replyAndClose($conversation, $message, $to, self::IMAGE_UNREADABLE_NOTICE);
+
+            return null;
+        }
+
+        $this->conversations->updateMessageBody($message->id, $this->caravanPhotoText($read, $caption));
+
+        return $this->conversations->findMessage($message->id);
+    }
+
+    /**
+     * The company header and the voice/photo echo are the system's: when the model copies them from
+     * the history, its copy is dropped so the reply does not show them twice.
+     */
+    private function withoutEchoedHeader(string $text): string
+    {
+        $lines = explode("\n", $text);
+        while ($lines !== [] && preg_match('/^\s*(🏢|📷 _Leí|🎙️ _Entendí)/u', $lines[0]) === 1) {
+            array_shift($lines);
+        }
+
+        return trim(implode("\n", $lines));
+    }
+
+    private function caravanPhotoText(CaravanTagRead $read, string $caption): string
+    {
+        $text = self::CARAVAN_PHOTO_PREFIX . " Número leído: {$read->identification}.";
+        if ($read->alternatives !== []) {
+            $text .= ' Otras lecturas posibles: ' . implode(', ', $read->alternatives) . '.';
+        }
+        // A photo alone is a chute identification: it asks for the caravan's card.
+        $text .= $caption !== ''
+            ? "\nTexto de la foto: {$caption}"
+            : "\nPedido: la ficha de esta caravana.";
+
+        return $text;
+    }
+
+    private function caravanPhotoEchoLine(string $body): ?string
+    {
+        $prefix = preg_quote(self::CARAVAN_PHOTO_PREFIX, '/');
+        if (preg_match("/^{$prefix} Número leído: ([^\n]+?)\.(?: |\n|$)/u", $body, $m) !== 1) {
+            return null;
+        }
+
+        return "📷 _Leí la caravana {$m[1]}_";
     }
 
     /**

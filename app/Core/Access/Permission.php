@@ -72,6 +72,8 @@ final class Permission
 
     public const SETTINGS_AI_MANAGE = 'settings.ai.manage';
 
+    public const SETTINGS_AI_ACTIVITY_VIEW = 'settings.ai_activity.view';
+
     public const HEALTH_EVALUATIONS_VIEW = 'health.evaluations.view';
     public const HEALTH_EVALUATIONS_WRITE = 'health.evaluations.write';
 

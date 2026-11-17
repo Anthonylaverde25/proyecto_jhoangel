@@ -118,7 +118,8 @@ class ShowAndUpdateTaskTest extends McpTestCase
         $token = $this->issueManualConnection()['token'];
 
         $this->callWith($token, 'GET', '/tasks/' . $id)->assertOk();
-        $this->edit($id, ['urgency' => 'urgent'], $token)->assertOk()->assertJsonPath('data.urgency', 'urgent');
+        $this->edit($id, ['urgency' => 'urgent'], $token)->assertForbidden();
+        $this->callWith($token, 'PATCH', '/tasks/' . $id . '/ai', ['urgency' => 'urgent'])->assertOk()->assertJsonPath('data.urgency', 'urgent');
         $this->callWith($token, 'GET', '/providers/' . $agro->id)->assertOk();
 
         $this->callWith($token, 'PATCH', '/providers/' . $agro->id . '/roles', ['supplies_items' => true])->assertForbidden();

@@ -56,6 +56,8 @@ final class PermissionCatalog
                 // Connecting an AI client (MCP) on the member's behalf: issuing a token or approving
                 // an OAuth request, and keeping the ones already issued working.
                 'ai' => ['name' => 'Conexiones de IA', 'actions' => ['manage']],
+                // What the AI channels (assistant, MCP, WhatsApp) recorded in the company, by whom.
+                'ai_activity' => ['name' => 'Registros de IA', 'actions' => ['view']],
             ],
         ],
         // Reproducción: one submodule per stage of the breeding cycle. Discarding what never started

@@ -11,6 +11,7 @@ use App\Models\ServiceOrder;
 use App\Models\ServiceOrderFemale;
 use App\Models\ServiceOrderFemaleDiagnosis;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Mcp\McpTestCase;
 
 /**
@@ -59,6 +60,15 @@ class AiTactoTest extends McpTestCase
 
         $this->assertSame('PREGNANT', $this->verdictOf($orderId, $cows[0]));
         $this->assertSame('EMPTY', $this->verdictOf($orderId, $cows[1]));
+
+        // One trace per vientre, both under the same request, through the MCP connection.
+        $traces = DB::table('ai_client_writes')->where('action', 'tacto.diagnose')->orderBy('id')->get();
+        $this->assertCount(2, $traces);
+        $this->assertSame('mcp', $traces[0]->channel);
+        $this->assertSame($traces[0]->operation_id, $traces[1]->operation_id);
+        $this->assertSame(['caravan', (int) $cows[0]->id], [$traces[0]->subject_type, (int) $traces[0]->subject_id]);
+        $this->assertStringStartsWith('Preñada el ', $traces[0]->summary);
+        $this->assertStringContainsString($this->codeOf($orderId), $traces[0]->summary);
         // An empty is never moved from here: she stays in the service batch.
         $this->assertSame($this->rodeo->id, $cows[1]->fresh()->batch_id);
     }
@@ -74,6 +84,8 @@ class AiTactoTest extends McpTestCase
             ->assertJsonPath('data.results.0.outcome', 'ALREADY_RECORDED');
 
         $this->assertSame(1, ServiceOrderFemaleDiagnosis::where('service_order_id', $orderId)->count());
+        // The repeat recorded nothing, so it leaves no trace either.
+        $this->assertSame(1, DB::table('ai_client_writes')->where('action', 'tacto.diagnose')->count());
     }
 
     public function test_a_correction_the_same_day_replaces_the_verdict(): void
@@ -98,6 +110,7 @@ class AiTactoTest extends McpTestCase
             ['caravan_id' => $cows[0]->id, 'is_pregnant' => true],
             ['caravan_id' => $stranger->id, 'is_pregnant' => true],
         ])->assertStatus(422)->assertJsonPath('message', "AJENA-01 no es un vientre de la orden {$this->codeOf($orderId)}.");
+        $this->assertSame(0, DB::table('ai_client_writes')->count());
 
         $this->assertSame('UNCHECKED', $this->verdictOf($orderId, $cows[0]));
     }
@@ -135,6 +148,9 @@ class AiTactoTest extends McpTestCase
         $this->assertSame($this->rodeo->id, $cows[1]->fresh()->batch_id);
 
         $this->closeByAi($orderId)->assertOk()->assertJsonPath('already_closed', true);
+        $close = DB::table('ai_client_writes')->where('action', 'service_order.close')->get();
+        $this->assertCount(1, $close);
+        $this->assertSame(['service_order', $orderId, $this->codeOf($orderId)], [$close[0]->subject_type, (int) $close[0]->subject_id, $close[0]->subject_label]);
     }
 
     public function test_the_preview_names_what_is_pending_and_what_must_be_decided(): void

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\AiActivityController;
 use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\McpAuthorizationController;
 use App\Http\Controllers\Api\McpConnectionController;
@@ -35,10 +36,16 @@ Route::prefix('mcp')->group(function (): void {
     Route::get('/session', McpSessionController::class);
 });
 
-// Tasks of the active company. Creating and editing tasks are the only writes an MCP token may perform.
+// Tasks of the active company. The screen writes on / and /{id}; the AI channels on /ai and /{id}/ai,
+// which leave their trace in ai_client_writes (the only task writes an AI client token may perform).
 Route::controller(TaskController::class)->prefix('tasks')->group(function (): void {
     Route::get('/', 'index');
     Route::post('/', 'store');
+    Route::post('/ai', 'storeFromAi');
     Route::get('/{id}', 'show')->whereNumber('id');
     Route::patch('/{id}', 'update')->whereNumber('id');
+    Route::patch('/{id}/ai', 'updateFromAi')->whereNumber('id');
 });
+
+// Configuración → Registros de IA: what the AI channels recorded in the company.
+Route::get('/ai-activity', [AiActivityController::class, 'index'])->middleware('permission:settings.ai_activity.view');

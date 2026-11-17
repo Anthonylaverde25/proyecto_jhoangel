@@ -24,6 +24,7 @@ class SettingsAccessTest extends VeterinaryTestCase
     private const WRITES = [
         ['PATCH', '/company/fiscal-data', 'settings.company.write'],
         ['GET', '/company/members', 'settings.users.manage'],
+        ['GET', '/ai-activity', 'settings.ai_activity.view'],
         ['PUT', '/activities/config', 'settings.livestock.write'],
         ['PATCH', '/activities/1/toggle', 'settings.livestock.write'],
         ['PATCH', '/weighing-types/1/active', 'settings.livestock.write'],
@@ -55,7 +56,7 @@ class SettingsAccessTest extends VeterinaryTestCase
     public function test_the_catalog_groups_configuration_in_its_own_module(): void
     {
         $this->assertSame(
-            ['settings.company', 'settings.users', 'settings.staff', 'settings.livestock', 'settings.supplies', 'settings.ai'],
+            ['settings.company', 'settings.users', 'settings.staff', 'settings.livestock', 'settings.supplies', 'settings.ai', 'settings.ai_activity'],
             DB::table('submodules')->where('code', 'like', 'settings.%')->orderBy('sort_order')->pluck('code')->all()
         );
         $this->assertFalse(DB::table('modules')->where('code', 'company')->exists());
