@@ -60,6 +60,8 @@ final class ReceiveEntryOrderRequest extends FormRequest
             "{$prefix}animals.*.breed_position" => 'nullable|integer|min:1|max:10',
             "{$prefix}animals.*.category_position" => 'nullable|integer|min:1|max:10',
             "{$prefix}animals.*.weight" => 'nullable|numeric|max:2000',
+            // The weight is the average of its category, not a weighing of the animal.
+            "{$prefix}animals.*.weight_is_average" => 'nullable|boolean',
             "{$prefix}animals.*.body_condition" => 'nullable|numeric',
             // Written on an ING-03 printed with words: the server resolves them against the order.
             "{$prefix}animals.*.breed_text" => 'nullable|string|max:40',

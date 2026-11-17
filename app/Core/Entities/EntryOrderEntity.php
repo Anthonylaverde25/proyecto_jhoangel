@@ -259,7 +259,8 @@ final class EntryOrderEntity
             throw EntryOrderDomainException::invalidStateTransition($this->status->label(), EntryOrderStatus::AWAITING_DTE->label());
         }
 
-        $this->troop->assertComplete();
+        // A registered entry is weighed at the chute: no estimated weight is demanded.
+        $this->troop->assertComplete($this->kind === TransferOrderKind::REGISTERED);
         $this->destinations->assertValid($this->troop);
 
         if ($this->batchName === null && $this->needsTransitBatch()) {

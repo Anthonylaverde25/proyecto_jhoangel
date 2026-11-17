@@ -6,6 +6,7 @@ namespace Tests\Feature\EntryOrders;
 
 use App\Models\Batch;
 use App\Models\Caravan;
+use App\Models\CaravanWeight;
 use App\Models\EntryOrder;
 
 /**
@@ -75,6 +76,45 @@ class RegisterEntryTest extends EntryOrderTestCase
         $this->assertSame(2, $order['received_count']);
         $this->assertSame(0, $order['missing_count']);
         $this->assertSame(['MISSING_DTE'], array_column($order['incidents'], 'type'));
+    }
+
+    public function test_a_registered_entry_needs_no_estimated_weight(): void
+    {
+        $order = $this->apiAs('POST', '/entry-orders/register', [
+            ...$this->troop(['head_count' => 2, 'sex_composition' => 'MALE', 'male_count' => null, 'female_count' => null, 'estimated_weight' => null]),
+            'dte' => $this->registerDte($this->animals('NW', 2)),
+        ])->assertCreated()->json('order');
+
+        $this->assertSame('COMPLETED', $order['status']);
+        $this->assertNull(EntryOrder::findOrFail($order['id'])->estimated_weight);
+        $this->assertEquals(180.0, (float) Caravan::where('identification', 'EO-NW-1')->value('entry_weight'));
+    }
+
+    public function test_a_planned_order_still_needs_the_estimated_weight(): void
+    {
+        $this->apiAs('POST', '/entry-orders', [
+            ...$this->troop(['estimated_weight' => null]),
+            'confirm' => true,
+        ])->assertStatus(422)->assertJsonValidationErrors('estimated_weight');
+    }
+
+    public function test_a_line_with_its_category_average_is_recorded_as_an_average(): void
+    {
+        $this->apiAs('POST', '/entry-orders/register', [
+            ...$this->troop(['head_count' => 2, 'sex_composition' => 'MALE', 'male_count' => null, 'female_count' => null, 'estimated_weight' => null]),
+            'dte' => $this->registerDte([
+                ['caravana' => 'EO-AV-1', 'sex' => 'M', 'breed_position' => 1, 'weight' => 182, 'weight_is_average' => true],
+                ['caravana' => 'EO-AV-2', 'sex' => 'M', 'breed_position' => 1, 'weight' => 195],
+            ]),
+        ])->assertCreated();
+
+        $average = CaravanWeight::where('caravan_id', Caravan::where('identification', 'EO-AV-1')->value('id'))->where('current', true)->sole();
+        $this->assertSame('AVERAGE', $average->method);
+        $this->assertStringStartsWith('Peso promedio de ingreso', $average->notes);
+
+        $single = CaravanWeight::where('caravan_id', Caravan::where('identification', 'EO-AV-2')->value('id'))->where('current', true)->sole();
+        $this->assertSame('INDIVIDUAL', $single->method);
+        $this->assertStringStartsWith('Pesaje de ingreso', $single->notes);
     }
 
     public function test_a_failing_row_leaves_nothing_behind(): void

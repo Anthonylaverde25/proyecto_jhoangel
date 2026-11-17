@@ -48,7 +48,8 @@ use App\Models\Farm;
  * with that breed and raised as an incident. What the chute saw on an animal as it came off the
  * truck (an injured eye, ear or limb) is kept on its reception line.
  * A sheet weighed with one average records that weight on each caravan as an average, not as a
- * weighing of the animal.
+ * weighing of the animal; so does a line marked `weight_is_average` (its category's average,
+ * given on screen).
  *
  * Each caravan goes to the batch its line and sex are sent to (the order's destinations), or to the
  * order's transit batch. One that enters an own batch directly takes that farm's RENSPA, keeps the
@@ -128,17 +129,24 @@ final class EntryOrderReceptionService
             }
         }
 
-        $byBatch = [];
-        foreach ($targets as $target) {
-            $byBatch[$target['batch_id']] = ($byBatch[$target['batch_id']] ?? 0) + 1;
+        // What entered each batch on each day: the curve adds it to the picture of that day.
+        $arrivals = [];
+        foreach ($rows as $i => $row) {
+            $key = $targets[$i]['batch_id'] . '|' . $dates[$i];
+            $arrivals[$key] ??= ['batch_id' => $targets[$i]['batch_id'], 'date' => $dates[$i], 'caravans' => 0, 'weighed' => 0, 'total_weight' => 0.0];
+            $arrivals[$key]['caravans']++;
+            if ($row['weight'] !== null) {
+                $arrivals[$key]['weighed']++;
+                $arrivals[$key]['total_weight'] += (float) $row['weight'];
+            }
         }
 
         return [
             'warnings' => $warnings,
             'metadata' => [
                 'reception' => true,
-                // Caravans created in each batch: the ones whose weight is recalculated.
-                'batches' => array_map(fn (int $id, int $count) => ['batch_id' => $id, 'caravans' => $count], array_keys($byBatch), $byBatch),
+                // Caravans created in each batch, by entry day: the ones whose weight is recalculated.
+                'batches' => array_values($arrivals),
                 'pending_by_batch' => $dte->getPendingByBatch(),
                 'method' => $dto->method->value,
                 'dte_number' => $dte->getDteNumber(),
@@ -168,10 +176,12 @@ final class EntryOrderReceptionService
     {
         foreach ($metadata['batches'] ?? [] as $batch) {
             if (($batch['caravans'] ?? 0) > 0) {
-                $this->batchWeightService->recalculateBatchWeight(
+                $this->batchWeightService->recordArrival(
                     (int) $batch['batch_id'],
-                    BatchWeightCause::MOVEMENT_IN,
-                    new \DateTimeImmutable((string) $metadata['received_at'])
+                    new \DateTimeImmutable((string) ($batch['date'] ?? $metadata['received_at'])),
+                    (int) $batch['caravans'],
+                    (int) ($batch['weighed'] ?? 0),
+                    (float) ($batch['total_weight'] ?? 0.0)
                 );
             }
         }
@@ -421,15 +431,17 @@ final class EntryOrderReceptionService
             }
 
             $weight = $row['weight'];
+            // A sheet weighed with one average, or a line given its category's average.
+            $rowAverage = $average || ($row['weight_is_average'] ?? false);
             if ($weight !== null && $weight <= 0) {
                 $rows[] = $this->rowError($i, 'weight', 'WEIGHT_INVALID', 'El peso tiene que ser mayor que cero.');
             } elseif ($weight !== null && (($troop->minWeight !== null && $weight < $troop->minWeight) || ($troop->maxWeight !== null && $weight > $troop->maxWeight))
-                && !($average && isset($warnedWeights[(string) $weight]))) {
+                && !($rowAverage && isset($warnedWeights[(string) $weight]))) {
                 $warnedWeights[(string) $weight] = true;
                 $warnings[] = [
-                    ...($average ? [] : ['row' => $i]),
+                    ...($rowAverage ? [] : ['row' => $i]),
                     'code' => 'WEIGHT_OUT_OF_RANGE',
-                    'message' => ($average ? "El peso promedio de {$weight} kg" : "{$weight} kg") . ' está fuera del rango declarado en la compra ('
+                    'message' => ($rowAverage ? "El peso promedio de {$weight} kg" : "{$weight} kg") . ' está fuera del rango declarado en la compra ('
                         . ($troop->minWeight ?? '—') . ' a ' . ($troop->maxWeight ?? '—') . ' kg). Revisá la lectura.',
                 ];
             }
@@ -663,6 +675,9 @@ final class EntryOrderReceptionService
             'color_id' => $otherBreed !== null ? $otherBreed['color_id'] : $breedLine?->getColorId(),
             'entry_weight' => $weight,
             'entry_date' => $receivedAt,
+            // The day it arrived, not the day it was loaded: the observer only stamps "now"
+            // when the caller does not know the real date.
+            'batch_assigned_at' => $receivedAt,
             'provenance_metadata' => $provenance,
         ]);
 
@@ -672,7 +687,8 @@ final class EntryOrderReceptionService
             : "{$order->getCode()}, {$document}";
 
         if ($weight !== null) {
-            $average = $sheet?->getWeighingMode() === WeighingMode::AVERAGE;
+            // A sheet weighed with one average, or a line given its category's average.
+            $average = $sheet?->getWeighingMode() === WeighingMode::AVERAGE || ($row['weight_is_average'] ?? false);
 
             // The caravan is new, so this weight is its first and the current one.
             $this->weighingRecorder->record((int) $caravan->id, WeighingReading::typical(

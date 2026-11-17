@@ -21,7 +21,7 @@ use App\Core\Enums\ReceptionMethod;
 final readonly class ReceiveDTO
 {
     /**
-     * @param list<array{caravana: string, sex: ?string, breed_position: ?int, category_position: ?int, weight: ?float, body_condition: ?float, breed_text: ?string, color_text: ?string, category_text: ?string, arrival_findings: list<ArrivalFinding>}> $animals
+     * @param list<array{caravana: string, sex: ?string, breed_position: ?int, category_position: ?int, weight: ?float, weight_is_average?: bool, body_condition: ?float, breed_text: ?string, color_text: ?string, category_text: ?string, arrival_findings: list<ArrivalFinding>}> $animals
      * @param list<int> $pages pages of the receipt sheet this reception covers
      */
     public function __construct(
@@ -99,7 +99,7 @@ final readonly class ReceiveDTO
 
     /**
      * @param array<int, array<string, mixed>> $rows
-     * @return list<array{caravana: string, sex: ?string, breed_position: ?int, category_position: ?int, weight: ?float, body_condition: ?float, breed_text: ?string, color_text: ?string, category_text: ?string, arrival_findings: list<ArrivalFinding>}>
+     * @return list<array{caravana: string, sex: ?string, breed_position: ?int, category_position: ?int, weight: ?float, weight_is_average?: bool, body_condition: ?float, breed_text: ?string, color_text: ?string, category_text: ?string, arrival_findings: list<ArrivalFinding>}>
      */
     private static function animals(array $rows): array
     {
@@ -112,6 +112,7 @@ final readonly class ReceiveDTO
             'breed_position' => $filled($row, 'breed_position') ? (int) $row['breed_position'] : null,
             'category_position' => $filled($row, 'category_position') ? (int) $row['category_position'] : null,
             'weight' => $filled($row, 'weight') ? (float) $row['weight'] : null,
+            'weight_is_average' => filter_var($row['weight_is_average'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'body_condition' => $filled($row, 'body_condition') ? (float) $row['body_condition'] : null,
             'breed_text' => $text($row, 'breed_text'),
             'color_text' => $text($row, 'color_text'),

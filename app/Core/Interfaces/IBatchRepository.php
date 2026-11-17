@@ -65,6 +65,31 @@ interface IBatchRepository
 
     public function getWeights(int $batchId): array;
 
+    /** Last point of the weight series on or before a date, by date and then by insertion. */
+    public function findWeightAsOf(int $batchId, \DateTimeInterface $date): ?\App\Core\Entities\BatchWeightEntity;
+
+    /**
+     * Records a point dated in the past without touching the batch's live aggregate: a past
+     * point describes that day, while the batch describes today.
+     */
+    public function insertPastWeight(
+        int $batchId,
+        ?float $weight,
+        string $type,
+        \DateTimeInterface $date,
+        ?int $activityId,
+        float $totalWeight,
+        int $caravansCount,
+        int $weighedCount,
+        ?\DateTimeInterface $weightsAsOf
+    ): void;
+
+    /**
+     * Adds animals to every point dated after a day: they were in the batch on those days too.
+     * Mass and head counts are additive; the average is derived again from them.
+     */
+    public function shiftWeightsAfter(int $batchId, \DateTimeInterface $date, int $heads, int $weighed, float $totalWeight): void;
+
     public function findSystemBatchByType(string $typeCode): ?BatchEntity;
 
     /**

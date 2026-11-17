@@ -35,6 +35,8 @@ final class RegisterEntryRequest extends FormRequest
         );
         // The transit batch's name is only needed when some animal has no destination: the domain says.
         $rules['batch_name'] = 'nullable|string|max:255';
+        // The animals are weighed at the chute, one by one or by category: no estimated weight.
+        $rules['estimated_weight'] = 'nullable|numeric|gt:0|max:2000';
 
         return [
             ...$rules,

@@ -67,10 +67,12 @@ final readonly class EntryTroop
 
     /**
      * Everything a confirmed purchase declares. The first thing missing is reported on its field.
+     * An entry registered once the animals arrived does not need the estimated weight: they are
+     * weighed at the chute, one by one or by category, and that is what is recorded.
      *
      * @throws EntryOrderDomainException
      */
-    public function assertComplete(): void
+    public function assertComplete(bool $weighedAtReception = false): void
     {
         if ($this->categories === []) {
             throw EntryOrderDomainException::invalid('Declará al menos una categoría con sus cabezas. Hace falta para confirmar la compra.', 'TROOP_INCOMPLETE', 'categories');
@@ -91,8 +93,11 @@ final readonly class EntryTroop
             'condition' => [$this->condition, 'Indicá el estado de la tropa.'],
             'knows_to_eat' => [$this->knowsToEat, 'Indicá si la tropa sabe comer.'],
             'tick_vaccinated' => [$this->tickVaccinated, 'Indicá si la tropa está vacunada contra la garrapata.'],
-            'estimated_weight' => [$this->estimatedWeight, 'Indicá el peso aproximado.'],
         ];
+
+        if (!$weighedAtReception) {
+            $missing['estimated_weight'] = [$this->estimatedWeight, 'Indicá el peso aproximado.'];
+        }
 
         foreach ($missing as $field => [$value, $message]) {
             if ($value === null) {

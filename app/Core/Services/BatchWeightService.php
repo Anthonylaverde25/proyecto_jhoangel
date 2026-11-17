@@ -119,6 +119,53 @@ class BatchWeightService
         $this->batchRepository->save($batch);
     }
 
+    /**
+     * Animals that entered the batch on a given day, recorded once they are already in it.
+     *
+     * A point of the series is a picture of the batch on its date. When the arrival is the latest
+     * thing that happened to the batch, today's picture is that day's picture. When it is loaded
+     * late (heads counted on Monday, caravans identified on Thursday) the batch may have changed
+     * since, so today's picture under Monday's date would show animals that had not arrived yet.
+     * The arrival is then added to the picture the batch had that day, and to every later one,
+     * since the animals were in the batch on those days too.
+     */
+    public function recordArrival(int $batchId, \DateTimeInterface $date, int $heads, int $weighed, float $totalWeight): void
+    {
+        $latest = $this->batchRepository->findLatestWeight($batchId);
+
+        if ($latest === null || $date->format('Y-m-d') >= $latest->getWeighingDate()->format('Y-m-d')) {
+            $this->recalculateBatchWeight($batchId, BatchWeightCause::MOVEMENT_IN, $date);
+
+            return;
+        }
+
+        $batch = $this->batchRepository->findById($batchId);
+        if (!$batch) {
+            return;
+        }
+
+        $before = $this->batchRepository->findWeightAsOf($batchId, $date);
+        $weighedCount = ($before?->getWeighedCount() ?? 0) + $weighed;
+        $total = ($before?->getTotalWeight() ?? 0.0) + $totalWeight;
+
+        $this->batchRepository->shiftWeightsAfter($batchId, $date, $heads, $weighed, $totalWeight);
+        $this->batchRepository->insertPastWeight(
+            $batchId,
+            $weighedCount > 0 ? $total / $weighedCount : null,
+            BatchWeightCause::MOVEMENT_IN->value,
+            $date,
+            $batch->getActivityId(),
+            $total,
+            ($before?->getCaravansCount() ?? 0) + $heads,
+            $weighedCount,
+            $weighed > 0 ? $date : $before?->getWeightsAsOf()
+        );
+
+        // The batch itself describes today. Its last point already counts the arrival, so this
+        // only refreshes the aggregate; a point is added only if the series disagreed with it.
+        $this->recalculate($batchId, BatchWeightCause::MOVEMENT_IN, null, null, null, true);
+    }
+
     private function herdChanged(int $batchId, int $herdCount, int $weighedCount, float $totalWeight): bool
     {
         $last = $this->batchRepository->findLatestWeight($batchId);

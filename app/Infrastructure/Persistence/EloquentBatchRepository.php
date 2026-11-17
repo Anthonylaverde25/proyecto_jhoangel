@@ -190,6 +190,61 @@ class EloquentBatchRepository implements IBatchRepository
             ->toArray();
     }
 
+    public function findWeightAsOf(int $batchId, \DateTimeInterface $date): ?\App\Core\Entities\BatchWeightEntity
+    {
+        $model = \App\Models\BatchWeight::with('activity')
+            ->where('batch_id', $batchId)
+            ->where('weighing_date', '<=', $date->format('Y-m-d'))
+            ->orderBy('weighing_date', 'desc')
+            ->orderBy('id', 'desc')
+            ->first();
+
+        return $model !== null ? \App\Application\Mappers\BatchWeightMapper::toEntity($model) : null;
+    }
+
+    public function insertPastWeight(
+        int $batchId,
+        ?float $weight,
+        string $type,
+        \DateTimeInterface $date,
+        ?int $activityId,
+        float $totalWeight,
+        int $caravansCount,
+        int $weighedCount,
+        ?\DateTimeInterface $weightsAsOf
+    ): void {
+        \App\Models\BatchWeight::create([
+            'batch_id' => $batchId,
+            'activity_id' => $activityId,
+            'weight' => $weight,
+            'total_weight' => $totalWeight,
+            'caravans_count' => $caravansCount,
+            'weighed_count' => $weighedCount,
+            'weights_as_of' => $weightsAsOf?->format('Y-m-d'),
+            'type' => $type,
+            'weighing_date' => $date->format('Y-m-d'),
+        ]);
+    }
+
+    public function shiftWeightsAfter(int $batchId, \DateTimeInterface $date, int $heads, int $weighed, float $totalWeight): void
+    {
+        $points = \App\Models\BatchWeight::where('batch_id', $batchId)
+            ->where('weighing_date', '>', $date->format('Y-m-d'))
+            ->get();
+
+        foreach ($points as $point) {
+            $weighedCount = (int) $point->weighed_count + $weighed;
+            $total = (float) ($point->total_weight ?? 0.0) + $totalWeight;
+
+            $point->caravans_count = (int) $point->caravans_count + $heads;
+            $point->weighed_count = $weighedCount;
+            $point->total_weight = $total;
+            // The average of an empty set stays undefined, never zero.
+            $point->weight = $weighedCount > 0 ? round($total / $weighedCount, 2) : null;
+            $point->save();
+        }
+    }
+
     public function findSystemBatchByType(string $typeCode): ?BatchEntity
     {
         $model = Batch::with(['farm.provider', 'batchType', 'activity'])
