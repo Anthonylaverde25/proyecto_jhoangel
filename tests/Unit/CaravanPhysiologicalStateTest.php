@@ -143,4 +143,42 @@ class CaravanPhysiologicalStateTest extends TestCase
         $this->assertEquals(PhysiologicalState::EMPTY_DRY, $cow->getPhysiologicalState());
         $this->assertEquals('Vacía y Seca', $cow->getPhysiologicalState()->label());
     }
+
+    public function test_bought_calf_of_a_non_breeding_category_is_not_empty(): void
+    {
+        // A bought calf: no mother on record, so it is not a calf at foot.
+        $calf = $this->createFemaleCaravan('RX-9204');
+        $calf->setReproductiveCategory(false);
+
+        $this->assertEquals(PhysiologicalState::UNKNOWN, $calf->getPhysiologicalState());
+        $this->assertEquals('No aplica', $calf->getPhysiologicalState()->label());
+    }
+
+    public function test_weaned_calf_of_a_non_breeding_category_is_not_empty(): void
+    {
+        $calf = $this->createFemaleCaravan('CR-1098');
+        $calf->setReproductiveCategory(false);
+        $calf->recordLineage(new LineageEntity(
+            id: 2,
+            caravanId: 1,
+            motherId: 7,
+            motherIdentification: 'COW-007',
+            fatherId: null,
+            fatherIdentification: null,
+            gestationId: null,
+            birthDate: '2026-01-10',
+            isNursing: false
+        ));
+
+        $this->assertFalse($calf->isNursing());
+        $this->assertEquals(PhysiologicalState::UNKNOWN, $calf->getPhysiologicalState());
+    }
+
+    public function test_heifer_of_a_breeding_category_keeps_its_state(): void
+    {
+        $heifer = $this->createFemaleCaravan('CO-04');
+        $heifer->setReproductiveCategory(true);
+
+        $this->assertEquals(PhysiologicalState::EMPTY_DRY, $heifer->getPhysiologicalState());
+    }
 }

@@ -29,7 +29,8 @@ enum PhysiologicalState: string
             self::EMPTY_LACTATING     => 'Vacía y Lactando',
             self::EMPTY_DRY           => 'Vacía y Seca',
             self::CALVED              => 'Parida Reciente',
-            self::UNKNOWN             => 'Sin Definir / No Aplica',
+            // Only animals the state does not apply to: males, calves at foot, non-breeding categories.
+            self::UNKNOWN             => 'No aplica',
         };
     }
 }

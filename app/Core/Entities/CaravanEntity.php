@@ -762,6 +762,13 @@ final class CaravanEntity
             return PhysiologicalState::UNKNOWN;
         }
 
+        // A category without breeding (a calf, bought or weaned) is never "empty": it was not
+        // served. Without a known category the female is taken as reproductive, as in
+        // ReproductiveStatus.
+        if ($this->isReproductiveCategory === false) {
+            return PhysiologicalState::UNKNOWN;
+        }
+
         $hasActiveGestation = $this->hasActiveGestation();
         // Lactating: one of her own calves is still at foot.
         $isNursing = $this->hasCalfAtFoot();
