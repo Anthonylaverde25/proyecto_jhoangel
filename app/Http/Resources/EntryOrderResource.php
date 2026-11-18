@@ -270,6 +270,8 @@ class EntryOrderResource extends JsonResource
             'dte_id' => $i->getDteId(),
             'dte_number' => $i->getDteNumber(),
             'resolution' => $i->getResolution(),
+            // Open, but a later correction changed its difference (or left none): its figures no longer hold.
+            'no_longer_differs' => $order->incidentNoLongerDiffers($i),
             'raised_by' => $i->getRaisedByUserId() !== null ? ['id' => $i->getRaisedByUserId(), 'name' => $i->getRaisedByUserName()] : null,
             'resolved_by' => $i->getResolvedByUserId() !== null ? ['id' => $i->getResolvedByUserId(), 'name' => $i->getResolvedByUserName()] : null,
             'resolved_at' => $i->getResolvedAt()?->format(DATE_ATOM),

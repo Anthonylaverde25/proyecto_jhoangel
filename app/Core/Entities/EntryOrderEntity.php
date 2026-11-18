@@ -1308,6 +1308,38 @@ final class EntryOrderEntity
         return $incident;
     }
 
+    /**
+     * Whether an open head-count incident no longer shows the difference it was raised for: a
+     * correction left the DTE and the purchase in agreement, or a later one of the same kind (on
+     * the same DTE, for an arrival) replaced its figures. It stays open for the person to settle
+     * with the provider, but the screen says so instead of repeating the old figures.
+     */
+    public function incidentNoLongerDiffers(EntryOrderIncidentEntity $incident): bool
+    {
+        if (!$incident->isOpen() || $incident->getId() === null) {
+            return false;
+        }
+
+        $superseded = array_filter($this->incidents, fn (EntryOrderIncidentEntity $later) => $later->getId() !== null
+            && $later->getId() > $incident->getId()
+            && $later->getType() === $incident->getType()
+            && ($incident->getType() !== EntryOrderIncidentType::ARRIVAL_EXCESS
+                || ($later->getDteId() ?? $later->getDteNumber()) === ($incident->getDteId() ?? $incident->getDteNumber())));
+
+        if ($superseded !== []) {
+            return in_array($incident->getType(), [EntryOrderIncidentType::ARRIVAL_EXCESS, EntryOrderIncidentType::EXCESS_HEAD], true);
+        }
+
+        return match ($incident->getType()) {
+            EntryOrderIncidentType::ARRIVAL_EXCESS => array_filter(
+                $this->dtes,
+                fn (EntryOrderDteEntity $dte) => self::sameDte($incident, $dte) && $dte->excessCount() === 0
+            ) !== [],
+            EntryOrderIncidentType::EXCESS_HEAD => $this->declaredCount() <= (int) $this->troop->headCount,
+            default => false,
+        };
+    }
+
     private static function sameDte(EntryOrderIncidentEntity $incident, EntryOrderDteEntity $dte): bool
     {
         return ($incident->getDteId() !== null && $incident->getDteId() === $dte->getId())

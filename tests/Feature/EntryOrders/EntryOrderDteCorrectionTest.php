@@ -98,6 +98,25 @@ class EntryOrderDteCorrectionTest extends EntryOrderTestCase
 
         $this->assertContains('INCIDENT_NO_LONGER_DIFFERS', $warnings);
         $this->assertSame('OPEN', $response->json('order.incidents.0.status'));
+        $this->assertTrue($response->json('order.incidents.0.no_longer_differs'));
+    }
+
+    public function test_an_excess_replaced_by_a_later_correction_says_its_figures_no_longer_hold(): void
+    {
+        $order = $this->maleOrder(4);
+        $loaded = $this->loadDte($order['id'], 6);
+
+        $this->assertFalse($loaded['incidents'][0]['no_longer_differs']);
+
+        $lowered = $this->correct($loaded, ['head_count' => 4, 'reason' => 'Se cargó 6 por error'])->assertOk()->json('order');
+        $this->assertTrue($lowered['incidents'][0]['no_longer_differs']);
+
+        $corrected = $this->correct($lowered, ['head_count' => 5, 'reason' => 'El papel dice 5'])->assertOk()->json('order');
+        $excesses = collect($corrected['incidents'])->where('type', 'EXCESS_HEAD')->sortBy('id')->values();
+
+        $this->assertCount(2, $excesses);
+        $this->assertTrue($excesses[0]['no_longer_differs']);
+        $this->assertFalse($excesses[1]['no_longer_differs']);
     }
 
     public function test_a_sheet_issued_for_the_old_head_is_reported_outdated(): void
