@@ -5,9 +5,13 @@ declare(strict_types=1);
 namespace Tests\Feature\ServiceOrders;
 
 use App\Models\Activity;
+use App\Models\AnimalCategory;
+use App\Models\AnimalSubcategory;
 use App\Models\Batch;
 use App\Models\Caravan;
+use App\Models\CaravanCategoryChange;
 use App\Models\CaravanGestation;
+use App\Models\CaravanMovement;
 use App\Models\ServiceOrder;
 use App\Models\ServiceOrderFemale;
 use App\Models\ServiceOrderMale;
@@ -155,6 +159,78 @@ class ServiceOrderDiagnosisClosingTest extends VeterinaryTestCase
 
         // A closed order takes no more verdicts.
         $this->diagnose($orderId, $cows[3], true, $this->day(0), expect: 422);
+    }
+
+    public function test_closing_with_replacement_empties_to_invernada_asks_first_and_then_releases_them(): void
+    {
+        $fattening = $this->batch('Invernada Diagnóstico Test', (int) Activity::withoutGlobalScopes()->where('code', 'INVERNADA')->value('id'));
+        [$orderId, $cows] = $this->withdrawnService(2);
+        $this->makeReplacementHeifers($cows);
+
+        $payload = [
+            'closing_date' => $this->day(0),
+            'diagnoses' => [
+                ['caravan_id' => $cows[0]->id, 'is_pregnant' => true, 'gestation_stage' => 'head'],
+                ['caravan_id' => $cows[1]->id, 'is_pregnant' => false],
+            ],
+            'empties_target_batch_id' => $fattening->id,
+        ];
+
+        // Unconfirmed: nothing is kept, not even the closing, and the empty is named.
+        $asked = $this->apiAs('POST', "/service-orders/{$orderId}/close-diagnosis", $payload);
+        $asked->assertStatus(409)->assertJsonPath('code', 'REPLACEMENT_RELEASE_CONFIRMATION');
+        $this->assertSame([$cows[1]->identification], array_column($asked->json('animals'), 'identification'));
+        $this->assertSame($this->rodeo->id, (int) $cows[1]->fresh()->batch_id);
+        $this->assertSame($this->replacementId(), (int) $cows[1]->fresh()->subcategory_id);
+        $this->assertNull(ServiceOrder::findOrFail($orderId)->diagnosis_completed_at);
+
+        $this->withHeader('X-Confirm-Replacement-Release', '1')
+            ->apiAs('POST', "/service-orders/{$orderId}/close-diagnosis", $payload)
+            ->assertStatus(200)
+            ->assertJsonPath('order.status', 'SUCCESS');
+
+        $empty = $cows[1]->fresh();
+        $this->assertSame($fattening->id, (int) $empty->batch_id);
+        $this->assertSame($this->heiferId(), (int) $empty->category_id);
+        $this->assertNull($empty->subcategory_id);
+
+        $change = CaravanCategoryChange::where('caravan_id', $empty->id)->firstOrFail();
+        $this->assertSame('SENT_TO_FATTENING', $change->cause);
+        $this->assertSame('MOVEMENT', $change->source_type);
+        $this->assertSame((int) CaravanMovement::where('caravan_id', $empty->id)->latest('id')->value('id'), (int) $change->source_id);
+
+        // The pregnant one stayed in the service batch, still replacement.
+        $this->assertSame($this->replacementId(), (int) $cows[0]->fresh()->subcategory_id);
+    }
+
+    public function test_an_empty_sent_to_invernada_at_the_chute_asks_first_and_then_releases_her(): void
+    {
+        $fattening = $this->batch('Invernada Manga Test', (int) Activity::withoutGlobalScopes()->where('code', 'INVERNADA')->value('id'));
+        [$orderId, $cows] = $this->withdrawnService(1);
+        $this->makeReplacementHeifers($cows);
+
+        $payload = [
+            'service_order_id' => $orderId,
+            'is_pregnant' => false,
+            'diagnosis_date' => $this->day(0),
+            'empty_destination_batch_id' => $fattening->id,
+        ];
+
+        $this->apiAs('POST', "/caravans/{$cows[0]->id}/gestation-diagnosis", $payload)
+            ->assertStatus(409)
+            ->assertJsonPath('animals.0.identification', $cows[0]->identification);
+        $this->assertSame($this->rodeo->id, (int) $cows[0]->fresh()->batch_id);
+        // The verdict was rolled back with the movement: the cow is asked about again.
+        $this->assertNotSame('EMPTY', $this->verdictOf($orderId, $cows[0]));
+
+        $this->withHeader('X-Confirm-Replacement-Release', '1')
+            ->apiAs('POST', "/caravans/{$cows[0]->id}/gestation-diagnosis", $payload)
+            ->assertStatus(200);
+
+        $cow = $cows[0]->fresh();
+        $this->assertSame($fattening->id, (int) $cow->batch_id);
+        $this->assertNull($cow->subcategory_id);
+        $this->assertSame('SENT_TO_FATTENING', CaravanCategoryChange::where('caravan_id', $cow->id)->value('cause'));
     }
 
     public function test_closing_in_service_requires_a_decision_on_the_bulls_and_the_empties_that_stay_with_them(): void
@@ -429,6 +505,24 @@ class ServiceOrderDiagnosisClosingTest extends VeterinaryTestCase
             'diagnosis_date' => $date,
             'empty_destination_batch_id' => $emptyBatch,
         ], fn ($value) => $value !== null))->assertStatus($expect);
+    }
+
+    /** @param Caravan[] $cows */
+    private function makeReplacementHeifers(array $cows): void
+    {
+        foreach ($cows as $cow) {
+            $cow->update(['category_id' => $this->heiferId(), 'subcategory_id' => $this->replacementId()]);
+        }
+    }
+
+    private function heiferId(): int
+    {
+        return (int) AnimalCategory::where('code', 'VAQUILLONA')->value('id');
+    }
+
+    private function replacementId(): int
+    {
+        return (int) AnimalSubcategory::where('category_id', $this->heiferId())->where('code', 'REPOSICION')->value('id');
     }
 
     private function verdictOf(int $orderId, Caravan $cow): string

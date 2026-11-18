@@ -46,6 +46,11 @@ use Illuminate\Support\Facades\DB;
  *    Free bulls in "Srv Torada Descanso": SRV-TR-06 never evaluated, SRV-TR-07 APT but excluded by
  *    the owner (RESTING), SRV-TR-08 UNFIT, SRV-TR-09 APT.
  *
+ *  - Replacement heifers to Invernada: "Srv Vaquillonas Entore" (Cría) holds SRV-VQ-01..06,
+ *    Vaquillona / Reposición, under SO-YYYY-906 with bull SRV-TR-11 withdrawn on 2026-09-15 and no
+ *    round yet. Sending an empty to "Srv Invernada Vacías" (Invernada), at the chute or when
+ *    closing, asks first: she stays a Vaquillona without the Reposición subcategory.
+ *
  * Idempotent: every run deletes its own orders and puts each animal back.
  *     php artisan tenants:seed --class=ServiceOnOperationalBatchTestSeeder
  */
@@ -78,10 +83,13 @@ class ServiceOnOperationalBatchTestSeeder extends Seeder
         $bullPaddock = $this->batch($companyId, 'Srv Torada Descanso');
         $aptitudeRodeo = $this->batch($companyId, 'Srv Rodeo Aptitud');
         $cullRodeo = $this->batch($companyId, 'Srv Rodeo Descarte');
+        $heiferRodeo = $this->batch($companyId, 'Srv Vaquillonas Entore');
+        $fatteningEmpties = $this->batch($companyId, 'Srv Invernada Vacías', 'INVERNADA');
 
         $batchIds = [
             $rodeo->id, $neighbour->id, $tactoRodeo->id, $waitingRodeo->id, $emptiesRodeo->id,
             $readyRodeo->id, $bullPaddock->id, $aptitudeRodeo->id, $cullRodeo->id,
+            $heiferRodeo->id, $fatteningEmpties->id,
         ];
         $this->reset($batchIds);
 
@@ -233,12 +241,29 @@ class ServiceOnOperationalBatchTestSeeder extends Seeder
         $this->bull($companyId, 'SRV-TR-08', $bullPaddock, $toro, 'UNFIT');
         $this->bull($companyId, 'SRV-TR-09', $bullPaddock, $toro);
 
+        // --- Replacement heifers whose empties may go to Invernada ---------------------------------
+        $vaquillona = $this->category('VAQUILLONA');
+        $reposicion = AnimalSubcategory::withoutGlobalScopes()->where('category_id', $vaquillona)->where('code', 'REPOSICION')->value('id');
+        $heifers = [];
+        for ($i = 1; $i <= 6; $i++) {
+            $heifers[] = $this->animal($companyId, sprintf('SRV-VQ-%02d', $i), $heiferRodeo, 'H', $vaquillona, $reposicion, 300 + $i);
+        }
+        $heiferBull = $this->bull($companyId, 'SRV-TR-11', $bullPaddock, $toro);
+        $heiferWithdrawal = '2026-09-15';
+        $heiferOrder = $this->order($companyId, $userId, $heiferRodeo, "SO-{$year}-906", 'BULLS_WITHDRAWN', '2026-06-15', $heiferWithdrawal, null);
+        ServiceOrder::withoutGlobalScopes()->whereKey($heiferOrder)->update(['actual_end_date' => $heiferWithdrawal]);
+        $this->serviceBull($companyId, $heiferOrder, $heiferBull, '2026-06-15', 'COMPLETED', $heiferWithdrawal);
+        $this->movement($companyId, $heiferBull, $heiferRodeo->id, $bullPaddock->id, $heiferWithdrawal, "Retiro total de torada por finalización de orden SO-{$year}-906");
+        foreach ($heifers as $heiferId) {
+            $this->exposure($companyId, $heiferOrder, $heiferId, '2026-06-15', $heiferWithdrawal, 'BULLS_WITHDRAWN');
+        }
+
         $weights = app(BatchWeightService::class);
         foreach ($batchIds as $batchId) {
             $weights->recalculateBatchWeight((int) $batchId, BatchWeightCause::MOVEMENT_IN);
         }
 
-        $this->command?->info('ServiceOnOperationalBatchTestSeeder: rodeos Srv listos (servicio en curso, tacto con toros en el lote, orden esperando tacto con dos rondas y rodeo listo para servicio).');
+        $this->command?->info('ServiceOnOperationalBatchTestSeeder: rodeos Srv listos (servicio en curso, tacto con toros en el lote, orden esperando tacto con dos rondas y rodeo listo para servicio, vaquillonas de reposición con vacías a Invernada).');
     }
 
     /**
@@ -261,15 +286,17 @@ class ServiceOnOperationalBatchTestSeeder extends Seeder
         ServiceOrder::withoutGlobalScopes()->whereIn('id', $orderIds)->delete();
         DB::table('caravan_movements')->whereIn('caravan_id', $caravanIds)->delete();
         DB::table('caravan_breeding_eligibility_changes')->whereIn('caravan_id', $caravanIds)->delete();
+        // A replacement heifer sent to Invernada left a category change: the rerun puts her back.
+        DB::table('caravan_category_changes')->whereIn('caravan_id', $caravanIds)->delete();
         DB::table('batch_weights')->whereIn('batch_id', $batchIds)->delete();
     }
 
-    private function batch(int $companyId, string $name): Batch
+    private function batch(int $companyId, string $name, string $activity = 'CRIA'): Batch
     {
         return Batch::withoutGlobalScopes()->updateOrCreate(
             ['company_id' => $companyId, 'name' => $name],
             [
-                'activity_id' => Activity::withoutGlobalScopes()->where('code', 'CRIA')->value('id'),
+                'activity_id' => Activity::withoutGlobalScopes()->where('code', $activity)->value('id'),
                 'batch_type_id' => BatchType::withoutGlobalScopes()->where('code', 'OPERATIONAL')->value('id'),
                 'is_confined' => false,
                 'is_active' => true,
