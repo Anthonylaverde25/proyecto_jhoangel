@@ -274,6 +274,13 @@ final class EntryOrderReceptionService
             ], []);
         }
 
+        // Nothing is received on head without their paper: it is attached first ("Cargar DTE").
+        if (!$dte->isDocumented()) {
+            throw new EntryDteValidationException('La recepción tiene datos para corregir.', [
+                $this->error('dte_id', 'DTE_REQUIRED', 'Falta el DT-e de este ingreso: cargalo con "Cargar DTE" antes de recibir. ' . EntryOrderDteEntity::REQUIRED_MESSAGE),
+            ], []);
+        }
+
         if ($sheet !== null && $sheet->getDteId() !== $dte->getId()) {
             $header[] = $this->error('receipt_sheet_id', 'SHEET_NOT_OF_DTE', "La hoja {$sheet->label()} no es del {$dte->label()}.");
         }

@@ -22,8 +22,9 @@ use App\Models\CaravanMovement;
  * (EntryOrderReceptionService). Category, sex and origin are the order's. Head in excess are not
  * an error: the DTE is loaded and an incident is raised. Every problem is reported at once.
  *
- * The paper is recommended, never required: head can move without it and it is attached later, on
- * that same group of head, reaching the caravans they already became.
+ * The paper is required: every movement of bovines is covered by its DT-e (Res. SENASA 841/2025).
+ * Head loaded without it before that rule are completed by attaching it later, on that same group
+ * of head, reaching the caravans they already became.
  *
  * Must run inside the transaction that saves the order: it leaves the DTE recorded on the order
  * for the repository to store.
@@ -150,22 +151,13 @@ final class EntryOrderDteService
         $header = [];
 
         if ($dto->headCount < 1) {
-            $header[] = $this->error('head_count', 'HEAD_COUNT_INVALID', $dto->dteNumber === null ? 'Indicá cuántas cabezas vienen.' : 'El DTE tiene que declarar al menos una cabeza.');
-        }
-
-        // Without the paper there is nothing else to check.
-        if ($dto->dteNumber === null) {
-            if ($header !== []) {
-                throw new EntryDteValidationException('El ingreso tiene datos para corregir.', $header, []);
-            }
-
-            return;
+            $header[] = $this->error('head_count', 'HEAD_COUNT_INVALID', 'El DTE tiene que declarar al menos una cabeza.');
         }
 
         $purchaseDate = $order->getTroop()->purchaseDate;
 
-        if ($dto->dteNumber === '') {
-            $header[] = $this->error('dte_number', 'DTE_NUMBER_MISSING', 'Falta el número de DTE.');
+        if ($dto->dteNumber === null || $dto->dteNumber === '') {
+            $header[] = $this->error('dte_number', 'DTE_REQUIRED', EntryOrderDteEntity::REQUIRED_MESSAGE);
         } elseif (($loadedIn = $this->repository->orderCodeOfDte($dto->dteNumber, $order->getCompanyId())) !== null) {
             $header[] = $this->error('dte_number', 'DTE_ALREADY_LOADED', "El DTE {$dto->dteNumber} ya está cargado en la orden {$loadedIn}.");
         }

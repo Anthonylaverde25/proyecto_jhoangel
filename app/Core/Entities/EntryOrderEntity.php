@@ -782,6 +782,14 @@ final class EntryOrderEntity
     ): EntryOrderReceiptSheetEntity {
         $dte = $this->findDte($dteId);
 
+        if (!$dte->isDocumented()) {
+            throw EntryOrderDomainException::invalid(
+                'Falta el DT-e de este ingreso: cargalo con "Cargar DTE" antes de emitir su hoja de recepción. ' . EntryOrderDteEntity::REQUIRED_MESSAGE,
+                'DTE_REQUIRED',
+                'dte_id'
+            );
+        }
+
         $open = $this->status->acceptsReception() && $dte->toIdentifyCount() > 0;
 
         if (!$open && $dte->getUncaravanedHeadCount() === 0) {

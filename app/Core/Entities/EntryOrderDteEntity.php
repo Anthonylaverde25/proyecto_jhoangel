@@ -67,7 +67,14 @@ final class EntryOrderDteEntity
     }
 
     /**
-     * Whether the paper was loaded. Without it the head move all the same, marked "Sin DTE".
+     * Why a head group without its paper cannot be received: every movement of bovines must be
+     * covered by a DT-e (Res. SENASA 841/2025, art. 16). Shared by every entry point.
+     */
+    public const REQUIRED_MESSAGE = 'El DT-e es obligatorio: todo movimiento de bovinos debe estar amparado por su DT-e (Res. SENASA 841/2025).';
+
+    /**
+     * Whether the paper was loaded. Head loaded without it before the DT-e became required stay
+     * "Sin DTE": nothing more is received on them until the paper is attached ("Cargar DTE").
      */
     public function isDocumented(): bool
     {
