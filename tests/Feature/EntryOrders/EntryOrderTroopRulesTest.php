@@ -35,9 +35,29 @@ class EntryOrderTroopRulesTest extends EntryOrderTestCase
             ->assertStatus(422)
             ->assertJsonPath('code', 'SEX_COUNTS_MISMATCH');
 
-        $this->createOrder(['male_count' => null, 'female_count' => null])
+        // One count without the other is half a declaration.
+        $this->createOrder(['male_count' => 20, 'female_count' => null])
             ->assertStatus(422)
             ->assertJsonPath('code', 'SEX_COUNTS_MISSING');
+    }
+
+    public function test_calves_may_come_without_their_sex_declared(): void
+    {
+        // 40 calves of both sexes, how many of each not told: each caravan says it at the chute.
+        $order = $this->createOrder(['male_count' => null, 'female_count' => null])->assertCreated()->json('order');
+        $this->assertSame('MIXED', $order['sex_composition']);
+        $this->assertNull($order['male_count']);
+
+        // Any number of males is received without an incident: nothing was declared to exceed.
+        $loaded = $this->loadDte($order['id'], 3);
+        $received = $this->receiveOn($loaded, [
+            ['caravana' => 'EO-SX-1', 'sex' => 'M', 'breed_position' => 1],
+            ['caravana' => 'EO-SX-2', 'sex' => 'M', 'breed_position' => 1],
+            ['caravana' => 'EO-SX-3', 'sex' => 'M', 'breed_position' => 1],
+        ]);
+
+        $this->assertArrayHasKey('incidents', $received);
+        $this->assertSame([], array_values(array_filter($received['incidents'], fn (array $i) => in_array($i['type'], ['EXCESS_MALES', 'EXCESS_FEMALES'], true))));
     }
 
     public function test_a_coat_must_belong_to_its_breed_and_pairs_do_not_repeat(): void

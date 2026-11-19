@@ -578,7 +578,8 @@ final class EntryOrderEntity
             );
         }
 
-        if ($this->troop->sexComposition === SexComposition::MIXED) {
+        // More of a sex than declared: only when the purchase said how many of each.
+        if ($this->troop->sexComposition === SexComposition::MIXED && !$this->troop->sexSplitUndeclared()) {
             $sexes = [
                 [AnimalSex::MALE->value, (int) $this->troop->maleCount, 'machos', EntryOrderIncidentType::EXCESS_MALES],
                 [AnimalSex::FEMALE->value, (int) $this->troop->femaleCount, 'hembras', EntryOrderIncidentType::EXCESS_FEMALES],

@@ -284,6 +284,12 @@ final readonly class EntryTroop
         }
     }
 
+    /** Both sexes declared without how many of each: the split is only known at the chute. */
+    public function sexSplitUndeclared(): bool
+    {
+        return $this->sexComposition === SexComposition::MIXED && $this->maleCount === null && $this->femaleCount === null;
+    }
+
     private function assertHeadAndSexes(): void
     {
         if ($this->sexComposition === null) {
@@ -302,9 +308,15 @@ final readonly class EntryTroop
             return;
         }
 
+        // Both sexes, but how many of each was not declared (calves bought without telling): each
+        // caravan says its sex when it is received.
+        if ($this->maleCount === null && $this->femaleCount === null) {
+            return;
+        }
+
         if ($this->maleCount === null || $this->femaleCount === null || $this->maleCount < 1 || $this->femaleCount < 1) {
             throw EntryOrderDomainException::invalid(
-                'Una tropa de ambos sexos declara cuántos machos y cuántas hembras trae, al menos uno de cada uno.',
+                'Una tropa de ambos sexos declara cuántos machos y cuántas hembras trae, al menos uno de cada uno, o ninguna de las dos cantidades.',
                 'SEX_COUNTS_MISSING',
                 'male_count'
             );
