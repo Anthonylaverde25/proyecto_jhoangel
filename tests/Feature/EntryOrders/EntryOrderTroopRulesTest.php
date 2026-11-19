@@ -94,9 +94,10 @@ class EntryOrderTroopRulesTest extends EntryOrderTestCase
 
     public function test_without_auction_the_user_writes_the_name(): void
     {
-        $this->createOrder(['auction_number' => null])
-            ->assertStatus(422)
-            ->assertJsonPath('code', 'BATCH_NAME_NEEDS_AUCTION');
+        // Without auction nor name the purchase is confirmed anyway: the reception names the batch.
+        $unnamed = $this->createOrder(['auction_number' => null])->assertCreated()->json('order');
+        $this->assertNull($unnamed['batch_name']);
+        $this->assertNull($unnamed['batch']);
 
         $order = $this->createOrder(['auction_number' => null, 'batch_name_mode' => 'CUSTOM', 'batch_name' => 'Compra Directa Pérez'])
             ->assertCreated()

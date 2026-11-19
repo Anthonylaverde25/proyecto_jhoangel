@@ -15,7 +15,8 @@ use App\Core\ValueObjects\EntryTroop;
  * Builds entry orders and confirms purchases. Shared by "Nueva orden de ingreso" (draft or
  * confirmed) and "Registrar ingreso" (confirmed and loaded with its DTE in the same transaction).
  * The animals go to the own batches the order declares; only what has no destination goes to a
- * transit batch, created when the purchase is confirmed — and only then is its name demanded.
+ * transit batch, created when the purchase is confirmed if it was named, or by the first reception
+ * that needs it, named after the order.
  *
  * Must run inside a transaction: the code and number are read with a lock, and confirming may
  * create the transit batch.
@@ -72,8 +73,8 @@ final class EntryOrderFactory
 
     /**
      * The name of the transit batch the order will carry: composed from the auction in AUTO mode,
-     * as written otherwise. Not demanded when every animal has a destination: there is no transit
-     * batch to name.
+     * as written otherwise. Never demanded: without one, the batch is named after the order when a
+     * reception creates it.
      *
      * @throws EntryOrderDomainException
      */
@@ -83,17 +84,9 @@ final class EntryOrderFactory
             return $dto->batchName;
         }
 
+        // Without an auction there is nothing to compose: the reception names it after the order.
         if ($troop->auctionNumber === null) {
-            // A draft can wait for the auction; confirming demands the name, if there is a batch to name.
-            if (!$dto->confirm || $dto->toDestinations()->coversAll($troop)) {
-                return null;
-            }
-
-            throw EntryOrderDomainException::invalid(
-                'El nombre automático se arma con la terminación de subasta: cargala o escribí un nombre.',
-                'BATCH_NAME_NEEDS_AUCTION',
-                'batch_name'
-            );
+            return null;
         }
 
         return EntryOrderBatchNamer::compose($troop->auctionNumber, $number);
@@ -101,8 +94,8 @@ final class EntryOrderFactory
 
     /**
      * Draft → awaiting DTE: the destinations are checked again (a batch may have been closed since
-     * the draft was saved) and, when some animal has none, the name of the transit batch too, which
-     * is created empty. Then the order is confirmed.
+     * the draft was saved). When some animal has none and the transit batch was named, it is created
+     * empty; unnamed, the first reception that needs it creates it. Then the order is confirmed.
      *
      * @return list<array{code: string, message: string}>
      *
@@ -113,7 +106,8 @@ final class EntryOrderFactory
         $order->assertReadyToConfirm();
         $this->destinationValidator->assertUsable($order->getDestinations()->batchIds());
 
-        if (!$order->needsTransitBatch()) {
+        // Unnamed, where the animals go is decided at the reception: the batch waits for it.
+        if (!$order->needsTransitBatch() || $order->getBatchName() === null) {
             $order->confirm(null);
 
             return [];
@@ -135,10 +129,24 @@ final class EntryOrderFactory
      */
     public function attachTransitBatchIfNeeded(EntryOrderEntity $order): array
     {
-        if (!$order->lacksTransitBatch()) {
+        return $order->lacksTransitBatch() ? $this->createTransitBatch($order) : [];
+    }
+
+    /**
+     * The transit batch of a confirmed order, created now if it does not exist yet: named as the
+     * purchase said, or after the order. Also when a reception sends animals there by its own choice.
+     *
+     * @return list<array{code: string, message: string}>
+     *
+     * @throws EntryOrderDomainException
+     */
+    public function createTransitBatch(EntryOrderEntity $order): array
+    {
+        if ($order->getBatchId() !== null) {
             return [];
         }
 
+        $order->nameTransitBatchAfterOrder();
         $warnings = $this->namer->check((string) $order->getBatchName(), $order->getTroop()->farmId);
         $order->attachTransitBatch($this->batchFactory->create($order));
 

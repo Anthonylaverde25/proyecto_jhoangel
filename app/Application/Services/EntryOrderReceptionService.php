@@ -51,8 +51,9 @@ use App\Models\Farm;
  * weighing of the animal; so does a line marked `weight_is_average` (its category's average,
  * given on screen).
  *
- * Each caravan goes to the batch its line and sex are sent to (the order's destinations), or to the
- * order's transit batch. One that enters an own batch directly takes that farm's RENSPA, keeps the
+ * Each caravan goes to the batch its line and sex are sent to (the order's destinations, which the
+ * reception itself may decide), or — distributed by animal at the chute — to the batch its line
+ * names; else to the order's transit batch, created by the first reception that needs it. One that enters an own batch directly takes that farm's RENSPA, keeps the
  * seller's in its provenance and has a single PURCHASE movement. Head confirmed by count are pending
  * in the batches they went to; a caravan written later for one of them enters with the day it
  * arrived, not the day it was written.
@@ -66,7 +67,8 @@ final class EntryOrderReceptionService
         private readonly BatchWeightService $batchWeightService,
         private readonly IBreedRepository $breedRepository,
         private readonly EntryOrderDestinationValidator $destinationValidator,
-        private readonly CaravanWeighingRecorder $weighingRecorder
+        private readonly CaravanWeighingRecorder $weighingRecorder,
+        private readonly EntryOrderFactory $orderFactory
     ) {
     }
 
@@ -78,7 +80,25 @@ final class EntryOrderReceptionService
      */
     public function receive(EntryOrderEntity $order, ReceiveDTO $dto, ?int $userId): array
     {
-        ['dte' => $dte, 'sheet' => $sheet, 'warnings' => $warnings, 'rows' => $rows] = $this->validate($order, $dto);
+        $redistributed = $this->decideDestinations($order, $dto);
+        // What has no destination goes to the transit batch: the first reception that needs it creates
+        // it — also one that sends animals there by its own choice.
+        // Distributed by animal, only what the reception itself sends there needs it.
+        $byAnimal = $dto->namedBatchIds() !== [] || $dto->wantsTransit();
+        $transitWarnings = match (true) {
+            $dto->wantsTransit() => $this->orderFactory->createTransitBatch($order),
+            $byAnimal => [],
+            default => $this->orderFactory->attachTransitBatchIfNeeded($order),
+        };
+        $dto = $dto->withTransitBatch($order->getBatchId());
+
+        // Distributed by animal: the own batches it names are checked like any destination.
+        $named = array_values(array_diff($dto->namedBatchIds(), [(int) $order->getBatchId()]));
+        $this->destinationValidator->assertUsable($named);
+        $receptionBatchIds = $dto->wantsTransit() && $order->getBatchId() !== null ? [...$named, $order->getBatchId()] : $named;
+
+        ['dte' => $dte, 'sheet' => $sheet, 'warnings' => $warnings, 'rows' => $rows] = $this->validate($order, $dto, $receptionBatchIds);
+        $warnings = [...$transitWarnings, ...$warnings];
 
         $origin = $this->origin($order, $dte);
         $targets = $this->targets($order, $rows);
@@ -103,7 +123,8 @@ final class EntryOrderReceptionService
             $dto->receivedHeadCount,
             array_map(fn (array $t) => $t['batch_id'], $targets),
             $dto->headsByBatch,
-            $dto->receivedAt
+            $dto->receivedAt,
+            $receptionBatchIds
         );
 
         foreach ($order->pendingCorrections() as $correction) {
@@ -145,6 +166,8 @@ final class EntryOrderReceptionService
             'warnings' => $warnings,
             'metadata' => [
                 'reception' => true,
+                'destinations_changed' => $redistributed,
+                'transit_batch_id' => $order->getBatchId(),
                 // Caravans created in each batch, by entry day: the ones whose weight is recalculated.
                 'batches' => array_values($arrivals),
                 'pending_by_batch' => $dte->getPendingByBatch(),
@@ -164,6 +187,24 @@ final class EntryOrderReceptionService
                 'arrival_findings' => self::findingCounts($animals),
             ],
         ];
+    }
+
+    /**
+     * Where the animals go, when the reception decides it: it becomes the order's distribution from
+     * now on, as "Editar distribución" does. What was received before stays where it is.
+     *
+     * @throws EntryOrderDomainException
+     */
+    private function decideDestinations(EntryOrderEntity $order, ReceiveDTO $dto): bool
+    {
+        if ($dto->destinations === null || $dto->destinations->equals($order->getDestinations())) {
+            return false;
+        }
+
+        $this->destinationValidator->assertUsable($dto->destinations->batchIds());
+        $order->redistribute($dto->destinations, null);
+
+        return true;
     }
 
     /**
@@ -204,7 +245,12 @@ final class EntryOrderReceptionService
 
         foreach ($rows as $row) {
             $sex = AnimalSex::from($troop->sexComposition?->inheritedSex()?->value ?? (string) $row['sex']);
-            $ids[] = $order->batchFor(self::categoryOf($troop, $row['category_position'], $sex), $sex);
+            // Distributed by animal, the line names its batch; otherwise the order's distribution says.
+            $ids[] = match (true) {
+                ($row['to_transit'] ?? false) && $order->getBatchId() !== null => (int) $order->getBatchId(),
+                ($row['batch_id'] ?? null) !== null => (int) $row['batch_id'],
+                default => $order->batchFor(self::categoryOf($troop, $row['category_position'], $sex), $sex),
+            };
         }
 
         $own = array_values(array_filter(array_unique($ids), fn (int $id) => $id !== $order->getBatchId()));
@@ -253,12 +299,14 @@ final class EntryOrderReceptionService
 
     /**
      * Every line checked, and its written breed, coat and category turned into the order's lines.
+     * `$receptionBatchIds`: the batches the reception names by itself, which may take head too.
      *
+     * @param list<int> $receptionBatchIds
      * @return array{dte: EntryOrderDteEntity, sheet: ?EntryOrderReceiptSheetEntity, warnings: list<array{code: string, message: string, row?: int}>, rows: list<array<string, mixed>>}
      *
      * @throws EntryDteValidationException
      */
-    private function validate(EntryOrderEntity $order, ReceiveDTO $dto): array
+    private function validate(EntryOrderEntity $order, ReceiveDTO $dto, array $receptionBatchIds = []): array
     {
         $troop = $order->getTroop();
         $header = [];
@@ -319,7 +367,7 @@ final class EntryOrderReceptionService
         }
 
         if ($byHead && $dto->receivedHeadCount > 0) {
-            $possible = $order->possibleBatchIds();
+            $possible = array_values(array_unique([...$order->possibleBatchIds(), ...$receptionBatchIds]));
             $split = array_filter($dto->headsByBatch, fn (int $count) => $count > 0);
 
             if ($split === [] && count($possible) > 1) {

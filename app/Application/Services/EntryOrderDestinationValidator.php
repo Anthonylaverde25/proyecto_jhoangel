@@ -7,14 +7,19 @@ namespace App\Application\Services;
 use App\Core\Entities\BatchEntity;
 use App\Core\Exceptions\EntryOrderDomainException;
 use App\Core\Interfaces\IBatchRepository;
+use App\Core\ValueObjects\TerminalBatchTypes;
 
 /**
- * The batches an entry order sends its animals to: each one has to be an own batch, active. Checked
- * when the destinations are declared and again at every reception, since a batch can be closed in
- * the days the troop takes to arrive.
+ * The batches an entry order sends its animals to: each one has to be an own batch, active and
+ * productive — never the death or exit batch, nor the reserve of set-apart animals. Checked when the
+ * destinations are declared and again at every reception, since a batch can be closed in the days
+ * the troop takes to arrive.
  */
 final class EntryOrderDestinationValidator
 {
+    /** The batch of animals set apart: not a place a purchase is sent to. */
+    private const RESERVE = 'RESERVE';
+
     public function __construct(private readonly IBatchRepository $batches)
     {
     }
@@ -56,6 +61,14 @@ final class EntryOrderDestinationValidator
             throw EntryOrderDomainException::invalid(
                 "El lote {$batch->getName()} es de un proveedor: el destino tiene que ser un lote propio." . $after,
                 $code('DESTINATION_NOT_OWN'),
+                'destinations'
+            );
+        }
+
+        if (TerminalBatchTypes::contains($batch->getBatchTypeCode()) || $batch->getBatchTypeCode() === self::RESERVE) {
+            throw EntryOrderDomainException::invalid(
+                "El lote {$batch->getName()} es administrativo: la hacienda comprada entra a un lote productivo." . $after,
+                $code('DESTINATION_NOT_PRODUCTIVE'),
                 'destinations'
             );
         }

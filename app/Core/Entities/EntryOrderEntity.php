@@ -23,15 +23,16 @@ use DateTimeInterface;
  * (DTE) declares how many head are on their way, and the caravans only exist once each animal is
  * received — written down on an ING-03 sheet at the chute or by hand.
  *
- * The DTE is recommended, never required: head can move with the paper still to come (a DTE
- * without number nor date). The order follows its course marked "Sin DTE" until it is loaded.
+ * Nothing is received without its DTE (Res. SENASA 841/2025): older head recorded with the paper
+ * still to come (a DTE without number nor date) stay marked "Sin DTE" until it is loaded.
  *
  * Once confirmed the status is never set by hand: it tells what the order is waiting for —
  * documents (AWAITING_DTE) or animals (IN_TRANSIT) — and follows the DTEs and receptions.
  * Whatever does not match the purchase is raised as an incident and never blocks the order.
  *
- * Its animals go to own batches declared by category line and sex (its destinations), and what no
- * destination takes goes to its transit batch, which only exists when something needs it.
+ * Its animals go to own batches declared by category line and sex (its destinations), declared with
+ * the purchase or at the reception, and what no destination takes goes to its transit batch, which
+ * only exists when something needs it.
  */
 final class EntryOrderEntity
 {
@@ -194,8 +195,8 @@ final class EntryOrderEntity
 
     /**
      * Changes where the animals go from now on. Animals already received stay where they are.
-     * When something is left without a destination and the order has no transit batch yet, it
-     * needs a name for it (the factory creates it with attachTransitBatch()).
+     * What is left without a destination goes to the transit batch, created by the reception that
+     * first needs it (named as given here, or after the order).
      *
      * @throws EntryOrderDomainException
      */
@@ -221,13 +222,6 @@ final class EntryOrderEntity
             $this->batchNameMode = BatchNameMode::CUSTOM;
         }
 
-        if ($this->status !== EntryOrderStatus::DRAFT && $this->needsTransitBatch() && $this->batchId === null && $this->batchName === null) {
-            throw EntryOrderDomainException::invalid(
-                'Quedan animales sin destino: van a un lote de tránsito, que necesita un nombre.',
-                'TRANSIT_BATCH_NAME_MISSING',
-                'transit_batch_name'
-            );
-        }
     }
 
     /**
@@ -239,8 +233,8 @@ final class EntryOrderEntity
     }
 
     /**
-     * The transit batch created after the purchase was confirmed, when a redistribution left
-     * animals without a destination.
+     * The transit batch created after the purchase was confirmed: by a redistribution that left
+     * animals without a destination, or by the first reception that needs it.
      */
     public function attachTransitBatch(int $batchId): void
     {
@@ -248,8 +242,20 @@ final class EntryOrderEntity
     }
 
     /**
-     * A draft may lack anything but its origin. Closing the purchase needs the whole troop, valid
-     * destinations and, when some animal has none, the name of the transit batch it creates.
+     * The transit batch is about to be created without a name given at the purchase: it takes the
+     * order's code ("Tránsito EN-20261119-0001"), which no other batch has.
+     */
+    public function nameTransitBatchAfterOrder(): void
+    {
+        if ($this->batchName === null) {
+            $this->batchName = "Tránsito {$this->code}";
+            $this->batchNameMode = BatchNameMode::CUSTOM;
+        }
+    }
+
+    /**
+     * A draft may lack anything but its origin. Closing the purchase needs the whole troop and valid
+     * destinations. Where the animals go may be left to the reception ("Definir al recibir").
      *
      * @throws EntryOrderDomainException
      */
@@ -263,18 +269,11 @@ final class EntryOrderEntity
         $this->troop->assertComplete($this->kind === TransferOrderKind::REGISTERED);
         $this->destinations->assertValid($this->troop);
 
-        if ($this->batchName === null && $this->needsTransitBatch()) {
-            throw EntryOrderDomainException::invalid(
-                'El lote necesita un nombre. Si la compra es de una subasta, cargá la terminación y se sugiere solo.',
-                'BATCH_NAME_MISSING',
-                'batch_name'
-            );
-        }
     }
 
     /**
-     * Draft → awaiting DTE. The purchase is closed. Its transit batch exists, empty, only when some
-     * animal has no destination.
+     * Draft → awaiting DTE. The purchase is closed. When some animal has no destination, its transit
+     * batch is created now if it was named, or else by the first reception that needs it.
      *
      * @throws EntryOrderDomainException
      */
@@ -282,8 +281,8 @@ final class EntryOrderEntity
     {
         $this->assertReadyToConfirm();
 
-        if (($transitBatchId !== null) !== $this->needsTransitBatch()) {
-            throw new \LogicException('A transit batch is created exactly when some animal has no destination.');
+        if ($transitBatchId !== null && !$this->needsTransitBatch()) {
+            throw new \LogicException('A transit batch is only created when some animal has no destination.');
         }
 
         $this->batchId = $transitBatchId;
@@ -483,6 +482,8 @@ final class EntryOrderEntity
      * @param EntryOrderAnimalEntity[] $animals
      * @param list<int> $caravanBatchIds the batch each animal was created in, in the same order
      * @param array<int, int> $headsByBatch batch id → head counted that went there
+     * @param list<int> $receptionBatchIds batches the reception named by itself (distributed by
+     *        animal), already checked: they take head too, beyond the order's distribution
      * @return EntryOrderIncidentEntity[] the incidents this reception raised
      *
      * @throws EntryOrderDomainException
@@ -497,7 +498,8 @@ final class EntryOrderEntity
         ?int $receivedHeads = null,
         array $caravanBatchIds = [],
         array $headsByBatch = [],
-        ?string $receivedAt = null
+        ?string $receivedAt = null,
+        array $receptionBatchIds = []
     ): array {
         if (!in_array($dte, $this->dtes, true)) {
             throw EntryOrderDomainException::invalid('El DTE no pertenece a esta orden.', 'DTE_NOT_IN_ORDER', 'dte_id');
@@ -523,7 +525,7 @@ final class EntryOrderEntity
         ];
 
         if ($receivedHeads !== null) {
-            $dte->countHeads($receivedHeads, $this->splitOfHeads($receivedHeads, $headsByBatch), $receivedAt ?? (new DateTimeImmutable())->format('Y-m-d'));
+            $dte->countHeads($receivedHeads, $this->splitOfHeads($receivedHeads, $headsByBatch, $receptionBatchIds), $receivedAt ?? (new DateTimeImmutable())->format('Y-m-d'));
         }
 
         // A caravan first identifies a head already received; only the rest is a new head.
@@ -606,13 +608,14 @@ final class EntryOrderEntity
      * The batches the head counted went to: as declared, or all to the only batch possible.
      *
      * @param array<int, int> $headsByBatch
+     * @param list<int> $receptionBatchIds
      * @return array<int, int>
      *
      * @throws EntryOrderDomainException
      */
-    private function splitOfHeads(int $receivedHeads, array $headsByBatch): array
+    private function splitOfHeads(int $receivedHeads, array $headsByBatch, array $receptionBatchIds = []): array
     {
-        $possible = $this->possibleBatchIds();
+        $possible = array_values(array_unique([...$this->possibleBatchIds(), ...$receptionBatchIds]));
         $headsByBatch = array_filter($headsByBatch, fn (int $count) => $count > 0);
 
         if ($headsByBatch === []) {

@@ -14,8 +14,9 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * "Editar distribución": changes where the animals of an order go from now on, while it still
- * receives animals. The ones already received stay where they are (a transfer moves them). When
- * something is left without a destination and the order has no transit batch, it is created.
+ * receives animals. The ones already received stay where they are (a transfer moves them). What is
+ * left without a destination goes to the transit batch: created now if it is named, or else by the
+ * reception that first needs it.
  */
 final class RedistributeEntryOrderUseCase
 {
@@ -38,7 +39,8 @@ final class RedistributeEntryOrderUseCase
 
             $this->destinationValidator->assertUsable($dto->destinations->batchIds());
             $order->redistribute($dto->destinations, $dto->transitBatchName);
-            $warnings = $this->factory->attachTransitBatchIfNeeded($order);
+            // A transit batch named here is created now; unnamed, the reception that needs it does.
+            $warnings = $order->getBatchName() !== null ? $this->factory->attachTransitBatchIfNeeded($order) : [];
 
             $saved = $this->repository->save($order, $userId, 'Distribución de la hacienda actualizada', [
                 'action' => 'destinations_changed',

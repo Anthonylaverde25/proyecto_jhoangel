@@ -33,7 +33,10 @@ final class ReceiveEntryOrderRequest extends FormRequest
             'received_head_count' => 'nullable|integer|min:0|max:5000',
             // The head counted that went to each batch, when they went to more than one.
             'heads_by_batch' => 'nullable|array|max:20',
-            'heads_by_batch.*.batch_id' => 'required|integer',
+            // Without batch_id: the transit batch, which the reception may create.
+            'heads_by_batch.*.batch_id' => 'nullable|integer',
+            // Where the animals go, decided at the reception: the order's distribution from now on.
+            ...StoreEntryOrderRequest::destinationRules(),
             'heads_by_batch.*.head_count' => 'required|integer|min:0|max:5000',
             // The SENASA TRI its caravans were read from, if one was attached.
             'tri_number' => 'nullable|string|max:40',
@@ -57,6 +60,9 @@ final class ReceiveEntryOrderRequest extends FormRequest
             "{$prefix}animals" => 'present|array|max:5000',
             "{$prefix}animals.*.caravana" => 'present|nullable|string|max:30',
             "{$prefix}animals.*.sex" => 'nullable|string|max:1',
+            // Distributed by animal at the chute: its own batch, or the transit batch.
+            "{$prefix}animals.*.batch_id" => 'nullable|integer',
+            "{$prefix}animals.*.to_transit" => 'nullable|boolean',
             "{$prefix}animals.*.breed_position" => 'nullable|integer|min:1|max:10',
             "{$prefix}animals.*.category_position" => 'nullable|integer|min:1|max:10',
             "{$prefix}animals.*.weight" => 'nullable|numeric|max:2000',

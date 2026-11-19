@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace Tests\Feature\EntryOrders;
 
 use App\Models\Batch;
+use App\Models\BatchType;
 use App\Models\Caravan;
 use App\Models\CaravanMovement;
 
 /**
- * Where the animals of a purchase go, declared on the order by category line and sex: they enter
- * the own batches directly when they are received, and only what has no destination goes to a
- * transit batch, created when the purchase is confirmed.
+ * Where the animals of a purchase go, declared on the order by category line and sex — with the
+ * purchase or at the reception: they enter the own batches directly when they are received, and
+ * only what has no destination goes to a transit batch, created at the purchase when it is named,
+ * or else by the first reception that needs it, named after the order.
  */
 class EntryOrderDestinationTest extends EntryOrderTestCase
 {
@@ -121,11 +123,8 @@ class EntryOrderDestinationTest extends EntryOrderTestCase
     {
         $males = $this->ownBatch('Recría Macho 2026');
 
-        // Only the male calves have a destination: female calves and heifers need the transit batch, and its name.
-        $this->store($this->mixedTroop([$this->destination(1, $males->id, 'M')], ['batch_name_mode' => 'CUSTOM', 'batch_name' => null]))
-            ->assertStatus(422)
-            ->assertJsonPath('code', 'BATCH_NAME_MISSING');
-
+        // Only the male calves have a destination: female calves and heifers go to the transit batch,
+        // named with the purchase (from the auction), so it is created now.
         $order = $this->store($this->mixedTroop([$this->destination(1, $males->id, 'M')]))->assertCreated()->json('order');
 
         $this->assertNotNull($order['batch']);
@@ -217,10 +216,14 @@ class EntryOrderDestinationTest extends EntryOrderTestCase
         $order = $this->store($this->mixedTroop([$this->destination(1, $own->id), $this->destination(2, $own->id)], ['auction_number' => null]))->json('order');
         $this->assertNull($order['batch_name']);
 
-        $this->apiAs('PUT', "/entry-orders/{$order['id']}/destinations", ['destinations' => [$this->destination(1, $own->id)]])
-            ->assertStatus(422)
-            ->assertJsonPath('code', 'TRANSIT_BATCH_NAME_MISSING');
+        // Unnamed, the transit batch waits for the reception that needs it.
+        $unnamed = $this->apiAs('PUT', "/entry-orders/{$order['id']}/destinations", ['destinations' => [$this->destination(1, $own->id)]])
+            ->assertOk()
+            ->json('order');
+        $this->assertNull($unnamed['batch']);
+        $this->assertTrue($unnamed['needs_transit_batch']);
 
+        // Named, it is created at once.
         $redistributed = $this->apiAs('PUT', "/entry-orders/{$order['id']}/destinations", [
             'destinations' => [$this->destination(1, $own->id)],
             'transit_batch_name' => 'Tránsito vaquillonas',
@@ -228,6 +231,134 @@ class EntryOrderDestinationTest extends EntryOrderTestCase
 
         $this->assertSame('Tránsito vaquillonas', $redistributed['batch']['name']);
         $this->assertTrue($redistributed['needs_transit_batch']);
+    }
+
+    public function test_the_destination_can_be_left_to_the_reception(): void
+    {
+        $males = $this->ownBatch('Recría Machos');
+        $females = $this->ownBatch('Recría Hembras');
+        $batchesBefore = Batch::count();
+
+        // "Definir al recibir": no destination and no name, and no transit batch is created yet.
+        $order = $this->store($this->mixedTroop([], ['auction_number' => null]))->assertCreated()->json('order');
+        $this->assertSame('AWAITING_DTE', $order['status']);
+        $this->assertNull($order['batch']);
+        $this->assertSame($batchesBefore, Batch::count());
+
+        // The reception decides: calves by sex, heifers with the females. It becomes the order's distribution.
+        $loaded = $this->loadDte($order['id'], 3);
+        $received = $this->receiveOn($loaded, [
+            ['caravana' => 'EO-DR-1', 'sex' => 'M', 'breed_position' => 1],
+            ['caravana' => 'EO-DR-2', 'sex' => 'H', 'breed_position' => 1, 'category_position' => 1],
+            ['caravana' => 'EO-DR-3', 'sex' => 'H', 'breed_position' => 1, 'category_position' => 2],
+        ], 0, ['destinations' => [
+            $this->destination(1, $males->id, 'M'),
+            $this->destination(1, $females->id, 'H'),
+            $this->destination(2, $females->id),
+        ]]);
+
+        $this->assertSame($males->id, (int) Caravan::where('identification', 'EO-DR-1')->value('batch_id'));
+        $this->assertSame($females->id, (int) Caravan::where('identification', 'EO-DR-2')->value('batch_id'));
+        $this->assertSame($females->id, (int) Caravan::where('identification', 'EO-DR-3')->value('batch_id'));
+        $this->assertCount(3, $received['destinations']);
+        $this->assertNull($received['batch']);
+        $this->assertSame($batchesBefore, Batch::count());
+    }
+
+    public function test_the_first_reception_that_needs_the_transit_batch_creates_it_after_the_order(): void
+    {
+        $males = $this->ownBatch('Recría Machos');
+        $order = $this->store($this->mixedTroop([$this->destination(1, $males->id, 'M')], ['auction_number' => null]))->json('order');
+        $this->assertNull($order['batch']);
+
+        // By count: the head without destination are declared for the transit batch, which does not exist yet.
+        $loaded = $this->loadDte($order['id'], 5);
+        $received = $this->receive($order['id'], [
+            'dte_id' => $loaded['dtes'][0]['id'],
+            'received_head_count' => 5,
+            'heads_by_batch' => [
+                ['batch_id' => $males->id, 'head_count' => 2],
+                ['batch_id' => null, 'head_count' => 3],
+            ],
+        ])->assertOk()->json('order');
+
+        $this->assertSame("Tránsito {$order['code']}", $received['batch']['name']);
+        $pending = [];
+        foreach ($received['dtes'][0]['pending_by_batch'] as $line) {
+            $pending[$line['batch']['id']] = $line['head_count'];
+        }
+        $this->assertSame([$males->id => 2, $received['batch']['id'] => 3], $pending);
+
+        // A caravan of a female calf identifies one of those head, in the transit batch.
+        $this->receiveOn($received, [['caravana' => 'EO-TB-1', 'sex' => 'H', 'breed_position' => 1, 'category_position' => 1]]);
+        $this->assertSame($received['batch']['id'], (int) Caravan::where('identification', 'EO-TB-1')->value('batch_id'));
+    }
+
+    public function test_the_reception_distributes_by_animal_even_one_category(): void
+    {
+        $rearing = $this->ownBatch('Recría Machos');
+        $fattening = $this->ownBatch('Invernada');
+        // One line, one sex: no rule can split it. The chute decides animal by animal.
+        $order = $this->store($this->troop(['sex_composition' => 'MALE', 'male_count' => null, 'female_count' => null, 'auction_number' => null, 'destinations' => []]))->json('order');
+        $loaded = $this->loadDte($order['id'], 4);
+
+        $received = $this->receive($order['id'], [
+            'dte_id' => $loaded['dtes'][0]['id'],
+            'received_head_count' => 4,
+            'animals' => [
+                ['caravana' => 'EO-PA-1', 'breed_position' => 1, 'batch_id' => $rearing->id],
+                ['caravana' => 'EO-PA-2', 'breed_position' => 1, 'batch_id' => $fattening->id],
+            ],
+            // The caravans' batches plus the two head without caravan: one to each batch.
+            'heads_by_batch' => [
+                ['batch_id' => $rearing->id, 'head_count' => 2],
+                ['batch_id' => $fattening->id, 'head_count' => 2],
+            ],
+        ])->assertOk()->json('order');
+
+        $this->assertSame($rearing->id, (int) Caravan::where('identification', 'EO-PA-1')->value('batch_id'));
+        $this->assertSame($fattening->id, (int) Caravan::where('identification', 'EO-PA-2')->value('batch_id'));
+        // Distributed by animal is not a rule: the order keeps no destination, and needs no transit batch.
+        $this->assertSame([], $received['destinations']);
+        $this->assertNull($received['batch']);
+
+        // Identifying later, each caravan says which of the batches its head went to.
+        $this->receiveOn($received, [['caravana' => 'EO-PA-3', 'breed_position' => 1, 'batch_id' => $fattening->id]]);
+        $this->assertSame($fattening->id, (int) Caravan::where('identification', 'EO-PA-3')->value('batch_id'));
+
+        // A batch the reception names is checked like any destination.
+        $closed = $this->ownBatch('Cerrado', false);
+        $this->receive($order['id'], [
+            'dte_id' => $loaded['dtes'][0]['id'],
+            'animals' => [['caravana' => 'EO-PA-4', 'breed_position' => 1, 'batch_id' => $closed->id]],
+        ])->assertStatus(422)->assertJsonPath('code', 'DESTINATION_INACTIVE');
+    }
+
+    public function test_an_animal_sent_to_transit_by_choice_creates_it(): void
+    {
+        $own = $this->ownBatch('Recría Machos');
+        $order = $this->store($this->troop(['sex_composition' => 'MALE', 'male_count' => null, 'female_count' => null, 'auction_number' => null, 'destinations' => [$this->destination(1, $own->id)]]))->json('order');
+        $this->assertNull($order['batch']);
+        $loaded = $this->loadDte($order['id'], 2);
+
+        $received = $this->receiveOn($loaded, [
+            ['caravana' => 'EO-TC-1', 'breed_position' => 1],
+            ['caravana' => 'EO-TC-2', 'breed_position' => 1, 'to_transit' => true],
+        ]);
+
+        $this->assertSame($own->id, (int) Caravan::where('identification', 'EO-TC-1')->value('batch_id'));
+        $this->assertSame("Tránsito {$order['code']}", $received['batch']['name']);
+        $this->assertSame($received['batch']['id'], (int) Caravan::where('identification', 'EO-TC-2')->value('batch_id'));
+    }
+
+    public function test_an_administrative_batch_is_not_a_destination(): void
+    {
+        $type = BatchType::firstOrCreate(['code' => 'INTERNAL_DEATH'], ['name' => 'Internal Death', 'is_active' => true, 'is_selectable' => true]);
+        $deaths = Batch::create(['company_id' => $this->company->id, 'name' => 'Lote de Muertes', 'farm_id' => null, 'is_active' => true, 'batch_type_id' => $type->id]);
+
+        $this->store($this->mixedTroop([$this->destination(1, $deaths->id)]))
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'DESTINATION_NOT_PRODUCTIVE');
     }
 
     public function test_a_draft_that_stops_being_mixed_drops_the_destination_of_the_sex_it_no_longer_brings(): void
