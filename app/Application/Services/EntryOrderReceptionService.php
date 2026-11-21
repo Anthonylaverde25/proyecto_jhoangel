@@ -105,11 +105,16 @@ final class EntryOrderReceptionService
         $dates = $this->entryDates($dte, $dto, $targets);
         $animals = [];
         $otherBreed = [];
+        $crossBreed = [];
         foreach ($rows as $i => $row) {
             $animals[] = $this->enter($order, $dte, $row, $origin, $dto, $userId, $sheet, $targets[$i], $dates[$i]);
 
             if ($row['other_breed'] !== null) {
                 $otherBreed[$row['caravana']] = $row['other_breed']['label'];
+            }
+
+            if (($row['cross_breed'] ?? null) !== null) {
+                $crossBreed[$row['caravana']] = $row['cross_breed'];
             }
         }
 
@@ -130,7 +135,7 @@ final class EntryOrderReceptionService
         foreach ($order->pendingCorrections() as $correction) {
             $warnings[] = [
                 'code' => 'PENDING_SPLIT_CORRECTED',
-                'message' => "Una caravana de {$this->batchLabel($correction['batch_id'], $targets)} identificó una cabeza que se había anotado en otro lote "
+                'message' => 'Una caravana ' . self::ofBatch($this->batchLabel($correction['batch_id'], $targets)) . " identificó una cabeza que se había anotado en otro lote "
                     . "({$correction['dte_label']}): el reparto declarado al recibir no era exacto y se corrigió.",
             ];
         }
@@ -138,6 +143,10 @@ final class EntryOrderReceptionService
 
         if ($otherBreed !== []) {
             $incidents[] = $order->reportBreedMismatch($dte, $otherBreed, $sheet?->label(), $userId);
+        }
+
+        if ($crossBreed !== []) {
+            $incidents[] = $order->reportBreedOfOtherCategory($dte, $crossBreed, $sheet?->label(), $userId);
         }
 
         foreach ($incidents as $incident) {
@@ -281,6 +290,12 @@ final class EntryOrderReceptionService
             fn (array $step) => $step['identifies'] ? (string) $dte->getHeadsReceivedAt() : $dto->receivedAt,
             $dte->identificationOf(array_map(fn (array $t) => $t['batch_id'], $targets))
         );
+    }
+
+    /** "del lote Recría", "de otro lote": Spanish contracts "de el" into "del". */
+    private static function ofBatch(string $label): string
+    {
+        return str_starts_with($label, 'el ') ? 'del ' . substr($label, 3) : "de {$label}";
     }
 
     /**
@@ -482,7 +497,31 @@ final class EntryOrderReceptionService
             } elseif ($row['breed_position'] !== null && !isset($breeds[$row['breed_position']])) {
                 $rows[] = $this->rowError($i, 'breed_position', 'BREED_UNKNOWN', 'La orden no declara esa raza.');
             } elseif ($row['breed_position'] === null && $troop->hasSeveralBreeds()) {
-                $warnings[] = ['row' => $i, 'code' => 'BREED_UNDECLARED', 'message' => "La caravana {$tag} queda sin raza declarada."];
+                // A line with a breed of its own: the caravan is of it, nothing to ask.
+                $line = $sex !== null ? self::categoryOf($troop, $row['category_position'], $sex) : null;
+                $forLine = $line !== null ? $troop->breedsForLine($line->getPosition()) : [];
+
+                if (count($forLine) === 1) {
+                    $row['breed_position'] = (int) array_key_first($forLine);
+                } else {
+                    $warnings[] = ['row' => $i, 'code' => 'BREED_UNDECLARED', 'message' => "La caravana {$tag} queda sin raza declarada."];
+                }
+            }
+
+            // A breed the purchase declared for another category: received as it is, and reported.
+            $row['cross_breed'] = null;
+            if ($row['breed_position'] !== null && isset($breeds[$row['breed_position']]) && $sex !== null) {
+                $line = self::categoryOf($troop, $row['category_position'], $sex);
+                $breed = $breeds[$row['breed_position']];
+
+                if ($line !== null && !$breed->appliesTo($line->getPosition())) {
+                    $row['cross_breed'] = "{$breed->getLabel()} en {$line->getCategoryName()}";
+                    $warnings[] = [
+                        'row' => $i,
+                        'code' => 'BREED_NOT_OF_CATEGORY',
+                        'message' => "La caravana {$tag} es {$line->getCategoryName()} {$breed->getLabel()}: la compra declaró esa raza para otra categoría. Se recibe así y queda una novedad.",
+                    ];
+                }
             }
 
             $weight = $row['weight'];

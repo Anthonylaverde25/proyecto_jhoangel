@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Application\Services;
 
+use App\Core\Entities\EntryOrderBreedEntity;
 use App\Core\Entities\EntryOrderCategoryEntity;
 use App\Core\Enums\SexComposition;
 use App\Core\Exceptions\EntryOrderDomainException;
 use App\Core\ValueObjects\EntryTroop;
 use App\Models\AnimalCategory;
 use App\Models\Breed;
+use App\Models\Color;
 use App\Models\Farm;
 use App\Models\Partner;
 use Illuminate\Support\Facades\DB;
@@ -22,8 +24,9 @@ use Illuminate\Support\Facades\DB;
 final class EntryOrderValidator
 {
     /**
-     * The troop, valid, with the name and sex of each category: what a reception in the same
-     * operation ("Registrar ingreso") reads to tell each animal's category.
+     * The troop, valid, with the name and sex of each category and the name of each breed: what a
+     * reception in the same operation ("Registrar ingreso") reads to tell each animal's category
+     * and to word its incidents.
      *
      * @throws EntryOrderDomainException
      */
@@ -31,9 +34,7 @@ final class EntryOrderValidator
     {
         $this->assertOrigin($troop, $companyId);
         $troop = $this->assertCategories($troop);
-        $this->assertBreeds($troop);
-
-        return $troop;
+        return $this->assertBreeds($troop);
     }
 
     private function assertOrigin(EntryTroop $troop, int $companyId): void
@@ -134,14 +135,28 @@ final class EntryOrderValidator
         return $troop->withCategories($described);
     }
 
-    private function assertBreeds(EntryTroop $troop): void
+    private function assertBreeds(EntryTroop $troop): EntryTroop
     {
+        $described = [];
+
         foreach ($troop->breeds as $line) {
             $breed = Breed::find($line->getBreedId());
 
             if ($breed === null) {
                 throw EntryOrderDomainException::invalid("La raza {$line->getLetter()} no existe.", 'BREED_INVALID', 'breeds');
             }
+
+            $color = $line->getColorId() !== null ? Color::find($line->getColorId()) : null;
+            $described[] = new EntryOrderBreedEntity(
+                id: $line->getId(),
+                position: $line->getPosition(),
+                breedId: $line->getBreedId(),
+                colorId: $line->getColorId(),
+                breedName: (string) $breed->name,
+                colorName: $color?->name,
+                categoryPosition: $line->getCategoryPosition(),
+                headCount: $line->getHeadCount()
+            );
 
             if ($line->getColorId() === null) {
                 continue;
@@ -160,5 +175,7 @@ final class EntryOrderValidator
                 );
             }
         }
+
+        return $troop->withBreeds($described);
     }
 }

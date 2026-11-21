@@ -67,6 +67,8 @@ final readonly class EntryTroop
 
     /**
      * Everything a confirmed purchase declares. The first thing missing is reported on its field.
+     * The troop's condition, "sabe comer" and tick vaccination are optional: the screen no longer
+     * asks them, and a scanned ING-02 sheet still records them when marked.
      * An entry registered once the animals arrived does not need the estimated weight: they are
      * weighed at the chute, one by one or by category, and that is what is recorded.
      *
@@ -90,9 +92,6 @@ final readonly class EntryTroop
 
         $missing = [
             'sex_composition' => [$this->sexComposition, 'Indicá si la tropa es de machos, hembras o ambos.'],
-            'condition' => [$this->condition, 'Indicá el estado de la tropa.'],
-            'knows_to_eat' => [$this->knowsToEat, 'Indicá si la tropa sabe comer.'],
-            'tick_vaccinated' => [$this->tickVaccinated, 'Indicá si la tropa está vacunada contra la garrapata.'],
         ];
 
         if (!$weighedAtReception) {
@@ -108,6 +107,8 @@ final readonly class EntryTroop
         if ($this->breeds === []) {
             throw EntryOrderDomainException::invalid('Declará al menos una raza. Hace falta para confirmar la compra.', 'TROOP_INCOMPLETE', 'breeds');
         }
+
+        $this->assertBreedHeads(complete: true);
     }
 
     public function isComplete(): bool
@@ -135,6 +136,17 @@ final readonly class EntryTroop
         ksort($byPosition);
 
         return $byPosition;
+    }
+
+    /**
+     * The breeds an animal of this category line may be of: the line's own and the whole troop's.
+     * Without a line, every breed.
+     *
+     * @return EntryOrderBreedEntity[] keyed by position
+     */
+    public function breedsForLine(?int $linePosition): array
+    {
+        return array_filter($this->breedsByPosition(), fn (EntryOrderBreedEntity $b) => $b->appliesTo($linePosition));
     }
 
     /**
@@ -167,6 +179,39 @@ final readonly class EntryTroop
             responsable: $this->responsable,
             observations: $this->observations,
             breeds: $this->breeds
+        );
+    }
+
+    /**
+     * The same troop with these breed lines: the same breeds, described (their names).
+     *
+     * @param EntryOrderBreedEntity[] $breeds
+     *
+     * @throws EntryOrderDomainException
+     */
+    public function withBreeds(array $breeds): self
+    {
+        return new self(
+            providerId: $this->providerId,
+            farmId: $this->farmId,
+            auctionNumber: $this->auctionNumber,
+            categories: $this->categories,
+            sexComposition: $this->sexComposition,
+            maleCount: $this->maleCount,
+            femaleCount: $this->femaleCount,
+            condition: $this->condition,
+            ageMinMonths: $this->ageMinMonths,
+            ageMaxMonths: $this->ageMaxMonths,
+            knowsToEat: $this->knowsToEat,
+            tickVaccinated: $this->tickVaccinated,
+            shrinkPercent: $this->shrinkPercent,
+            estimatedWeight: $this->estimatedWeight,
+            minWeight: $this->minWeight,
+            maxWeight: $this->maxWeight,
+            purchaseDate: $this->purchaseDate,
+            responsable: $this->responsable,
+            observations: $this->observations,
+            breeds: $breeds
         );
     }
 
@@ -387,12 +432,21 @@ final readonly class EntryTroop
 
         foreach ($this->breeds as $breed) {
             $positions[] = $breed->getPosition();
-            $pair = $breed->getBreedId() . ':' . ($breed->getColorId() ?? '-');
+            // The same breed and coat may be declared for two categories, never twice for the same one.
+            $pair = $breed->getBreedId() . ':' . ($breed->getColorId() ?? '-') . ':' . ($breed->getCategoryPosition() ?? '*');
 
             if (isset($pairs[$pair])) {
                 throw EntryOrderDomainException::invalid(
                     'La misma raza con el mismo pelaje está declarada dos veces.',
                     'BREED_DUPLICATED',
+                    'breeds'
+                );
+            }
+
+            if ($breed->getCategoryPosition() !== null && $this->categories !== [] && !isset($this->categoriesByPosition()[$breed->getCategoryPosition()])) {
+                throw EntryOrderDomainException::invalid(
+                    "La raza {$breed->getLetter()} es para la categoría {$breed->getCategoryPosition()}, que la orden no declara.",
+                    'BREED_CATEGORY_UNKNOWN',
                     'breeds'
                 );
             }
@@ -404,6 +458,69 @@ final readonly class EntryTroop
 
         if ($positions !== range(1, count($positions))) {
             throw EntryOrderDomainException::invalid('Las razas se numeran 1, 2, 3… sin saltos.', 'BREED_POSITIONS_INVALID', 'breeds');
+        }
+
+        $this->assertBreedHeads(complete: false);
+    }
+
+    /**
+     * The head of each breed of a category line ("3 Angus, 2 Hereford" of 5 heifers), when the
+     * purchase says it: optional, line by line. They never add up to more than the line; a confirmed
+     * purchase that counts one breed of a line counts all of them, and they add up to the line.
+     *
+     * @throws EntryOrderDomainException
+     */
+    private function assertBreedHeads(bool $complete): void
+    {
+        $byLine = [];
+
+        foreach ($this->breeds as $breed) {
+            if ($breed->getCategoryPosition() !== null) {
+                $byLine[$breed->getCategoryPosition()][] = $breed;
+            }
+        }
+
+        $lines = $this->categoriesByPosition();
+
+        foreach ($byLine as $position => $breeds) {
+            $line = $lines[$position] ?? null;
+            $counted = array_filter($breeds, fn (EntryOrderBreedEntity $b) => $b->getHeadCount() !== null);
+
+            if ($line === null || $counted === []) {
+                continue;
+            }
+
+            $sum = array_sum(array_map(fn (EntryOrderBreedEntity $b) => (int) $b->getHeadCount(), $counted));
+            $name = $line->getCategoryName() ?? "la categoría {$position}";
+            $head = $line->getHeadCount();
+
+            if ($head !== null && $sum > $head) {
+                throw EntryOrderDomainException::invalid(
+                    "Las razas de {$name} suman {$sum} cabezas y la línea tiene {$head}.",
+                    'BREED_HEADS_EXCEEDED',
+                    'breeds'
+                );
+            }
+
+            if (!$complete) {
+                continue;
+            }
+
+            if (count($counted) < count($breeds)) {
+                throw EntryOrderDomainException::invalid(
+                    "Indicá las cabezas de cada raza de {$name}, o de ninguna.",
+                    'BREED_HEADS_INCOMPLETE',
+                    'breeds'
+                );
+            }
+
+            if ($head !== null && $sum !== $head) {
+                throw EntryOrderDomainException::invalid(
+                    "Las razas de {$name} suman {$sum} cabezas y la línea tiene {$head}.",
+                    'BREED_HEADS_MISMATCH',
+                    'breeds'
+                );
+            }
         }
     }
 }

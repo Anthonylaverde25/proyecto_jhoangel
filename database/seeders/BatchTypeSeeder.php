@@ -52,7 +52,7 @@ class BatchTypeSeeder extends Seeder
             // --- General (cross-cutting) ---
             [
                 'code' => 'OPERATIONAL',
-                'name' => 'Operational',
+                'name' => 'Operativo',
                 'description' => 'Lote operacional | Estandar',
                 'icon' => 'heroicons-outline:check-circle',
                 'color' => '#10b981',
@@ -141,7 +141,7 @@ class BatchTypeSeeder extends Seeder
             // --- Internal ---
             [
                 'code' => 'QUARANTINE',
-                'name' => 'Quarantine',
+                'name' => 'Cuarentena',
                 'description' => 'Lote en cuarentena sanitaria',
                 'icon' => 'heroicons-outline:shield-exclamation',
                 'color' => '#f59e0b',
@@ -150,7 +150,7 @@ class BatchTypeSeeder extends Seeder
             ],
             [
                 'code' => 'INTERNAL_CONSUMPTION',
-                'name' => 'Internal Consumption',
+                'name' => 'Consumo interno',
                 'description' => 'Lote destinado a consumo interno',
                 'icon' => 'heroicons-outline:home',
                 'color' => '#3b82f6',
@@ -159,7 +159,7 @@ class BatchTypeSeeder extends Seeder
             ],
             [
                 'code' => 'INTERNAL_DEATH',
-                'name' => 'Internal Death',
+                'name' => 'Muertes',
                 'description' => 'Lote asociado a bajas o mortalidad interna',
                 'icon' => 'heroicons-outline:x-circle',
                 'color' => '#ef4444',
@@ -168,7 +168,7 @@ class BatchTypeSeeder extends Seeder
             ],
             [
                 'code' => 'INTERNAL_EXIT',
-                'name' => 'Internal Exit',
+                'name' => 'Egresos',
                 'description' => 'Lote de los animales que salieron de la empresa (egresos)',
                 'icon' => 'heroicons-outline:arrow-right-on-rectangle',
                 'color' => '#64748b',

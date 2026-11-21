@@ -6,7 +6,10 @@ namespace App\Core\Entities;
 
 /**
  * One breed of an entry order, with its coat colour when declared. Its position is printed as a
- * letter (1 → A) and is what a caravan of a multi-breed order refers to.
+ * letter (1 → A) and is what a caravan of a multi-breed order refers to. It may belong to one
+ * category line ("Angus Negro, the heifers"): a caravan of that line is of that breed, and one of
+ * another line of this breed is reported. Null: a breed of the whole troop. A line with several
+ * breeds may say how many head are of each ("3 Angus, 2 Hereford"); it is optional.
  */
 final class EntryOrderBreedEntity
 {
@@ -16,8 +19,27 @@ final class EntryOrderBreedEntity
         private readonly int $breedId,
         private readonly ?int $colorId,
         private readonly ?string $breedName = null,
-        private readonly ?string $colorName = null
+        private readonly ?string $colorName = null,
+        private readonly ?int $categoryPosition = null,
+        private readonly ?int $headCount = null
     ) {
+    }
+
+    /** How many head of its category line are of this breed; null when the purchase does not say it. */
+    public function getHeadCount(): ?int
+    {
+        return $this->headCount;
+    }
+
+    public function getCategoryPosition(): ?int
+    {
+        return $this->categoryPosition;
+    }
+
+    /** Whether an animal of this category line may be of this breed. */
+    public function appliesTo(?int $linePosition): bool
+    {
+        return $this->categoryPosition === null || $linePosition === null || $this->categoryPosition === $linePosition;
     }
 
     public function getId(): ?int

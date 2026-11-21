@@ -134,6 +134,10 @@ class EntryOrderResource extends JsonResource
                 'color_id' => $b->getColorId(),
                 'color_name' => $b->getColorName(),
                 'label' => $b->getLabel(),
+                // The category line it belongs to; null, the whole troop.
+                'category_position' => $b->getCategoryPosition(),
+                // Head of its line of this breed; null when the purchase does not say it.
+                'head_count' => $b->getHeadCount(),
             ], array_values($troop->breedsByPosition())),
             'with_dte_count' => $order->withDteCount(),
             'pending_dte_count' => $order->pendingDteCount(),
@@ -257,6 +261,16 @@ class EntryOrderResource extends JsonResource
                 'position' => $c->getPosition(),
                 'received_count' => $order->receivedCountByCategory($c->getPosition()),
             ], array_values($troop->categoriesByPosition()));
+        }
+
+        // Caravans received of each breed the purchase counted: what "Raza de más" is checked against.
+        $countedBreeds = array_filter($troop->breedsByPosition(), fn (EntryOrderBreedEntity $b) => $b->getHeadCount() !== null);
+
+        if ($countedBreeds !== []) {
+            $data['received_by_breed'] = array_map(fn (EntryOrderBreedEntity $b) => [
+                'position' => $b->getPosition(),
+                'received_count' => $order->receivedCountByBreed($b->getPosition()),
+            ], array_values($countedBreeds));
         }
 
         $data['incidents'] = array_map(fn (EntryOrderIncidentEntity $i) => [

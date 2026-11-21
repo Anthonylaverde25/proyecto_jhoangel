@@ -119,6 +119,8 @@ class EloquentEntryOrderRepository implements IEntryOrderRepository
                         'breed_id' => $breed->getBreedId(),
                         'color_id' => $breed->getColorId(),
                         'position' => $breed->getPosition(),
+                        'category_position' => $breed->getCategoryPosition(),
+                        'head_count' => $breed->getHeadCount(),
                     ]);
                 }
             }

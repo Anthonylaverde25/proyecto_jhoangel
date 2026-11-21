@@ -30,7 +30,8 @@ final class EntryOrderBatchFactory
             farmId: $troop->farmId,
             observaciones: $troop->observations,
             weight: $troop->estimatedWeight,
-            knowsToEat: $troop->knowsToEat,
+            // Optional on the order: unanswered counts as "does not know how to eat".
+            knowsToEat: $troop->knowsToEat ?? false,
             // Undeclared on purpose: the external batch only holds the purchase. The own batch the
             // animals are assigned to later is the one that declares its management system.
             isConfined: null,

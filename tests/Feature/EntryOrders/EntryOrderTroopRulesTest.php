@@ -91,10 +91,9 @@ class EntryOrderTroopRulesTest extends EntryOrderTestCase
             ->assertCreated();
     }
 
-    public function test_sabe_comer_and_garrapata_must_be_answered(): void
+    public function test_condition_sabe_comer_and_garrapata_are_optional(): void
     {
-        $this->createOrder(['knows_to_eat' => null])->assertStatus(422)->assertJsonValidationErrors('knows_to_eat');
-        $this->createOrder(['tick_vaccinated' => null])->assertStatus(422)->assertJsonValidationErrors('tick_vaccinated');
+        $this->createOrder(['condition' => null, 'knows_to_eat' => null, 'tick_vaccinated' => null])->assertCreated();
     }
 
     public function test_the_farm_must_belong_to_the_provider(): void

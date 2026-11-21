@@ -471,8 +471,8 @@ final class EntryOrderEntity
      *    only the rest are new head. Head of the DTE left out stay in transit unless declared as
      *    never arriving, with a reason. On a closed order caravans can only identify head received.
      *
-     * More animals than the DTE declares, or more of a sex than the order declares, are received
-     * anyway and raised as incidents.
+     * More animals than the DTE declares, or more of a sex, of a category line or of a counted
+     * breed than the order declares, are received anyway and raised as incidents.
      *
      * The head counted are pending in the batches they went to, as declared at the chute
      * (`$headsByBatch`); with a single batch possible they all go there. Each caravan takes a
@@ -523,6 +523,7 @@ final class EntryOrderEntity
             AnimalSex::MALE->value => $this->receivedCountBySex(AnimalSex::MALE->value),
             AnimalSex::FEMALE->value => $this->receivedCountBySex(AnimalSex::FEMALE->value),
         ];
+        $byLineBefore = $this->receivedByCountedLine();
 
         if ($receivedHeads !== null) {
             $dte->countHeads($receivedHeads, $this->splitOfHeads($receivedHeads, $headsByBatch, $receptionBatchIds), $receivedAt ?? (new DateTimeImmutable())->format('Y-m-d'));
@@ -600,7 +601,83 @@ final class EntryOrderEntity
             }
         }
 
+        array_push($raised, ...$this->raiseLineExcesses($byLineBefore, $dte, $userId));
+
         $this->refreshStatus();
+
+        return $raised;
+    }
+
+    /**
+     * Caravans received on each line the purchase counted: its category lines (when it bought
+     * several) and the breeds it said how many head of. Keys "category:N" and "breed:N".
+     *
+     * @return array<string, int>
+     */
+    private function receivedByCountedLine(): array
+    {
+        $counts = [];
+
+        if (count($this->troop->categories) > 1) {
+            foreach ($this->troop->categoriesByPosition() as $position => $line) {
+                if ($line->getHeadCount() !== null) {
+                    $counts["category:{$position}"] = $this->receivedCountByCategory($position);
+                }
+            }
+        }
+
+        foreach ($this->troop->breedsByPosition() as $position => $breed) {
+            if ($breed->getHeadCount() !== null) {
+                $counts["breed:{$position}"] = $this->receivedCountByBreed($position);
+            }
+        }
+
+        return $counts;
+    }
+
+    /**
+     * More caravans of a category line, or of a counted breed, than the purchase declared: raised
+     * for the seller the way more of a sex is. Head received without caravan have no category or
+     * breed yet: they count once their caravans are written.
+     *
+     * @param array<string, int> $before what receivedByCountedLine() said before this reception
+     * @return EntryOrderIncidentEntity[]
+     */
+    private function raiseLineExcesses(array $before, EntryOrderDteEntity $dte, ?int $userId): array
+    {
+        $raised = [];
+        $categories = $this->troop->categoriesByPosition();
+        $breeds = $this->troop->breedsByPosition();
+
+        foreach ($this->receivedByCountedLine() as $key => $after) {
+            [$kind, $position] = explode(':', $key);
+            $position = (int) $position;
+
+            if ($kind === 'category') {
+                $line = $categories[$position];
+                $declared = (int) $line->getHeadCount();
+                $what = (string) $line->getCategoryName();
+                $type = EntryOrderIncidentType::EXCESS_CATEGORY;
+                $metadata = ['category_position' => $position];
+            } else {
+                $breed = $breeds[$position];
+                $declared = (int) $breed->getHeadCount();
+                $of = $breed->getCategoryPosition() !== null ? ($categories[$breed->getCategoryPosition()] ?? null)?->getCategoryName() : null;
+                $what = $breed->getLabel() . ($of !== null ? " ({$of})" : '');
+                $type = EntryOrderIncidentType::EXCESS_BREED;
+                $metadata = ['breed_position' => $position];
+            }
+
+            foreach (self::excessOf($declared, $before[$key] ?? 0, $after) as $over) {
+                $raised[] = $this->raiseIncident(
+                    $type,
+                    "Se compraron {$declared} {$what}; con esta recepción del {$dte->label()} llegaron {$after} (+{$over}).",
+                    [...$metadata, 'declared' => $declared, 'received' => $after, 'excess' => $over],
+                    $dte->getDteNumber(),
+                    $userId
+                );
+            }
+        }
 
         return $raised;
     }
@@ -719,6 +796,28 @@ final class EntryOrderEntity
             "En el {$dte->label()}{$where} " . ($count === 1 ? 'llegó 1 caravana' : "llegaron {$count} caravanas")
                 . " de una raza que la compra no declara: {$listed}.",
             ['caravans' => array_keys($caravans), 'breeds' => $caravans, 'receipt_sheet' => $sheetLabel],
+            $dte->getDteNumber(),
+            $userId
+        );
+    }
+
+    /**
+     * Caravans of a breed the purchase declared for another category ("a heifer that came Hereford,
+     * the breed of the cows"): received as they are, raised for the seller.
+     *
+     * @param array<string, string> $caravans tag → "Hereford Pampa en Vaquillona"
+     */
+    public function reportBreedOfOtherCategory(EntryOrderDteEntity $dte, array $caravans, ?string $sheetLabel, ?int $userId): EntryOrderIncidentEntity
+    {
+        $where = $sheetLabel !== null ? " (hoja {$sheetLabel})" : '';
+        $listed = implode(', ', array_map(fn (string $tag, string $what) => "{$tag} ({$what})", array_keys($caravans), $caravans));
+        $count = count($caravans);
+
+        return $this->raiseIncident(
+            EntryOrderIncidentType::BREED_MISMATCH,
+            "En el {$dte->label()}{$where} " . ($count === 1 ? 'llegó 1 caravana' : "llegaron {$count} caravanas")
+                . " de una raza que la compra declaró para otra categoría: {$listed}.",
+            ['caravans' => array_keys($caravans), 'breeds' => $caravans, 'receipt_sheet' => $sheetLabel, 'other_category' => true],
             $dte->getDteNumber(),
             $userId
         );
@@ -1085,6 +1184,22 @@ final class EntryOrderEntity
         foreach ($this->dtes as $dte) {
             foreach ($dte->getAnimals() as $animal) {
                 $count += $animal->getCategoryPosition() === $position ? 1 : 0;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * Caravans received of a breed line: only meaningful when the caravans were loaded (the detail).
+     */
+    public function receivedCountByBreed(int $position): int
+    {
+        $count = 0;
+
+        foreach ($this->dtes as $dte) {
+            foreach ($dte->getAnimals() as $animal) {
+                $count += $animal->getBreedPosition() === $position ? 1 : 0;
             }
         }
 

@@ -21,6 +21,8 @@ class EntryOrderBreed extends Model
         'breed_id',
         'color_id',
         'position',
+        'category_position',
+        'head_count',
     ];
 
     /**
@@ -32,6 +34,8 @@ class EntryOrderBreed extends Model
         'breed_id' => 'integer',
         'color_id' => 'integer',
         'position' => 'integer',
+        'category_position' => 'integer',
+        'head_count' => 'integer',
     ];
 
     public function breed(): BelongsTo

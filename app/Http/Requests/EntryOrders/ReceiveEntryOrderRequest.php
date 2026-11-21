@@ -65,7 +65,7 @@ final class ReceiveEntryOrderRequest extends FormRequest
             "{$prefix}animals.*.to_transit" => 'nullable|boolean',
             "{$prefix}animals.*.breed_position" => 'nullable|integer|min:1|max:10',
             "{$prefix}animals.*.category_position" => 'nullable|integer|min:1|max:10',
-            "{$prefix}animals.*.weight" => 'nullable|numeric|max:2000',
+            "{$prefix}animals.*.weight" => 'nullable|numeric|gt:0|max:2000',
             // The weight is the average of its category, not a weighing of the animal.
             "{$prefix}animals.*.weight_is_average" => 'nullable|boolean',
             "{$prefix}animals.*.body_condition" => 'nullable|numeric',
@@ -80,11 +80,26 @@ final class ReceiveEntryOrderRequest extends FormRequest
     }
 
     /**
+     * Messages for the received animals' fields, told on their row.
+     *
+     * @return array<string, string>
+     */
+    public static function animalMessages(string $prefix = ''): array
+    {
+        return [
+            "{$prefix}animals.*.weight.numeric" => 'El peso tiene que ser un número.',
+            "{$prefix}animals.*.weight.gt" => 'El peso tiene que ser mayor a cero.',
+            "{$prefix}animals.*.weight.max" => 'El peso no puede superar los 2000 kg.',
+        ];
+    }
+
+    /**
      * @return array<string, string>
      */
     public function messages(): array
     {
         return [
+            ...self::animalMessages(),
             'method.in' => 'La recepción es manual (MANUAL) o desde una planilla ING-03 (SHEET).',
             'dte_id.required_without' => 'Indicá el DTE que se recibe.',
             'received_at.required' => 'Falta la fecha de recepción.',

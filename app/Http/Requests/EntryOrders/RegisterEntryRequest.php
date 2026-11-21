@@ -57,6 +57,7 @@ final class RegisterEntryRequest extends FormRequest
         return [
             ...(new StoreEntryOrderRequest())->messages(),
             ...LoadEntryOrderDteRequest::dteMessages('dte.'),
+            ...ReceiveEntryOrderRequest::animalMessages('dte.'),
             'dte.entered_at.required' => 'Falta la fecha de ingreso.',
             'dte.entered_at.before_or_equal' => 'La fecha de ingreso no puede ser futura.',
             'dte.animals.required' => 'Cargá las caravanas de los animales que ingresaron.',

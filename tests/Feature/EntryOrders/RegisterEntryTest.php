@@ -134,4 +134,23 @@ class RegisterEntryTest extends EntryOrderTestCase
         $this->assertSame($batches, Batch::count());
         $this->assertSame(0, Caravan::where('identification', 'EO-OK')->count());
     }
+
+    public function test_an_impossible_weight_is_refused_on_its_animal(): void
+    {
+        $orders = EntryOrder::count();
+
+        // Two weights typed together (180 and 175) and a zero: the form tells each animal.
+        $this->apiAs('POST', '/entry-orders/register', [
+            ...$this->troop(['head_count' => 2, 'sex_composition' => 'MALE', 'male_count' => null, 'female_count' => null, 'estimated_weight' => null]),
+            'dte' => $this->registerDte([
+                ['caravana' => 'EO-W-1', 'sex' => 'M', 'breed_position' => 1, 'weight' => 180175],
+                ['caravana' => 'EO-W-2', 'sex' => 'M', 'breed_position' => 1, 'weight' => 0],
+            ]),
+        ])
+            ->assertStatus(422)
+            ->assertJsonPath('errors', fn (array $errors) => $errors['dte.animals.0.weight'][0] === 'El peso no puede superar los 2000 kg.'
+                && $errors['dte.animals.1.weight'][0] === 'El peso tiene que ser mayor a cero.');
+
+        $this->assertSame($orders, EntryOrder::count());
+    }
 }

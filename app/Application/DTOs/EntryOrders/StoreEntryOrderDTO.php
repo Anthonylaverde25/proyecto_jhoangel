@@ -94,7 +94,9 @@ final readonly class StoreEntryOrderDTO
                 id: null,
                 position: $index + 1,
                 breedId: (int) $line['breed_id'],
-                colorId: isset($line['color_id']) ? (int) $line['color_id'] : null
+                colorId: isset($line['color_id']) ? (int) $line['color_id'] : null,
+                categoryPosition: isset($line['category_position']) && $line['category_position'] !== '' ? (int) $line['category_position'] : null,
+                headCount: isset($line['head_count']) && $line['head_count'] !== '' ? (int) $line['head_count'] : null
             );
         }
 

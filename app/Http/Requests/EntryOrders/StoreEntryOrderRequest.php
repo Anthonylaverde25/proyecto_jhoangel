@@ -48,11 +48,12 @@ final class StoreEntryOrderRequest extends FormRequest
             'sex_composition' => [self::WHEN_CONFIRMED, 'nullable', Rule::enum(SexComposition::class)],
             'male_count' => 'nullable|integer|min:0',
             'female_count' => 'nullable|integer|min:0',
-            'condition' => [self::WHEN_CONFIRMED, 'nullable', Rule::enum(TroopCondition::class)],
+            // Optional: no longer asked on screen; a scanned ING-02 sheet still sends them.
+            'condition' => ['nullable', Rule::enum(TroopCondition::class)],
             'age_min_months' => 'nullable|integer|min:0|max:255',
             'age_max_months' => 'nullable|integer|min:0|max:255',
-            'knows_to_eat' => [self::WHEN_CONFIRMED, 'nullable', 'boolean'],
-            'tick_vaccinated' => [self::WHEN_CONFIRMED, 'nullable', 'boolean'],
+            'knows_to_eat' => 'nullable|boolean',
+            'tick_vaccinated' => 'nullable|boolean',
             'shrink_percent' => 'nullable|numeric|min:0|max:99.99',
             'estimated_weight' => [self::WHEN_CONFIRMED, 'nullable', 'numeric', 'gt:0', 'max:2000'],
             'min_weight' => 'nullable|numeric|gt:0|max:2000',
@@ -63,6 +64,10 @@ final class StoreEntryOrderRequest extends FormRequest
             'breeds' => [self::WHEN_CONFIRMED, 'array', 'max:10'],
             'breeds.*.breed_id' => 'required|integer|exists:breeds,id',
             'breeds.*.color_id' => 'nullable|integer|exists:colors,id',
+            // The category line the breed belongs to; empty, the whole troop.
+            'breeds.*.category_position' => 'nullable|integer|min:1|max:10',
+            // Head of its line of this breed, optional; the sum is checked by the domain.
+            'breeds.*.head_count' => 'nullable|integer|min:1|max:100000',
             ...self::destinationRules(),
         ];
     }
@@ -99,9 +104,6 @@ final class StoreEntryOrderRequest extends FormRequest
             'categories.*.category_id.required' => 'Elegí la categoría de cada renglón.',
             'categories.*.head_count.min' => 'Cada categoría lleva al menos una cabeza.',
             'sex_composition.required' => 'Indicá si la tropa es de machos, hembras o ambos.',
-            'condition.required' => 'Indicá el estado de la tropa.',
-            'knows_to_eat.required' => 'Indicá si la tropa sabe comer.',
-            'tick_vaccinated.required' => 'Indicá si la tropa está vacunada contra la garrapata.',
             'shrink_percent.max' => 'El desbaste es un porcentaje menor a 100.',
             'estimated_weight.required' => 'Indicá el peso aproximado.',
             'estimated_weight.gt' => 'El peso aproximado tiene que ser mayor a cero.',
@@ -112,9 +114,6 @@ final class StoreEntryOrderRequest extends FormRequest
             'breeds.*.breed_id.required' => 'Elegí la raza de cada renglón.',
             'categories.required_if_accepted' => 'Declará al menos una categoría con sus cabezas.',
             'sex_composition.required_if_accepted' => 'Indicá si la tropa es de machos, hembras o ambos.',
-            'condition.required_if_accepted' => 'Indicá el estado de la tropa.',
-            'knows_to_eat.required_if_accepted' => 'Indicá si la tropa sabe comer.',
-            'tick_vaccinated.required_if_accepted' => 'Indicá si la tropa está vacunada contra la garrapata.',
             'estimated_weight.required_if_accepted' => 'Indicá el peso aproximado.',
             'breeds.required_if_accepted' => 'Declará al menos una raza.',
             'destinations.*.destination_batch_id.exists' => 'El lote de destino no existe.',
