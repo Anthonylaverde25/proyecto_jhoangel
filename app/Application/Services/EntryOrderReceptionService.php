@@ -558,7 +558,11 @@ final class EntryOrderReceptionService
         if ($dto->receivedAt > now()->toDateString()) {
             $header[] = $this->error('received_at', 'DATE_IN_FUTURE', 'La fecha de recepción no puede ser futura.');
         } elseif ($dte->getDteDate() !== null && $dto->receivedAt < $dte->getDteDate()) {
-            $header[] = $this->error('received_at', 'RECEIVED_BEFORE_DTE', 'La hacienda no pudo llegar antes de que se emitiera su DTE.');
+            $header[] = $this->error(
+                'received_at',
+                'RECEIVED_BEFORE_DTE',
+                "La hacienda no pudo llegar antes de que se emitiera su DTE ({$dte->getDteDate()})."
+            );
         }
 
         if ($byHead && $dto->receivedHeadCount > 0) {

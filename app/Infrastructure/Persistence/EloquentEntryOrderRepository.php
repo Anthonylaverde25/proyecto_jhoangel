@@ -386,7 +386,9 @@ class EloquentEntryOrderRepository implements IEntryOrderRepository
             ->where('company_id', $companyId)
             ->groupBy('entry_order_dte_id');
 
-        $pending = 'd.head_count - COALESCE(r.received, 0) - d.uncaravaned_head_count - d.written_off_head_count - d.missing_head_count';
+        // The counters are unsigned: MySQL rejects a subtraction that goes below zero (a DTE received
+        // with excess head), so the head accounted for is compared first and subtracted only when lower.
+        $accounted = 'COALESCE(r.received, 0) + d.uncaravaned_head_count + d.written_off_head_count + d.missing_head_count';
 
         return DB::table('entry_order_dtes as d')
             ->leftJoinSub($receivedByDte, 'r', 'r.entry_order_dte_id', '=', 'd.id')
@@ -395,7 +397,7 @@ class EloquentEntryOrderRepository implements IEntryOrderRepository
                 DB::raw('SUM(CASE WHEN d.dte_number IS NOT NULL THEN d.head_count ELSE 0 END) as with_dte'),
                 DB::raw('SUM(COALESCE(r.received, 0) + d.uncaravaned_head_count + d.written_off_head_count) as received'),
                 DB::raw('SUM(d.uncaravaned_head_count) as uncaravaned'),
-                DB::raw("SUM(CASE WHEN {$pending} > 0 THEN {$pending} ELSE 0 END) as in_transit")
+                DB::raw("SUM(CASE WHEN d.head_count > {$accounted} THEN d.head_count - ({$accounted}) ELSE 0 END) as in_transit")
             )
             ->where('d.company_id', $companyId)
             ->groupBy('d.entry_order_id');

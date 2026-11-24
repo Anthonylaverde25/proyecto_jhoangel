@@ -44,6 +44,40 @@ class EntryOrderAiTest extends EntryOrderTestCase
         $this->assertStringStartsWith('DTE 240010 · 42 cab.', $trace->summary);
     }
 
+    public function test_a_dry_run_answers_as_the_write_would_and_keeps_nothing(): void
+    {
+        $order = $this->createOrder()->assertCreated()->json('order');
+
+        $this->apiAs('POST', "/entry-orders/{$order['id']}/ai-dtes", $this->dte(42, [
+            'dte_number' => '240011',
+            'excess_reason' => 'El vendedor sumó dos de otra tropa',
+            'dry_run' => true,
+        ]))->assertOk()->assertJsonPath('dry_run', true);
+
+        $this->assertSame(0, DB::table('entry_order_dtes')->count());
+        $this->assertSame(0, DB::table('entry_order_incidents')->count());
+        $this->assertSame(0, DB::table('ai_client_writes')->count());
+    }
+
+    public function test_a_dry_run_tells_why_the_write_would_be_refused(): void
+    {
+        $batch = $this->ownBatch('Invernada');
+        $order = $this->loadDte($this->plannedOrder([$this->destination(1, $batch->id)])['id'], 10, [
+            'dte_date' => now()->toDateString(),
+        ]);
+
+        $response = $this->apiAs('POST', "/entry-orders/{$order['id']}/ai-receive", [
+            'dte_id' => $order['dtes'][0]['id'],
+            'received_at' => now()->subDay()->toDateString(),
+            'received_head_count' => 10,
+            'dry_run' => true,
+        ])->assertUnprocessable();
+
+        $this->assertSame('RECEIVED_BEFORE_DTE', $response->json('header_errors.0.code'));
+        $this->assertSame(0, (int) DB::table('entry_order_dtes')->sum('uncaravaned_head_count'));
+        $this->assertSame(0, DB::table('ai_client_writes')->count());
+    }
+
     public function test_correcting_the_head_of_a_dte_is_traced_with_its_reason(): void
     {
         $order = $this->loadDte($this->createOrder()->assertCreated()->json('order')['id'], 30);
@@ -151,6 +185,24 @@ class EntryOrderAiTest extends EntryOrderTestCase
         $excess = collect($after['incidents'])->firstWhere('type', 'ARRIVAL_EXCESS');
         $this->assertStringContainsString('(+1)', $excess['detail']);
         $this->assertStringContainsString('Motivo: Vino un ternero al pie', $excess['detail']);
+    }
+
+    public function test_head_over_the_dte_leave_nothing_in_transit_and_the_batches_still_list(): void
+    {
+        $batch = $this->ownBatch('Invernada');
+        $order = $this->loadDte($this->plannedOrder([$this->destination(1, $batch->id)])['id'], 10);
+
+        $this->apiAs('POST', "/entry-orders/{$order['id']}/ai-receive", [
+            'dte_id' => $order['dtes'][0]['id'],
+            'received_at' => now()->toDateString(),
+            'received_head_count' => 11,
+            'reason' => 'Vino un ternero al pie',
+        ])->assertOk();
+
+        // More head received than declared: in transit is zero, never negative (MySQL rejected it).
+        $this->apiAs('GET', '/batches')->assertOk();
+        $incoming = $this->apiAs('GET', "/batches/{$batch->id}")->assertOk()->json('incoming_entry_orders');
+        $this->assertSame(0, $incoming[0]['in_transit_count']);
     }
 
     public function test_missing_head_keep_the_reason_given(): void

@@ -22,6 +22,7 @@ use App\Http\Resources\EntryOrderResource;
 use App\Http\Support\AiClientOriginResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The entry of bought livestock from an AI client (assistant, MCP, WhatsApp): load a DTE, correct
@@ -153,6 +154,11 @@ final class EntryOrderAiController extends Controller
     private function write(Request $request, AiWriteAction $action, int $status, callable $write, callable $subjectsOf): JsonResponse
     {
         try {
+            // A dry run answers before the user says yes: the same use case and rules, nothing kept.
+            if ($request->boolean('dry_run')) {
+                return response()->json(['dry_run' => true, 'warnings' => $this->withoutSaving($write)['warnings']]);
+            }
+
             $result = $this->journal->within($this->origins->resolve($request), $action, $write, $subjectsOf);
         } catch (EntryDteValidationException $e) {
             return response()->json([
@@ -195,6 +201,24 @@ final class EntryOrderAiController extends Controller
                 'warnings' => self::messages($result['warnings']),
             ]
         );
+    }
+
+    /**
+     * Runs the write and throws it away: its validation errors and warnings are the real ones,
+     * and nothing is kept (no trace either, since nothing was recorded).
+     *
+     * @param callable(): array{order: EntryOrderEntity, warnings: list<array{code: string, message: string}>} $write
+     * @return array{order: EntryOrderEntity, warnings: list<array{code: string, message: string}>}
+     */
+    private function withoutSaving(callable $write): array
+    {
+        DB::beginTransaction();
+
+        try {
+            return $write();
+        } finally {
+            DB::rollBack();
+        }
     }
 
     /**
