@@ -45,7 +45,9 @@ final readonly class ReceiveDTO
         public ?string $triNumber = null,
         /** @var array<int, int> batch id (TRANSIT_KEY for the transit batch) → head counted that went there */
         public array $headsByBatch = [],
-        public ?EntryDestinationPlan $destinations = null
+        public ?EntryDestinationPlan $destinations = null,
+        /** Why the animals go elsewhere than the plan said (optional): written on the deviation. */
+        public ?string $destinationReason = null
     ) {
     }
 
@@ -111,7 +113,8 @@ final readonly class ReceiveDTO
             $this->receivedHeadCount,
             $this->triNumber,
             $byBatch,
-            $this->destinations
+            $this->destinations,
+            $this->destinationReason
         );
     }
 
@@ -136,6 +139,9 @@ final readonly class ReceiveDTO
             headsByBatch: self::headsByBatch($data['heads_by_batch'] ?? []),
             destinations: array_key_exists('destinations', $data) && is_array($data['destinations'])
                 ? StoreEntryOrderDTO::destinationsOf($data['destinations'])
+                : null,
+            destinationReason: isset($data['destination_reason']) && trim((string) $data['destination_reason']) !== ''
+                ? trim((string) $data['destination_reason'])
                 : null
         );
     }

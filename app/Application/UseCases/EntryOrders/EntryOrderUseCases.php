@@ -19,6 +19,7 @@ final class EntryOrderUseCases
         public readonly WriteOffPendingHeadsUseCase $writeOffPending,
         public readonly ReadTriUseCase $readTri,
         public readonly ResolveEntryOrderIncidentUseCase $resolveIncident,
+        public readonly ReviewEntryOrderDeviationUseCase $reviewDeviation,
         public readonly CloseIncompleteEntryOrderUseCase $closeIncomplete,
         public readonly CancelEntryOrderUseCase $cancel,
         public readonly MarkEntryOrderPrintedUseCase $markPrinted,

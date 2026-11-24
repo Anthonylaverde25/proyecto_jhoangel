@@ -60,6 +60,7 @@ Route::controller(EntryOrderController::class)->prefix('entry-orders')->group(fu
     Route::post('/{id}/receipt-sheets/{sheetId}/printed', 'receiptSheetPrinted')->whereNumber(['id', 'sheetId'])->middleware('permission:herd.orders.execute');
     Route::patch('/{id}/receipt-sheets/{sheetId}', 'configureReceiptSheet')->whereNumber(['id', 'sheetId'])->middleware('permission:herd.orders.execute');
     Route::post('/{id}/incidents/{incidentId}/resolve', 'resolveIncident')->whereNumber(['id', 'incidentId'])->middleware('permission:herd.orders.execute');
+    Route::post('/{id}/deviations/{deviationId}/review', 'reviewDeviation')->whereNumber(['id', 'deviationId'])->middleware('permission:herd.orders.execute');
     Route::post('/{id}/close-incomplete', 'closeIncomplete')->whereNumber('id')->middleware('permission:commercial.purchases.void');
     Route::post('/{id}/cancel', 'cancel')->whereNumber('id')->middleware('permission:commercial.purchases.void');
 });

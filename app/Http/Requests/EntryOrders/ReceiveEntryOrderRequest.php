@@ -41,6 +41,7 @@ final class ReceiveEntryOrderRequest extends FormRequest
             // The SENASA TRI its caravans were read from, if one was attached.
             'tri_number' => 'nullable|string|max:40',
             'reason' => 'nullable|string|max:1000',
+            'destination_reason' => 'nullable|string|max:255',
             'receipt_sheet_id' => 'nullable|required_if:method,SHEET,sheet|integer',
             'pages' => 'nullable|array|max:100',
             'pages.*' => 'integer|min:1',

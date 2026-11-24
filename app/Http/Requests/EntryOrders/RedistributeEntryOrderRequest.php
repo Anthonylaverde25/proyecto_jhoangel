@@ -24,8 +24,9 @@ final class RedistributeEntryOrderRequest extends FormRequest
     {
         return [
             ...StoreEntryOrderRequest::destinationRules(),
-            'destinations' => 'present|array|max:20',
+            'destinations' => 'present|array|max:60',
             'transit_batch_name' => 'nullable|string|max:255',
+            'reason' => 'nullable|string|max:255',
         ];
     }
 

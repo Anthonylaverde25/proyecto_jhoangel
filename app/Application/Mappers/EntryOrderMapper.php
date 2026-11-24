@@ -10,11 +10,13 @@ use App\Core\Entities\EntryOrderCategoryEntity;
 use App\Core\Entities\EntryOrderDestinationEntity;
 use App\Core\Entities\EntryOrderDteEntity;
 use App\Core\Entities\EntryOrderEntity;
+use App\Core\Entities\EntryOrderDeviationEntity;
 use App\Core\Entities\EntryOrderIncidentEntity;
 use App\Core\Entities\EntryOrderReceiptSheetEntity;
 use App\Core\Entities\TransferOrderHistoryEntity;
 use App\Core\Enums\BatchNameMode;
 use App\Core\Enums\DestinationSexScope;
+use App\Core\Enums\EntryOrderDeviationKind;
 use App\Core\Enums\EntryOrderIncidentStatus;
 use App\Core\Enums\EntryOrderIncidentType;
 use App\Core\Enums\ReceiptSheetStatus;
@@ -153,6 +155,35 @@ class EntryOrderMapper
             }
         }
 
+        $deviations = [];
+
+        if ($model->relationLoaded('deviations')) {
+            $dteNumbers ??= $model->relationLoaded('dtes') ? $model->dtes->pluck('dte_number', 'id')->all() : [];
+
+            foreach ($model->deviations as $deviation) {
+                $deviations[] = new EntryOrderDeviationEntity(
+                    id: (int) $deviation->id,
+                    kind: EntryOrderDeviationKind::from($deviation->kind),
+                    planned: $deviation->planned,
+                    actual: $deviation->actual,
+                    plannedBatchId: $deviation->planned_batch_id,
+                    actualBatchId: $deviation->actual_batch_id,
+                    headCount: (int) $deviation->head_count,
+                    metadata: $deviation->metadata ?? [],
+                    reason: $deviation->reason,
+                    dteId: $deviation->entry_order_dte_id,
+                    dteNumber: $deviation->entry_order_dte_id !== null ? ($dteNumbers[$deviation->entry_order_dte_id] ?? null) : null,
+                    recordedByUserId: $deviation->recorded_by_user_id,
+                    createdAt: $deviation->created_at,
+                    reviewedAt: $deviation->reviewed_at,
+                    reviewedByUserId: $deviation->reviewed_by_user_id,
+                    reviewNote: $deviation->review_note,
+                    recordedByUserName: $deviation->relationLoaded('recordedBy') ? $deviation->recordedBy?->name : null,
+                    reviewedByUserName: $deviation->relationLoaded('reviewedBy') ? $deviation->reviewedBy?->name : null
+                );
+            }
+        }
+
         $receiptSheets = [];
 
         if ($model->relationLoaded('receiptSheets')) {
@@ -224,6 +255,7 @@ class EntryOrderMapper
 
         $farm = $model->relationLoaded('farm') ? $model->farm : null;
         $positionOf = $model->relationLoaded('categories') ? $model->categories->pluck('position', 'id')->all() : [];
+        $breedPositionOf = $model->relationLoaded('breeds') ? $model->breeds->pluck('position', 'id')->all() : [];
         $destinations = [];
 
         if ($model->relationLoaded('destinations')) {
@@ -238,7 +270,10 @@ class EntryOrderMapper
                     categoryPosition: (int) $position,
                     sexScope: DestinationSexScope::from((string) $rule->sex_scope),
                     batchId: (int) $rule->destination_batch_id,
-                    batchName: $rule->relationLoaded('batch') ? $rule->batch?->name : null
+                    batchName: $rule->relationLoaded('batch') ? $rule->batch?->name : null,
+                    breedPosition: $rule->entry_order_breed_id !== null && isset($breedPositionOf[$rule->entry_order_breed_id])
+                        ? (int) $breedPositionOf[$rule->entry_order_breed_id]
+                        : null
                 );
             }
         }
@@ -266,6 +301,7 @@ class EntryOrderMapper
             createdAt: $model->created_at,
             receiptSheets: $receiptSheets,
             destinations: EntryDestinationPlan::of($destinations),
+            deviations: $deviations,
             names: [
                 'provider' => $model->relationLoaded('provider') ? $model->provider?->name : null,
                 'provider_cuit' => $model->relationLoaded('provider') ? $model->provider?->cuit : null,

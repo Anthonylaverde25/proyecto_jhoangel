@@ -27,6 +27,7 @@ use App\Core\Services\CaravanWeighingRecorder;
 use App\Core\ValueObjects\WeighingReading;
 use App\Core\Services\TroopLineResolver;
 use App\Core\ValueObjects\CaravanProvenance;
+use App\Core\ValueObjects\EntryDestinationPlan;
 use App\Core\ValueObjects\EntryTroop;
 use App\Core\ValueObjects\TroopLineMatch;
 use App\Models\Caravan;
@@ -80,7 +81,9 @@ final class EntryOrderReceptionService
      */
     public function receive(EntryOrderEntity $order, ReceiveDTO $dto, ?int $userId): array
     {
-        $redistributed = $this->decideDestinations($order, $dto);
+        // The plan in force when the animals arrive: what a deviation is measured against.
+        $planBefore = $order->getDestinations();
+        $redistributed = $this->decideDestinations($order, $dto, $userId);
         // What has no destination goes to the transit batch: the first reception that needs it creates
         // it — also one that sends animals there by its own choice.
         // Distributed by animal, only what the reception itself sends there needs it.
@@ -100,6 +103,8 @@ final class EntryOrderReceptionService
         ['dte' => $dte, 'sheet' => $sheet, 'warnings' => $warnings, 'rows' => $rows] = $this->validate($order, $dto, $receptionBatchIds);
         $warnings = [...$transitWarnings, ...$warnings];
 
+        // Caravans of head already received by count: their batch was decided then.
+        $identifying = $dto->receivedHeadCount === null && $dte->getHeadsReceivedAt() !== null;
         $origin = $this->origin($order, $dte);
         $targets = $this->targets($order, $rows);
         $dates = $this->entryDates($dte, $dto, $targets);
@@ -131,6 +136,11 @@ final class EntryOrderReceptionService
             $dto->receivedAt,
             $receptionBatchIds
         );
+
+        $deviations = $this->recordDeviations($order, $planBefore, $dto, $rows, $targets, $dte, $identifying, $userId);
+        foreach ($deviations as $said) {
+            $warnings[] = ['code' => 'DESTINATION_DEVIATION', 'message' => "Desvío del plan: {$said}. Queda registrado para revisar."];
+        }
 
         foreach ($order->pendingCorrections() as $correction) {
             $warnings[] = [
@@ -176,6 +186,9 @@ final class EntryOrderReceptionService
             'metadata' => [
                 'reception' => true,
                 'destinations_changed' => $redistributed,
+                // "3 cab. a Vaquillonas 1er Servicio en lugar de Rodeo Cría Norte": the history says it.
+                'deviations' => $deviations,
+                'identifying' => $identifying,
                 'transit_batch_id' => $order->getBatchId(),
                 // Caravans created in each batch, by entry day: the ones whose weight is recalculated.
                 'batches' => array_values($arrivals),
@@ -204,16 +217,130 @@ final class EntryOrderReceptionService
      *
      * @throws EntryOrderDomainException
      */
-    private function decideDestinations(EntryOrderEntity $order, ReceiveDTO $dto): bool
+    private function decideDestinations(EntryOrderEntity $order, ReceiveDTO $dto, ?int $userId): bool
     {
         if ($dto->destinations === null || $dto->destinations->equals($order->getDestinations())) {
             return false;
         }
 
-        $this->destinationValidator->assertUsable($dto->destinations->batchIds());
-        $order->redistribute($dto->destinations, null);
+        $batches = $this->destinationValidator->assertUsable($dto->destinations->batchIds());
+        $order->redistribute(
+            $dto->destinations,
+            null,
+            $dto->destinationReason,
+            $userId,
+            batchNames: array_map(fn ($batch) => (string) $batch->getName(), $batches)
+        );
 
         return true;
+    }
+
+    /**
+     * What this reception did differently from the plan in force when the animals arrived: the
+     * caravans whose plan named an own batch and entered another one, by planned and actual batch.
+     * Counting head without caravans, only a plan of one batch for the whole troop can be compared.
+     * Identifying head already received is not a decision: their batch was chosen when counted.
+     *
+     * @param list<array<string, mixed>> $rows
+     * @param list<array{batch_id: int, own: bool, renspa: ?string, name: ?string}> $targets
+     * @return list<string> the deviations in words, for the history
+     */
+    private function recordDeviations(
+        EntryOrderEntity $order,
+        EntryDestinationPlan $plan,
+        ReceiveDTO $dto,
+        array $rows,
+        array $targets,
+        EntryOrderDteEntity $dte,
+        bool $identifying,
+        ?int $userId
+    ): array {
+        if ($plan->isEmpty() || $identifying) {
+            return [];
+        }
+
+        $troop = $order->getTroop();
+        $groups = [];
+
+        foreach ($rows as $i => $row) {
+            $sex = AnimalSex::from($troop->sexComposition?->inheritedSex()?->value ?? (string) $row['sex']);
+            $line = self::categoryOf($troop, $row['category_position'], $sex);
+            $planned = $line !== null ? $plan->batchFor($line->getPosition(), $row['breed_position'] ?? null, $sex) : null;
+            $actual = $targets[$i]['batch_id'];
+
+            if ($planned !== null && $planned !== $actual) {
+                $groups["{$planned}|{$actual}"] ??= ['planned' => $planned, 'actual' => $actual, 'caravans' => [], 'head' => 0];
+                $groups["{$planned}|{$actual}"]['caravans'][] = (string) $row['caravana'];
+                $groups["{$planned}|{$actual}"]['head']++;
+            }
+        }
+
+        // By count: only a plan of one batch for everything says where each head should have gone.
+        if ($rows === [] && $dto->receivedHeadCount !== null && count($plan->batchIds()) === 1 && $plan->coversAll($troop)) {
+            $planned = $plan->batchIds()[0];
+
+            // The transit batch's head already come under its id (ReceiveDTO::withTransitBatch).
+            foreach ($dto->headsByBatch as $batchId => $head) {
+                $actual = (int) $batchId;
+
+                if ($actual > 0 && $actual !== $planned && $head > 0) {
+                    $groups["{$planned}|{$actual}"] = ['planned' => $planned, 'actual' => $actual, 'caravans' => [], 'head' => (int) $head];
+                }
+            }
+        }
+
+        $said = [];
+
+        foreach ($groups as $group) {
+            $plannedName = $this->planBatchName($plan, $group['planned']);
+            $actualName = $group['actual'] === $order->getBatchId()
+                ? ((string) $order->getBatchName()) . ' (tránsito)'
+                : $this->targetName($group['actual'], $targets, $dte);
+            $order->recordDestinationDeviation(
+                $group['planned'],
+                $plannedName,
+                $group['actual'],
+                $actualName,
+                $group['caravans'],
+                $group['head'],
+                $dto->destinationReason,
+                $dte->getDteNumber(),
+                $userId
+            );
+            $said[] = "{$group['head']} cab. a {$actualName} en lugar de {$plannedName}";
+        }
+
+        return $said;
+    }
+
+    /**
+     * The name of a batch this reception sent animals to.
+     *
+     * @param list<array{batch_id: int, own: bool, renspa: ?string, name: ?string}> $targets
+     */
+    private function targetName(int $batchId, array $targets, EntryOrderDteEntity $dte): string
+    {
+        foreach ($targets as $target) {
+            if ($target['batch_id'] === $batchId && $target['name'] !== null) {
+                return $target['name'];
+            }
+        }
+
+        $name = $dte->batchName($batchId);
+
+        return $name !== null && $name !== '' ? $name : "Lote #{$batchId}";
+    }
+
+    /** The name of a batch the plan sends animals to, as its rules carry it. */
+    private function planBatchName(EntryDestinationPlan $plan, int $batchId): string
+    {
+        foreach ($plan->rulesTo($batchId) as $rule) {
+            if ($rule->getBatchName() !== null) {
+                return $rule->getBatchName();
+            }
+        }
+
+        return "Lote #{$batchId}";
     }
 
     /**
@@ -254,11 +381,20 @@ final class EntryOrderReceptionService
 
         foreach ($rows as $row) {
             $sex = AnimalSex::from($troop->sexComposition?->inheritedSex()?->value ?? (string) $row['sex']);
+            $line = self::categoryOf($troop, $row['category_position'], $sex);
+
+            // A caravan no rule takes (a line distributed by breed, and the caravan of none of its
+            // breeds) goes to the transit batch: created here when the order had no need of it.
+            if (!($row['to_transit'] ?? false) && ($row['batch_id'] ?? null) === null
+                && $order->destinationFor($line, $row['breed_position'] ?? null, $sex) === null) {
+                $this->orderFactory->createTransitBatch($order);
+            }
+
             // Distributed by animal, the line names its batch; otherwise the order's distribution says.
             $ids[] = match (true) {
                 ($row['to_transit'] ?? false) && $order->getBatchId() !== null => (int) $order->getBatchId(),
                 ($row['batch_id'] ?? null) !== null => (int) $row['batch_id'],
-                default => $order->batchFor(self::categoryOf($troop, $row['category_position'], $sex), $sex),
+                default => $order->batchFor($line, $row['breed_position'] ?? null, $sex),
             };
         }
 

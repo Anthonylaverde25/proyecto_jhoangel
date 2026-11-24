@@ -73,17 +73,18 @@ final class StoreEntryOrderRequest extends FormRequest
     }
 
     /**
-     * Where the animals go, by category line (its position, 1, 2, 3…) and sex (ALL for the whole
-     * line, M or H). Whether the batch is own and active, and whether the line can be split by sex,
-     * is checked by the domain.
+     * Where the animals go, by category line (its position, 1, 2, 3…), optionally by breed (its
+     * position) and by sex (ALL for the whole group, M or H). Whether the batch is own and active,
+     * and whether the line can be split by breed or sex, is checked by the domain.
      *
      * @return array<string, mixed>
      */
     public static function destinationRules(): array
     {
         return [
-            'destinations' => 'nullable|array|max:20',
+            'destinations' => 'nullable|array|max:60',
             'destinations.*.category_position' => 'required|integer|min:1|max:10',
+            'destinations.*.breed_position' => 'nullable|integer|min:1|max:10',
             'destinations.*.sex_scope' => 'required|string|in:ALL,M,H',
             'destinations.*.destination_batch_id' => 'required|integer|exists:batches,id',
         ];

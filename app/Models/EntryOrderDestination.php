@@ -9,7 +9,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Where the animals of one category line of an entry order go: the whole line (ALL) or one sex.
+ * Where the animals of one category line of an entry order go: the whole line (ALL) or one sex,
+ * of every breed of the line or of one (`entry_order_breed_id`).
  */
 class EntryOrderDestination extends Model
 {
@@ -22,6 +23,7 @@ class EntryOrderDestination extends Model
         'company_id',
         'entry_order_id',
         'entry_order_category_id',
+        'entry_order_breed_id',
         'sex_scope',
         'destination_batch_id',
     ];
@@ -33,6 +35,7 @@ class EntryOrderDestination extends Model
         'company_id' => 'integer',
         'entry_order_id' => 'integer',
         'entry_order_category_id' => 'integer',
+        'entry_order_breed_id' => 'integer',
         'destination_batch_id' => 'integer',
     ];
 

@@ -133,6 +133,11 @@ class EntryOrder extends Model
         return $this->hasMany(EntryOrderIncident::class)->orderBy('id');
     }
 
+    public function deviations(): HasMany
+    {
+        return $this->hasMany(EntryOrderDeviation::class)->orderBy('id');
+    }
+
     public function receiptSheets(): HasMany
     {
         return $this->hasMany(EntryOrderReceiptSheet::class)->orderBy('number');

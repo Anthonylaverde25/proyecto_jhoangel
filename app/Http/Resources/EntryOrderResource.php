@@ -8,6 +8,7 @@ use App\Core\Entities\EntryOrderAnimalEntity;
 use App\Core\Entities\EntryOrderBreedEntity;
 use App\Core\Entities\EntryOrderCategoryEntity;
 use App\Core\Entities\EntryOrderDestinationEntity;
+use App\Core\Entities\EntryOrderDeviationEntity;
 use App\Core\Entities\EntryOrderDteEntity;
 use App\Core\Entities\EntryOrderEntity;
 use App\Core\Entities\EntryOrderIncidentEntity;
@@ -15,9 +16,9 @@ use App\Core\Entities\EntryOrderReceiptSheetEntity;
 use App\Core\Entities\TransferOrderHistoryEntity;
 use App\Core\Enums\AnimalSex;
 use App\Core\Enums\ArrivalFinding;
-use App\Core\Enums\DestinationSexScope;
 use App\Core\Enums\EntryOrderStatus;
 use App\Core\Enums\SexComposition;
+use App\Core\ValueObjects\EntryDestinationPlan;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -74,14 +75,16 @@ class EntryOrderResource extends JsonResource
             'batch_name' => $order->getBatchName(),
             'destinations' => array_map(fn (EntryOrderDestinationEntity $r) => [
                 'category_position' => $r->getCategoryPosition(),
+                'breed_position' => $r->getBreedPosition(),
                 'sex_scope' => $r->getSexScope()->value,
                 'batch' => ['id' => $r->getBatchId(), 'name' => $r->getBatchName()],
-                'label' => self::ruleLabel($r, $troop->categoriesByPosition()[$r->getCategoryPosition()] ?? null),
+                'label' => EntryDestinationPlan::labelOf($r, $troop),
             ], $order->getDestinations()->rules()),
             // Some animal has no destination: it goes to the transit batch (`batch`).
             'needs_transit_batch' => $order->needsTransitBatch(),
             'uncovered' => array_map(fn (array $u) => [
                 'category_position' => $u['position'],
+                'breed_position' => $u['breed'],
                 'sex' => $u['sex']->value,
             ], $order->getDestinations()->uncovered($troop)),
             'possible_batches' => array_map(fn (int $id) => [
@@ -89,7 +92,7 @@ class EntryOrderResource extends JsonResource
                 'name' => $id === $order->getBatchId() ? $order->name('batch') : self::destinationName($order, $id),
                 'is_transit' => $id === $order->getBatchId(),
                 'rules' => array_map(
-                    fn (EntryOrderDestinationEntity $r) => self::ruleLabel($r, $troop->categoriesByPosition()[$r->getCategoryPosition()] ?? null),
+                    fn (EntryOrderDestinationEntity $r) => EntryDestinationPlan::labelOf($r, $troop),
                     $order->getDestinations()->rulesTo($id)
                 ),
             ], $order->possibleBatchIds()),
@@ -156,6 +159,8 @@ class EntryOrderResource extends JsonResource
             'can_write_off' => $order->uncaravanedCount() > 0,
             'missing_count' => $order->missingCount(),
             'open_incidents_count' => $order->openIncidentsCount(),
+            // Went elsewhere than planned, not reviewed yet.
+            'open_deviations_count' => count(array_filter($order->getDeviations(), fn (EntryOrderDeviationEntity $d) => $d->isOpen())),
             'dte_count' => $order->documentedDteCount(),
             'requested_by' => $order->getRequestedByUserId() !== null
                 ? ['id' => $order->getRequestedByUserId(), 'name' => $order->name('requested_by')]
@@ -292,6 +297,23 @@ class EntryOrderResource extends JsonResource
             'created_at' => $i->getCreatedAt()?->format(DATE_ATOM),
         ], $order->getIncidents());
 
+        $data['deviations'] = array_map(fn (EntryOrderDeviationEntity $d) => [
+            'id' => $d->getId(),
+            'kind' => $d->getKind()->value,
+            'kind_label' => $d->getKind()->label(),
+            'planned' => $d->getPlanned(),
+            'actual' => $d->getActual(),
+            'head_count' => $d->getHeadCount(),
+            'caravans' => $d->getMetadata()['caravans'] ?? [],
+            'reason' => $d->getReason(),
+            'dte_number' => $d->getDteNumber(),
+            'recorded_by' => $d->getRecordedByUserId() !== null ? ['id' => $d->getRecordedByUserId(), 'name' => $d->getRecordedByUserName()] : null,
+            'created_at' => $d->getCreatedAt()?->format(DATE_ATOM),
+            'reviewed_at' => $d->getReviewedAt()?->format(DATE_ATOM),
+            'reviewed_by' => $d->getReviewedByUserId() !== null ? ['id' => $d->getReviewedByUserId(), 'name' => $d->getReviewedByUserName()] : null,
+            'review_note' => $d->getReviewNote(),
+        ], $order->getDeviations());
+
         $data['history'] = array_map(fn (TransferOrderHistoryEntity $h) => [
             'id' => $h->getId(),
             'from_status' => $h->getFromStatus(),
@@ -305,16 +327,6 @@ class EntryOrderResource extends JsonResource
         ], $order->getHistory());
 
         return $data;
-    }
-
-    /**
-     * "Ternero · machos", or the category alone for a rule of the whole line.
-     */
-    private static function ruleLabel(EntryOrderDestinationEntity $rule, ?EntryOrderCategoryEntity $line): string
-    {
-        $name = $line?->getCategoryName() ?? "Categoría {$rule->getCategoryPosition()}";
-
-        return $rule->getSexScope() === DestinationSexScope::ALL ? $name : "{$name} · {$rule->getSexScope()->label()}";
     }
 
     private static function destinationName(EntryOrderEntity $order, int $batchId): ?string

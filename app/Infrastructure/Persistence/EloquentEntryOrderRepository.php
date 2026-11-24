@@ -13,6 +13,7 @@ use App\Core\Enums\EntryOrderStatus;
 use App\Core\Interfaces\IEntryOrderRepository;
 use App\Models\EntryOrder;
 use App\Models\EntryOrderDte;
+use App\Models\EntryOrderDeviation;
 use App\Models\EntryOrderIncident;
 use App\Models\EntryOrderPendingHead;
 use App\Models\EntryOrderReceiptSheet;
@@ -30,6 +31,7 @@ class EloquentEntryOrderRepository implements IEntryOrderRepository
         'breeds.breed',
         'breeds.color',
         'incidents',
+        'deviations',
         'receiptSheets',
         'destinations.batch',
     ];
@@ -45,6 +47,8 @@ class EloquentEntryOrderRepository implements IEntryOrderRepository
         'dtes.animals.arrivalFindings',
         'incidents.raisedBy',
         'incidents.resolvedBy',
+        'deviations.recordedBy',
+        'deviations.reviewedBy',
         'receiptSheets.issuedBy',
         'history.actionUser',
     ];
@@ -134,6 +138,7 @@ class EloquentEntryOrderRepository implements IEntryOrderRepository
             $this->saveDteChanges($model, $order);
             $this->insertNewIncidents($model, $order);
             $this->updateResolvedIncidents($order);
+            $this->saveDeviations($model, $order);
             $this->saveReceiptSheets($model, $order);
 
             if ($isNew || $oldStatus !== $model->status || $metadata !== null) {
@@ -280,11 +285,15 @@ class EloquentEntryOrderRepository implements IEntryOrderRepository
             ->join('entry_order_categories as c', 'c.id', '=', 'd.entry_order_category_id')
             ->join('animal_categories as ac', 'ac.id', '=', 'c.category_id')
             ->join('entry_orders as o', 'o.id', '=', 'd.entry_order_id')
+            ->leftJoin('entry_order_breeds as eb', 'eb.id', '=', 'd.entry_order_breed_id')
+            ->leftJoin('breeds as b', 'b.id', '=', 'eb.breed_id')
+            ->leftJoin('colors as col', 'col.id', '=', 'eb.color_id')
             ->where('d.company_id', $companyId)
             ->whereIn('d.destination_batch_id', $batchIds)
             ->whereIn('o.status', $open)
             ->orderBy('c.position')
-            ->get(['d.entry_order_id', 'd.destination_batch_id', 'd.sex_scope', 'c.position', 'ac.name']);
+            ->orderBy('eb.position')
+            ->get(['d.entry_order_id', 'd.destination_batch_id', 'd.sex_scope', 'c.position', 'ac.name', 'b.name as breed_name', 'col.name as color_name']);
 
         $pending = DB::table('entry_order_pending_heads as p')
             ->join('entry_orders as o', 'o.id', '=', 'p.entry_order_id')
@@ -343,8 +352,11 @@ class EloquentEntryOrderRepository implements IEntryOrderRepository
             $batchId = (int) $rule->destination_batch_id;
 
             if ($entry($batchId, (int) $rule->entry_order_id) !== null) {
-                $word = $scopeWord[$rule->sex_scope] ?? null;
-                $summaries[$batchId][(int) $rule->entry_order_id]['rules'][] = $word !== null ? "{$rule->name} · {$word}" : (string) $rule->name;
+                $breed = trim(($rule->breed_name ?? '') . ' ' . ($rule->color_name ?? ''));
+                $summaries[$batchId][(int) $rule->entry_order_id]['rules'][] = implode(' · ', array_filter(
+                    [(string) $rule->name, $breed, $scopeWord[$rule->sex_scope] ?? null],
+                    fn (?string $part) => $part !== null && $part !== ''
+                ));
             }
         }
 
@@ -448,17 +460,21 @@ class EloquentEntryOrderRepository implements IEntryOrderRepository
     {
         $model->destinations()->delete();
         $lineIdByPosition = $model->categories()->pluck('id', 'position')->all();
+        $breedIdByPosition = $model->breeds()->pluck('id', 'position')->all();
 
         foreach ($order->getDestinations()->rules() as $rule) {
             $lineId = $lineIdByPosition[$rule->getCategoryPosition()] ?? null;
+            $breedPosition = $rule->getBreedPosition();
+            $breedId = $breedPosition !== null ? ($breedIdByPosition[$breedPosition] ?? null) : null;
 
-            if ($lineId === null) {
+            if ($lineId === null || ($breedPosition !== null && $breedId === null)) {
                 continue;
             }
 
             $model->destinations()->create([
                 'company_id' => $model->company_id,
                 'entry_order_category_id' => $lineId,
+                'entry_order_breed_id' => $breedId,
                 'sex_scope' => $rule->getSexScope()->value,
                 'destination_batch_id' => $rule->getBatchId(),
             ]);
@@ -648,6 +664,47 @@ class EloquentEntryOrderRepository implements IEntryOrderRepository
                 'resolution' => $incident->getResolution(),
                 'resolved_by_user_id' => $incident->getResolvedByUserId(),
                 'resolved_at' => $incident->getResolvedAt(),
+            ]);
+        }
+    }
+
+    /**
+     * Deviations recorded in this operation, linked to their DTE by number, and the ones reviewed.
+     */
+    private function saveDeviations(EntryOrder $model, EntryOrderEntity $order): void
+    {
+        $unsaved = $order->unsavedDeviations();
+
+        if ($unsaved !== []) {
+            $dteIds = array_change_key_case(EntryOrderDte::withoutGlobalScopes()
+                ->where('entry_order_id', $model->id)
+                ->pluck('id', 'dte_number')
+                ->all(), CASE_UPPER);
+
+            foreach ($unsaved as $deviation) {
+                EntryOrderDeviation::create([
+                    'company_id' => $model->company_id,
+                    'entry_order_id' => $model->id,
+                    'entry_order_dte_id' => $deviation->getDteId()
+                        ?? ($deviation->getDteNumber() !== null ? ($dteIds[strtoupper($deviation->getDteNumber())] ?? null) : null),
+                    'kind' => $deviation->getKind()->value,
+                    'planned' => $deviation->getPlanned(),
+                    'actual' => $deviation->getActual(),
+                    'planned_batch_id' => $deviation->getPlannedBatchId(),
+                    'actual_batch_id' => $deviation->getActualBatchId(),
+                    'head_count' => $deviation->getHeadCount(),
+                    'metadata' => $deviation->getMetadata(),
+                    'reason' => $deviation->getReason(),
+                    'recorded_by_user_id' => $deviation->getRecordedByUserId(),
+                ]);
+            }
+        }
+
+        foreach ($order->reviewedDeviations() as $deviation) {
+            EntryOrderDeviation::withoutGlobalScopes()->whereKey($deviation->getId())->update([
+                'reviewed_at' => $deviation->getReviewedAt(),
+                'reviewed_by_user_id' => $deviation->getReviewedByUserId(),
+                'review_note' => $deviation->getReviewNote(),
             ]);
         }
     }

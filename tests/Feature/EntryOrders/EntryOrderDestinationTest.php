@@ -129,7 +129,7 @@ class EntryOrderDestinationTest extends EntryOrderTestCase
 
         $this->assertNotNull($order['batch']);
         $this->assertTrue($order['needs_transit_batch']);
-        $this->assertSame([['category_position' => 1, 'sex' => 'H'], ['category_position' => 2, 'sex' => 'H']], $order['uncovered']);
+        $this->assertSame([['category_position' => 1, 'breed_position' => null, 'sex' => 'H'], ['category_position' => 2, 'breed_position' => null, 'sex' => 'H']], $order['uncovered']);
 
         $loaded = $this->loadDte($order['id'], 2);
         $this->receiveOn($loaded, [
@@ -380,7 +380,7 @@ class EntryOrderDestinationTest extends EntryOrderTestCase
         ])->assertOk()->json();
 
         // The rule of the males becomes the rule of the whole line; the one of the females is gone.
-        $this->assertSame([['category_position' => 1, 'sex_scope' => 'ALL', 'batch' => ['id' => $males->id, 'name' => 'Machos'], 'label' => 'Ternero']], $result['order']['destinations']);
+        $this->assertSame([['category_position' => 1, 'breed_position' => null, 'sex_scope' => 'ALL', 'batch' => ['id' => $males->id, 'name' => 'Machos'], 'label' => 'Ternero']], $result['order']['destinations']);
         $this->assertSame('DESTINATION_RULES_DROPPED', $result['warnings'][0]['code']);
     }
 

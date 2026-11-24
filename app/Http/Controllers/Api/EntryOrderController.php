@@ -26,6 +26,7 @@ use App\Http\Requests\EntryOrders\ReceiveEntryOrderRequest;
 use App\Http\Requests\EntryOrders\RedistributeEntryOrderRequest;
 use App\Http\Requests\EntryOrders\RegisterEntryRequest;
 use App\Http\Requests\EntryOrders\ResolveEntryOrderIncidentRequest;
+use App\Http\Requests\EntryOrders\ReviewEntryOrderDeviationRequest;
 use App\Http\Requests\EntryOrders\StoreEntryOrderRequest;
 use App\Http\Requests\EntryOrders\WriteOffPendingHeadsRequest;
 use App\Http\Requests\TransferOrders\CancelTransferOrderRequest;
@@ -273,6 +274,23 @@ final class EntryOrderController extends Controller
                 $this->companyId(),
                 $request->user()?->id,
                 (string) $request->validated('resolution')
+            );
+        } catch (EntryOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(new EntryOrderResource($order));
+    }
+
+    public function reviewDeviation(ReviewEntryOrderDeviationRequest $request, int $id, int $deviationId): JsonResponse
+    {
+        try {
+            $order = ($this->useCases->reviewDeviation)(
+                $id,
+                $deviationId,
+                $this->companyId(),
+                $request->user()?->id,
+                $request->validated('note')
             );
         } catch (EntryOrderDomainException $e) {
             return $this->domainError($e);

@@ -12,14 +12,18 @@ use App\Core\Enums\SexComposition;
 use App\Core\Exceptions\EntryOrderDomainException;
 
 /**
- * Where the animals of an entry order go, declared by category line and sex: "calves, males →
- * batch A; calves, females → batch B; heifers → batch B". A received caravan already says its line
- * and its sex, so it is routed without asking anything more at the chute: to the rule of its sex,
- * else to the rule of its whole line, else to the order's transit batch.
+ * Where the animals of an entry order go, declared by category line, and within a line by breed
+ * and sex: "calves, males → batch A; calves, females → batch B; heifers, Angus → batch B; heifers,
+ * Hereford → batch C". A received caravan already says its line, its breed and its sex, so it is
+ * routed without asking anything more at the chute: to the rule of its breed and sex, else of its
+ * breed, else of its sex, else of its whole line, else to the order's transit batch.
  *
- * A line has one rule for the whole line or one per sex, never both. A rule per sex only makes
- * sense when the line admits both sexes and the troop brings both. What no rule covers needs the
- * transit batch.
+ * Within a line the rules take one shape: by breed or for every breed, and within that, for the
+ * whole group or one per sex — never both. A rule per sex only makes sense when the line admits
+ * both sexes and the troop brings both; a rule per breed, for a breed the line may be of. What no
+ * rule covers needs the transit batch. A caravan of a line distributed by breed that comes without
+ * a declared breed of it is not foreseen here: the reception that receives it creates the transit
+ * batch if the order has none.
  */
 final readonly class EntryDestinationPlan
 {
@@ -40,10 +44,10 @@ final readonly class EntryDestinationPlan
      */
     public static function of(array $rules): self
     {
-        // By line, and within a line the whole line first, then males, then females.
+        // By line, then by breed, and within a group the whole group first, then males, then females.
         $rank = [DestinationSexScope::ALL->value => 0, DestinationSexScope::MALE->value => 1, DestinationSexScope::FEMALE->value => 2];
-        usort($rules, fn (EntryOrderDestinationEntity $a, EntryOrderDestinationEntity $b) => [$a->getCategoryPosition(), $rank[$a->getSexScope()->value]]
-            <=> [$b->getCategoryPosition(), $rank[$b->getSexScope()->value]]);
+        usort($rules, fn (EntryOrderDestinationEntity $a, EntryOrderDestinationEntity $b) => [$a->getCategoryPosition(), $a->getBreedPosition() ?? 0, $rank[$a->getSexScope()->value]]
+            <=> [$b->getCategoryPosition(), $b->getBreedPosition() ?? 0, $rank[$b->getSexScope()->value]]);
 
         return new self(array_values($rules));
     }
@@ -72,27 +76,53 @@ final readonly class EntryDestinationPlan
     }
 
     /**
-     * The batch of an animal of this line and sex, or null when no rule takes it.
+     * The batch of an animal of this line, breed and sex, or null when no rule takes it: the most
+     * precise rule wins (breed and sex, breed, sex, the whole line).
      */
-    public function batchFor(int $categoryPosition, AnimalSex $sex): ?int
+    public function batchFor(int $categoryPosition, ?int $breedPosition, AnimalSex $sex): ?int
     {
-        $whole = null;
+        $best = null;
+        $bestRank = PHP_INT_MAX;
+        $scope = DestinationSexScope::of($sex);
 
         foreach ($this->rules as $rule) {
             if ($rule->getCategoryPosition() !== $categoryPosition) {
                 continue;
             }
 
-            if ($rule->getSexScope() === DestinationSexScope::of($sex)) {
-                return $rule->getBatchId();
+            $ruleBreed = $rule->getBreedPosition();
+
+            if ($ruleBreed !== null && $ruleBreed !== $breedPosition) {
+                continue;
             }
 
-            if ($rule->getSexScope() === DestinationSexScope::ALL) {
-                $whole = $rule->getBatchId();
+            if ($rule->getSexScope() !== DestinationSexScope::ALL && $rule->getSexScope() !== $scope) {
+                continue;
+            }
+
+            $rank = ($ruleBreed !== null ? 0 : 2) + ($rule->getSexScope() !== DestinationSexScope::ALL ? 0 : 1);
+
+            if ($rank < $bestRank) {
+                $best = $rule->getBatchId();
+                $bestRank = $rank;
             }
         }
 
-        return $whole;
+        return $best;
+    }
+
+    /**
+     * Whether the animals of a line are sent to their batches by breed.
+     */
+    public function splitsByBreed(int $categoryPosition): bool
+    {
+        foreach ($this->rules as $rule) {
+            if ($rule->getCategoryPosition() === $categoryPosition && $rule->getBreedPosition() !== null) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -134,18 +164,23 @@ final readonly class EntryDestinationPlan
     }
 
     /**
-     * The (line, sex) pairs the troop can bring that no rule takes: they go to the transit batch.
+     * The (line, breed, sex) groups the troop can bring that no rule takes: they go to the transit
+     * batch. The breed is only told for a line distributed by breed (null otherwise).
      *
-     * @return list<array{position: int, sex: AnimalSex}>
+     * @return list<array{position: int, breed: ?int, sex: AnimalSex}>
      */
     public function uncovered(EntryTroop $troop): array
     {
         $uncovered = [];
 
         foreach ($troop->categoriesByPosition() as $position => $line) {
-            foreach (self::possibleSexes($line, $troop->sexComposition) as $sex) {
-                if ($this->batchFor($position, $sex) === null) {
-                    $uncovered[] = ['position' => $position, 'sex' => $sex];
+            $breeds = $this->splitsByBreed($position) ? array_keys($troop->breedsForLine($position)) : [null];
+
+            foreach ($breeds as $breed) {
+                foreach (self::possibleSexes($line, $troop->sexComposition) as $sex) {
+                    if ($this->batchFor($position, $breed, $sex) === null) {
+                        $uncovered[] = ['position' => $position, 'breed' => $breed, 'sex' => $sex];
+                    }
                 }
             }
         }
@@ -163,8 +198,8 @@ final readonly class EntryDestinationPlan
     }
 
     /**
-     * Each rule points to a line of the troop, once per sex, and splits by sex only a line that
-     * can be split.
+     * Each rule points to a line of the troop and to a breed the line may be of, once per sex;
+     * splits by sex only a line that can be split; and a line keeps one shape.
      *
      * @throws EntryOrderDomainException
      */
@@ -172,6 +207,7 @@ final readonly class EntryDestinationPlan
     {
         $lines = $troop->categoriesByPosition();
         $seen = [];
+        $byBreed = [];
 
         foreach ($this->rules as $rule) {
             $position = $rule->getCategoryPosition();
@@ -185,18 +221,31 @@ final readonly class EntryDestinationPlan
                 );
             }
 
-            $scope = $rule->getSexScope();
             $name = $line->getCategoryName() ?? "la categoría {$position}";
+            $breed = $rule->getBreedPosition();
 
-            if (isset($seen[$position][$scope->value])) {
+            if ($breed !== null && !isset($troop->breedsForLine($position)[$breed])) {
                 throw EntryOrderDomainException::invalid(
-                    "{$name} tiene dos destinos para " . ($scope === DestinationSexScope::ALL ? 'todos sus animales' : "los {$scope->label()}") . '.',
+                    'El destino apunta a la raza ' . chr(64 + $breed) . ", que la compra no declara para {$name}.",
+                    'DESTINATION_BREED_UNKNOWN',
+                    'destinations'
+                );
+            }
+
+            $group = $breed ?? 0;
+            $scope = $rule->getSexScope();
+            $label = self::labelOf($rule, $troop, false);
+
+            if (isset($seen[$position][$group][$scope->value])) {
+                throw EntryOrderDomainException::invalid(
+                    "{$label} tiene dos destinos para " . ($scope === DestinationSexScope::ALL ? 'todos sus animales' : "los {$scope->label()}") . '.',
                     'DESTINATION_DUPLICATED',
                     'destinations'
                 );
             }
 
-            $seen[$position][$scope->value] = true;
+            $seen[$position][$group][$scope->value] = $label;
+            $byBreed[$position][$breed !== null ? 'breed' : 'line'] = true;
 
             if ($scope !== DestinationSexScope::ALL && !self::splittable($line, $troop->sexComposition)) {
                 throw EntryOrderDomainException::invalid(
@@ -207,23 +256,35 @@ final readonly class EntryDestinationPlan
             }
         }
 
-        foreach ($seen as $position => $scopes) {
-            if (isset($scopes[DestinationSexScope::ALL->value]) && count($scopes) > 1) {
+        foreach ($byBreed as $position => $shapes) {
+            if (count($shapes) > 1) {
                 $name = $lines[$position]->getCategoryName() ?? "La categoría {$position}";
 
                 throw EntryOrderDomainException::invalid(
-                    "{$name} tiene un destino para toda la categoría y otro por sexo: elegí una de las dos formas.",
+                    "{$name} tiene destinos por raza y otro para todas sus razas: elegí una de las dos formas.",
                     'DESTINATION_SCOPE_CONFLICT',
                     'destinations'
                 );
             }
         }
+
+        foreach ($seen as $groups) {
+            foreach ($groups as $scopes) {
+                if (isset($scopes[DestinationSexScope::ALL->value]) && count($scopes) > 1) {
+                    throw EntryOrderDomainException::invalid(
+                        "{$scopes[DestinationSexScope::ALL->value]} tiene un destino para todos y otro por sexo: elegí una de las dos formas.",
+                        'DESTINATION_SCOPE_CONFLICT',
+                        'destinations'
+                    );
+                }
+            }
+        }
     }
 
     /**
-     * The plan adjusted to a rewritten troop: rules of a line that is gone are dropped, and a rule
-     * per sex of a line that can no longer be split becomes the rule of the whole line when its sex
-     * is the only one left, or is dropped otherwise.
+     * The plan adjusted to a rewritten troop: rules of a line that is gone, or of a breed the line
+     * can no longer be of, are dropped; a rule per sex of a line that can no longer be split
+     * becomes the rule of its whole group when its sex is the only one left, or is dropped.
      *
      * @return array{plan: self, dropped: list<EntryOrderDestinationEntity>}
      */
@@ -234,9 +295,11 @@ final readonly class EntryDestinationPlan
         $dropped = [];
 
         foreach ($this->rules as $rule) {
-            $line = $lines[$rule->getCategoryPosition()] ?? null;
+            $position = $rule->getCategoryPosition();
+            $line = $lines[$position] ?? null;
+            $breed = $rule->getBreedPosition();
 
-            if ($line === null) {
+            if ($line === null || ($breed !== null && !isset($troop->breedsForLine($position)[$breed]))) {
                 $dropped[] = $rule;
                 continue;
             }
@@ -249,10 +312,13 @@ final readonly class EntryDestinationPlan
             }
 
             $possible = self::possibleSexes($line, $troop->sexComposition);
-            $wholeLineTaken = array_filter($kept, fn (EntryOrderDestinationEntity $k) => $k->getCategoryPosition() === $rule->getCategoryPosition());
+            $groupTaken = array_filter(
+                $kept,
+                fn (EntryOrderDestinationEntity $k) => $k->getCategoryPosition() === $position && $k->getBreedPosition() === $breed
+            );
 
-            if (count($possible) === 1 && DestinationSexScope::of($possible[0]) === $scope && $wholeLineTaken === []) {
-                $kept[] = $rule->withPosition($rule->getCategoryPosition(), DestinationSexScope::ALL);
+            if (count($possible) === 1 && DestinationSexScope::of($possible[0]) === $scope && $groupTaken === []) {
+                $kept[] = $rule->withScope(DestinationSexScope::ALL);
             } else {
                 $dropped[] = $rule;
             }
@@ -267,10 +333,32 @@ final readonly class EntryDestinationPlan
     public function equals(self $other): bool
     {
         $key = fn (self $plan) => array_map(
-            fn (EntryOrderDestinationEntity $r) => "{$r->getCategoryPosition()}:{$r->getSexScope()->value}:{$r->getBatchId()}",
+            fn (EntryOrderDestinationEntity $r) => "{$r->getCategoryPosition()}:{$r->getBreedPosition()}:{$r->getSexScope()->value}:{$r->getBatchId()}",
             $plan->rules
         );
 
         return $key($this) === $key($other);
+    }
+
+    /**
+     * What a rule takes, in words: "Vaquillona · Angus Negro · machos", or the category alone for
+     * the whole line.
+     */
+    public static function labelOf(EntryOrderDestinationEntity $rule, EntryTroop $troop, bool $withSex = true): string
+    {
+        $position = $rule->getCategoryPosition();
+        $parts = [($troop->categoriesByPosition()[$position] ?? null)?->getCategoryName() ?? "Categoría {$position}"];
+        $breed = $rule->getBreedPosition();
+
+        if ($breed !== null) {
+            $label = ($troop->breedsByPosition()[$breed] ?? null)?->getLabel() ?? '';
+            $parts[] = $label !== '' ? $label : 'Raza ' . chr(64 + $breed);
+        }
+
+        if ($withSex && $rule->getSexScope() !== DestinationSexScope::ALL) {
+            $parts[] = $rule->getSexScope()->label();
+        }
+
+        return implode(' · ', $parts);
     }
 }

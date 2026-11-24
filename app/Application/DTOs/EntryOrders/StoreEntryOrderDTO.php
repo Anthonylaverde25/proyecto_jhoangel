@@ -59,8 +59,8 @@ final readonly class StoreEntryOrderDTO
     }
 
     /**
-     * Destination rules as sent: the line by its position (1, 2, 3…), the sex it takes (ALL, M, H)
-     * and the own batch.
+     * Destination rules as sent: the line by its position (1, 2, 3…), the breed by its position
+     * (null for every breed of the line), the sex it takes (ALL, M, H) and the own batch.
      *
      * @param mixed $rows
      */
@@ -76,7 +76,8 @@ final readonly class StoreEntryOrderDTO
             $rules[] = new EntryOrderDestinationEntity(
                 categoryPosition: (int) $row['category_position'],
                 sexScope: DestinationSexScope::tryFrom(strtoupper((string) ($row['sex_scope'] ?? 'ALL'))) ?? DestinationSexScope::ALL,
-                batchId: (int) $row['destination_batch_id']
+                batchId: (int) $row['destination_batch_id'],
+                breedPosition: isset($row['breed_position']) && $row['breed_position'] !== '' ? (int) $row['breed_position'] : null
             );
         }
 

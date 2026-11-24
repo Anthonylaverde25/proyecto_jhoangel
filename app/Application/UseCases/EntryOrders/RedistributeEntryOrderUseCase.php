@@ -37,8 +37,14 @@ final class RedistributeEntryOrderUseCase
         return DB::transaction(function () use ($id, $companyId, $userId, $dto): array {
             $order = $this->repository->findById($id, $companyId) ?? throw EntryOrderDomainException::notFound();
 
-            $this->destinationValidator->assertUsable($dto->destinations->batchIds());
-            $order->redistribute($dto->destinations, $dto->transitBatchName);
+            $batches = $this->destinationValidator->assertUsable($dto->destinations->batchIds());
+            $order->redistribute(
+                $dto->destinations,
+                $dto->transitBatchName,
+                $dto->reason,
+                $userId,
+                batchNames: array_map(fn ($batch) => (string) $batch->getName(), $batches)
+            );
             // A transit batch named here is created now; unnamed, the reception that needs it does.
             $warnings = $order->getBatchName() !== null ? $this->factory->attachTransitBatchIfNeeded($order) : [];
 

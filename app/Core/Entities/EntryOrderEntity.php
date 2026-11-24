@@ -6,6 +6,7 @@ namespace App\Core\Entities;
 
 use App\Core\Enums\AnimalSex;
 use App\Core\Enums\BatchNameMode;
+use App\Core\Enums\EntryOrderDeviationKind;
 use App\Core\Enums\EntryOrderIncidentType;
 use App\Core\Enums\EntryOrderStatus;
 use App\Core\Enums\SexComposition;
@@ -51,6 +52,7 @@ final class EntryOrderEntity
      * @param TransferOrderHistoryEntity[] $history the same history line as the other orders
      * @param array<string, ?string> $names display names of what the ids point to
      * @param EntryOrderReceiptSheetEntity[] $receiptSheets the ING-03 sheets issued for its DTEs
+     * @param EntryOrderDeviationEntity[] $deviations what it did differently from its plan
      */
     public function __construct(
         private readonly ?int $id,
@@ -75,7 +77,8 @@ final class EntryOrderEntity
         private readonly ?DateTimeInterface $createdAt = null,
         private readonly array $names = [],
         private array $receiptSheets = [],
-        ?EntryDestinationPlan $destinations = null
+        ?EntryDestinationPlan $destinations = null,
+        private array $deviations = []
     ) {
         $this->destinations = $destinations ?? EntryDestinationPlan::none();
     }
@@ -173,14 +176,14 @@ final class EntryOrderEntity
     }
 
     /**
-     * Where a received animal of this line and sex goes: its destination, else the transit batch.
+     * Where a received animal of this line, breed and sex goes: its destination, else the transit
+     * batch.
      *
      * @throws EntryOrderDomainException
      */
-    public function batchFor(?EntryOrderCategoryEntity $line, AnimalSex $sex): int
+    public function batchFor(?EntryOrderCategoryEntity $line, ?int $breedPosition, AnimalSex $sex): int
     {
-        $batchId = $line !== null ? $this->destinations->batchFor($line->getPosition(), $sex) : null;
-        $batchId ??= $this->batchId;
+        $batchId = $this->destinationFor($line, $breedPosition, $sex) ?? $this->batchId;
 
         if ($batchId === null) {
             throw EntryOrderDomainException::invalid(
@@ -194,13 +197,32 @@ final class EntryOrderEntity
     }
 
     /**
+     * The own batch the distribution sends an animal of this line, breed and sex to; null when no
+     * rule takes it (it goes to the transit batch).
+     */
+    public function destinationFor(?EntryOrderCategoryEntity $line, ?int $breedPosition, AnimalSex $sex): ?int
+    {
+        return $line !== null ? $this->destinations->batchFor($line->getPosition(), $breedPosition, $sex) : null;
+    }
+
+    /**
      * Changes where the animals go from now on. Animals already received stay where they are.
      * What is left without a destination goes to the transit batch, created by the reception that
-     * first needs it (named as given here, or after the order).
+     * first needs it (named as given here, or after the order). A confirmed purchase that changes
+     * it records a PLAN deviation (with `$reason`, optional).
+     *
+     * @param array<int, string> $batchNames the names of the new plan's batches, by id
      *
      * @throws EntryOrderDomainException
      */
-    public function redistribute(EntryDestinationPlan $destinations, ?string $transitBatchName): void
+    public function redistribute(
+        EntryDestinationPlan $destinations,
+        ?string $transitBatchName,
+        ?string $reason = null,
+        ?int $userId = null,
+        ?string $dteNumber = null,
+        array $batchNames = []
+    ): void
     {
         $open = $this->status === EntryOrderStatus::DRAFT || $this->status->acceptsReception() || $this->status->awaitsIdentification();
 
@@ -212,6 +234,23 @@ final class EntryOrderEntity
         }
 
         $destinations->assertValid($this->troop);
+
+        // A confirmed purchase that changes its plan leaves it written: what it said, what it says now.
+        if ($this->status !== EntryOrderStatus::DRAFT && !$destinations->equals($this->destinations)) {
+            $this->deviations[] = EntryOrderDeviationEntity::record(
+                EntryOrderDeviationKind::PLAN,
+                $this->planLabel($this->destinations),
+                $this->planLabel($destinations, $batchNames),
+                null,
+                null,
+                0,
+                ['before' => self::rulesOf($this->destinations), 'after' => self::rulesOf($destinations)],
+                $reason,
+                $dteNumber,
+                $userId
+            );
+        }
+
         $this->destinations = $destinations;
         $this->destinationsReplaced = true;
 
@@ -1260,6 +1299,111 @@ final class EntryOrderEntity
     public function changedDtes(): array
     {
         return array_values(array_filter($this->dtes, fn (EntryOrderDteEntity $d) => $d->getId() !== null && $d->isChanged()));
+    }
+
+    /**
+     * Caravans of a reception that entered another batch than the plan in force said: one deviation
+     * per planned and actual batch. Never blocks; the planner reviews it.
+     *
+     * @param list<string> $caravans
+     */
+    public function recordDestinationDeviation(
+        ?int $plannedBatchId,
+        string $planned,
+        ?int $actualBatchId,
+        string $actual,
+        array $caravans,
+        int $headCount,
+        ?string $reason,
+        ?string $dteNumber,
+        ?int $userId
+    ): EntryOrderDeviationEntity {
+        $deviation = EntryOrderDeviationEntity::record(
+            EntryOrderDeviationKind::DESTINATION,
+            $planned,
+            $actual,
+            $plannedBatchId,
+            $actualBatchId,
+            $headCount,
+            ['caravans' => $caravans],
+            $reason,
+            $dteNumber,
+            $userId
+        );
+        $this->deviations[] = $deviation;
+
+        return $deviation;
+    }
+
+    /**
+     * @throws EntryOrderDomainException
+     */
+    public function reviewDeviation(int $deviationId, ?string $note, ?int $userId): EntryOrderDeviationEntity
+    {
+        foreach ($this->deviations as $deviation) {
+            if ($deviation->getId() === $deviationId) {
+                $deviation->review($note, $userId);
+
+                return $deviation;
+            }
+        }
+
+        throw EntryOrderDomainException::invalid('El desvío no pertenece a esta orden.', 'DEVIATION_NOT_FOUND');
+    }
+
+    /**
+     * @return EntryOrderDeviationEntity[]
+     */
+    public function getDeviations(): array
+    {
+        return $this->deviations;
+    }
+
+    /**
+     * @return EntryOrderDeviationEntity[]
+     */
+    public function unsavedDeviations(): array
+    {
+        return array_values(array_filter($this->deviations, fn (EntryOrderDeviationEntity $d) => $d->getId() === null));
+    }
+
+    /**
+     * @return EntryOrderDeviationEntity[]
+     */
+    public function reviewedDeviations(): array
+    {
+        return array_values(array_filter($this->deviations, fn (EntryOrderDeviationEntity $d) => $d->getId() !== null && $d->isReviewedNow()));
+    }
+
+    /**
+     * A plan in words: "Vaquillona · Angus → Rodeo Cría Norte; Ternero → Destete", or what is left
+     * to the transit batch. `$batchNames` names the batches of rules that do not carry it yet.
+     *
+     * @param array<int, string> $batchNames
+     */
+    public function planLabel(EntryDestinationPlan $plan, array $batchNames = []): string
+    {
+        if ($plan->isEmpty()) {
+            return 'Sin destino: lote de tránsito';
+        }
+
+        return implode('; ', array_map(
+            fn (EntryOrderDestinationEntity $r) => EntryDestinationPlan::labelOf($r, $this->troop) . ' → ' . ($r->getBatchName() ?? $batchNames[$r->getBatchId()] ?? "Lote #{$r->getBatchId()}"),
+            $plan->rules()
+        ));
+    }
+
+    /**
+     * @return list<array{category_position: int, breed_position: ?int, sex_scope: string, batch_id: int}>
+     */
+    private static function rulesOf(EntryDestinationPlan $plan): array
+    {
+        return array_map(fn (EntryOrderDestinationEntity $r) => [
+            'category_position' => $r->getCategoryPosition(),
+            'breed_position' => $r->getBreedPosition(),
+            'sex_scope' => $r->getSexScope()->value,
+            'batch_id' => $r->getBatchId(),
+        ], $plan->rules());
     }
 
     /**
