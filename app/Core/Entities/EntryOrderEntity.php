@@ -654,7 +654,8 @@ final class EntryOrderEntity
 
     /**
      * Caravans received on each line the purchase counted: its category lines (when it bought
-     * several) and the breeds it said how many head of. Keys "category:N" and "breed:N".
+     * several), the breeds it said how many head of, and the males and females of a breed when it
+     * said them. Keys "category:N", "breed:N" and "breedsex:N:M|H".
      *
      * @return array<string, int>
      */
@@ -673,6 +674,12 @@ final class EntryOrderEntity
         foreach ($this->troop->breedsByPosition() as $position => $breed) {
             if ($breed->getHeadCount() !== null) {
                 $counts["breed:{$position}"] = $this->receivedCountByBreed($position);
+            }
+
+            if ($breed->hasSexCounts()) {
+                foreach ([AnimalSex::MALE->value, AnimalSex::FEMALE->value] as $sex) {
+                    $counts["breedsex:{$position}:{$sex}"] = $this->receivedCountByBreedAndSex($position, $sex);
+                }
             }
         }
 
@@ -694,7 +701,7 @@ final class EntryOrderEntity
         $breeds = $this->troop->breedsByPosition();
 
         foreach ($this->receivedByCountedLine() as $key => $after) {
-            [$kind, $position] = explode(':', $key);
+            [$kind, $position, $sex] = [...explode(':', $key), null];
             $position = (int) $position;
 
             if ($kind === 'category') {
@@ -705,11 +712,19 @@ final class EntryOrderEntity
                 $metadata = ['category_position' => $position];
             } else {
                 $breed = $breeds[$position];
-                $declared = (int) $breed->getHeadCount();
                 $of = $breed->getCategoryPosition() !== null ? ($categories[$breed->getCategoryPosition()] ?? null)?->getCategoryName() : null;
-                $what = $breed->getLabel() . ($of !== null ? " ({$of})" : '');
                 $type = EntryOrderIncidentType::EXCESS_BREED;
                 $metadata = ['breed_position' => $position];
+
+                if ($kind === 'breedsex') {
+                    // "Angus machos (Ternero)": more of a sex of a breed than the purchase said.
+                    $declared = (int) ($sex === AnimalSex::MALE->value ? $breed->getMaleCount() : $breed->getFemaleCount());
+                    $what = $breed->getLabel() . ($sex === AnimalSex::MALE->value ? ' machos' : ' hembras') . ($of !== null ? " ({$of})" : '');
+                    $metadata['sex'] = $sex;
+                } else {
+                    $declared = (int) $breed->getHeadCount();
+                    $what = $breed->getLabel() . ($of !== null ? " ({$of})" : '');
+                }
             }
 
             foreach (self::excessOf($declared, $before[$key] ?? 0, $after) as $over) {
@@ -1237,6 +1252,20 @@ final class EntryOrderEntity
     /**
      * Caravans received of a breed line: only meaningful when the caravans were loaded (the detail).
      */
+    /** Caravans received of a breed and a sex (M, H). */
+    public function receivedCountByBreedAndSex(int $position, string $sex): int
+    {
+        $count = 0;
+
+        foreach ($this->dtes as $dte) {
+            foreach ($dte->getAnimals() as $animal) {
+                $count += $animal->getBreedPosition() === $position && $animal->getSex() === $sex ? 1 : 0;
+            }
+        }
+
+        return $count;
+    }
+
     public function receivedCountByBreed(int $position): int
     {
         $count = 0;

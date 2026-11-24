@@ -68,6 +68,9 @@ final class StoreEntryOrderRequest extends FormRequest
             'breeds.*.category_position' => 'nullable|integer|min:1|max:10',
             // Head of its line of this breed, optional; the sum is checked by the domain.
             'breeds.*.head_count' => 'nullable|integer|min:1|max:100000',
+            // Of a category of both sexes (Ternero): how many of this breed are males and females.
+            'breeds.*.male_count' => 'nullable|integer|min:0|max:100000',
+            'breeds.*.female_count' => 'nullable|integer|min:0|max:100000',
             ...self::destinationRules(),
         ];
     }

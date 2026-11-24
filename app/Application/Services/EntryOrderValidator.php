@@ -34,7 +34,126 @@ final class EntryOrderValidator
     {
         $this->assertOrigin($troop, $companyId);
         $troop = $this->assertCategories($troop);
-        return $this->assertBreeds($troop);
+        $troop = $this->assertBreeds($troop);
+
+        return $this->assertBreedSexes($troop);
+    }
+
+    /**
+     * Males and females by breed ("5 Angus: 2 machos y 3 hembras"), declared only for a category of
+     * both sexes (Ternero) in a troop of both sexes: the other categories take their sex from the
+     * category. Both counts or neither; they make the breed's head; a line that splits one breed
+     * splits all of them. The troop's males and females follow from them: when the purchase did not
+     * send them they are taken from the breeds, and when it did they must agree.
+     *
+     * @throws EntryOrderDomainException
+     */
+    private function assertBreedSexes(EntryTroop $troop): EntryTroop
+    {
+        $counted = array_filter($troop->breeds, fn (EntryOrderBreedEntity $b) => $b->hasSexCounts());
+
+        if ($counted === []) {
+            return $troop;
+        }
+
+        $lines = $troop->categoriesByPosition();
+        $breeds = [];
+
+        foreach ($troop->breeds as $breed) {
+            if (!$breed->hasSexCounts()) {
+                $breeds[] = $breed;
+                continue;
+            }
+
+            $line = $breed->getCategoryPosition() !== null ? ($lines[$breed->getCategoryPosition()] ?? null) : null;
+            $label = "{$breed->getLetter()} · {$breed->getLabel()}";
+
+            if ($line === null || $line->getCategorySex() !== 'BOTH' || $troop->sexComposition !== SexComposition::MIXED) {
+                throw EntryOrderDomainException::invalid(
+                    "La raza {$label} no lleva machos y hembras: sólo se declaran para terneros de ambos sexos; en las demás categorías el sexo lo da la categoría.",
+                    'BREED_SEX_NOT_EXPECTED',
+                    'breeds'
+                );
+            }
+
+            $males = $breed->getMaleCount();
+            $females = $breed->getFemaleCount();
+
+            if ($males === null || $females === null) {
+                throw EntryOrderDomainException::invalid("Indicá machos y hembras de la raza {$label}, o ninguno de los dos.", 'BREED_SEX_COUNTS_MISSING', 'breeds');
+            }
+
+            if ($breed->getHeadCount() !== null && $males + $females !== $breed->getHeadCount()) {
+                throw EntryOrderDomainException::invalid(
+                    "Machos ({$males}) y hembras ({$females}) de la raza {$label} suman " . ($males + $females) . ", pero la raza tiene {$breed->getHeadCount()} cabezas.",
+                    'BREED_SEX_COUNTS_MISMATCH',
+                    'breeds'
+                );
+            }
+
+            // The head of the breed are its males and females.
+            $breeds[] = new EntryOrderBreedEntity(
+                id: $breed->getId(),
+                position: $breed->getPosition(),
+                breedId: $breed->getBreedId(),
+                colorId: $breed->getColorId(),
+                breedName: $breed->getBreedName(),
+                colorName: $breed->getColorName(),
+                categoryPosition: $breed->getCategoryPosition(),
+                headCount: $males + $females,
+                maleCount: $males,
+                femaleCount: $females
+            );
+        }
+
+        $troop = $troop->withBreeds($breeds);
+        $males = 0;
+        $females = 0;
+
+        foreach ($lines as $position => $line) {
+            if ($line->getCategorySex() === 'M') {
+                $males += (int) $line->getHeadCount();
+                continue;
+            }
+
+            if ($line->getCategorySex() === 'H') {
+                $females += (int) $line->getHeadCount();
+                continue;
+            }
+
+            $ofLine = array_filter($troop->breeds, fn (EntryOrderBreedEntity $b) => $b->getCategoryPosition() === $position);
+            $split = array_filter($ofLine, fn (EntryOrderBreedEntity $b) => $b->hasSexCounts());
+
+            if ($split === []) {
+                // A line of both sexes without its split: the troop's totals stay as declared.
+                return $troop;
+            }
+
+            if (count($split) < count($ofLine)) {
+                throw EntryOrderDomainException::invalid(
+                    'Indicá machos y hembras de cada raza de ' . ($line->getCategoryName() ?? "la categoría {$position}") . ', o de ninguna.',
+                    'BREED_SEX_INCOMPLETE',
+                    'breeds'
+                );
+            }
+
+            $males += array_sum(array_map(fn (EntryOrderBreedEntity $b) => (int) $b->getMaleCount(), $split));
+            $females += array_sum(array_map(fn (EntryOrderBreedEntity $b) => (int) $b->getFemaleCount(), $split));
+        }
+
+        if ($troop->maleCount === null && $troop->femaleCount === null) {
+            return $troop->withSexCounts($males, $females);
+        }
+
+        if ($troop->maleCount !== $males || $troop->femaleCount !== $females) {
+            throw EntryOrderDomainException::invalid(
+                "Por raza son {$males} machos y {$females} hembras, pero la tropa declara {$troop->maleCount} y {$troop->femaleCount}.",
+                'SEX_COUNTS_CONTRADICT_BREEDS',
+                'male_count'
+            );
+        }
+
+        return $troop;
     }
 
     private function assertOrigin(EntryTroop $troop, int $companyId): void
@@ -155,7 +274,9 @@ final class EntryOrderValidator
                 breedName: (string) $breed->name,
                 colorName: $color?->name,
                 categoryPosition: $line->getCategoryPosition(),
-                headCount: $line->getHeadCount()
+                headCount: $line->getHeadCount(),
+                maleCount: $line->getMaleCount(),
+                femaleCount: $line->getFemaleCount()
             );
 
             if ($line->getColorId() === null) {

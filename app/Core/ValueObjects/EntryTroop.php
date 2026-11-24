@@ -183,6 +183,37 @@ final readonly class EntryTroop
     }
 
     /**
+     * The same troop with these males and females: the totals its breeds add up to.
+     *
+     * @throws EntryOrderDomainException
+     */
+    public function withSexCounts(?int $males, ?int $females): self
+    {
+        return new self(
+            providerId: $this->providerId,
+            farmId: $this->farmId,
+            auctionNumber: $this->auctionNumber,
+            categories: $this->categories,
+            sexComposition: $this->sexComposition,
+            maleCount: $males,
+            femaleCount: $females,
+            condition: $this->condition,
+            ageMinMonths: $this->ageMinMonths,
+            ageMaxMonths: $this->ageMaxMonths,
+            knowsToEat: $this->knowsToEat,
+            tickVaccinated: $this->tickVaccinated,
+            shrinkPercent: $this->shrinkPercent,
+            estimatedWeight: $this->estimatedWeight,
+            minWeight: $this->minWeight,
+            maxWeight: $this->maxWeight,
+            purchaseDate: $this->purchaseDate,
+            responsable: $this->responsable,
+            observations: $this->observations,
+            breeds: $this->breeds
+        );
+    }
+
+    /**
      * The same troop with these breed lines: the same breeds, described (their names).
      *
      * @param EntryOrderBreedEntity[] $breeds

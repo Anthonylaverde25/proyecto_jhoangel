@@ -9,7 +9,9 @@ namespace App\Core\Entities;
  * letter (1 → A) and is what a caravan of a multi-breed order refers to. It may belong to one
  * category line ("Angus Negro, the heifers"): a caravan of that line is of that breed, and one of
  * another line of this breed is reported. Null: a breed of the whole troop. A line with several
- * breeds may say how many head are of each ("3 Angus, 2 Hereford"); it is optional.
+ * breeds may say how many head are of each ("3 Angus, 2 Hereford"); it is optional. A breed of a
+ * category of both sexes (Ternero) may also say how many of those head are males and females
+ * ("5 Angus: 2 machos y 3 hembras"); both or neither.
  */
 final class EntryOrderBreedEntity
 {
@@ -21,8 +23,28 @@ final class EntryOrderBreedEntity
         private readonly ?string $breedName = null,
         private readonly ?string $colorName = null,
         private readonly ?int $categoryPosition = null,
-        private readonly ?int $headCount = null
+        private readonly ?int $headCount = null,
+        private readonly ?int $maleCount = null,
+        private readonly ?int $femaleCount = null
     ) {
+    }
+
+    /** Males of this breed, when the purchase says it (only for a category of both sexes). */
+    public function getMaleCount(): ?int
+    {
+        return $this->maleCount;
+    }
+
+    /** Females of this breed, when the purchase says it (only for a category of both sexes). */
+    public function getFemaleCount(): ?int
+    {
+        return $this->femaleCount;
+    }
+
+    /** Whether the purchase says how many males and females of this breed it brings. */
+    public function hasSexCounts(): bool
+    {
+        return $this->maleCount !== null || $this->femaleCount !== null;
     }
 
     /** How many head of its category line are of this breed; null when the purchase does not say it. */

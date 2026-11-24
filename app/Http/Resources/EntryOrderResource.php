@@ -156,6 +156,9 @@ class EntryOrderResource extends JsonResource
                 'category_position' => $b->getCategoryPosition(),
                 // Head of its line of this breed; null when the purchase does not say it.
                 'head_count' => $b->getHeadCount(),
+                // Of a category of both sexes: how many of them are males and females; null, not said.
+                'male_count' => $b->getMaleCount(),
+                'female_count' => $b->getFemaleCount(),
             ], array_values($troop->breedsByPosition())),
             'with_dte_count' => $order->withDteCount(),
             'pending_dte_count' => $order->pendingDteCount(),

@@ -48,7 +48,9 @@ class EntryOrderMapper
                     breedName: $line->relationLoaded('breed') ? $line->breed?->name : null,
                     colorName: $line->relationLoaded('color') ? $line->color?->name : null,
                     categoryPosition: $line->category_position !== null ? (int) $line->category_position : null,
-                    headCount: $line->head_count !== null ? (int) $line->head_count : null
+                    headCount: $line->head_count !== null ? (int) $line->head_count : null,
+                    maleCount: $line->male_count !== null ? (int) $line->male_count : null,
+                    femaleCount: $line->female_count !== null ? (int) $line->female_count : null
                 );
             }
         }

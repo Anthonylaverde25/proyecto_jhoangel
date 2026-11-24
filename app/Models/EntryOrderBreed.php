@@ -23,6 +23,8 @@ class EntryOrderBreed extends Model
         'position',
         'category_position',
         'head_count',
+        'male_count',
+        'female_count',
     ];
 
     /**
@@ -36,6 +38,8 @@ class EntryOrderBreed extends Model
         'position' => 'integer',
         'category_position' => 'integer',
         'head_count' => 'integer',
+        'male_count' => 'integer',
+        'female_count' => 'integer',
     ];
 
     public function breed(): BelongsTo
