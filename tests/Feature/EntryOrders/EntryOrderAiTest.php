@@ -74,6 +74,7 @@ class EntryOrderAiTest extends EntryOrderTestCase
         ])->assertUnprocessable();
 
         $this->assertSame('RECEIVED_BEFORE_DTE', $response->json('header_errors.0.code'));
+        $this->assertStringContainsString('(del ' . now()->format('d/m/Y') . ')', $response->json('header_errors.0.message'));
         $this->assertSame(0, (int) DB::table('entry_order_dtes')->sum('uncaravaned_head_count'));
         $this->assertSame(0, DB::table('ai_client_writes')->count());
     }

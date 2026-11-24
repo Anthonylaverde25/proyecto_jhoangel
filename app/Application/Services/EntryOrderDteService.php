@@ -13,6 +13,7 @@ use App\Core\Exceptions\EntryOrderDomainException;
 use App\Core\Interfaces\IEntryOrderRepository;
 use App\Models\Caravan;
 use App\Models\CaravanMovement;
+use Carbon\CarbonImmutable;
 
 /**
  * Loads an official transit document (DTE) on an entry order: how many head move between the
@@ -167,7 +168,11 @@ final class EntryOrderDteService
         } elseif ($dto->dteDate > now()->toDateString()) {
             $header[] = $this->error('dte_date', 'DATE_IN_FUTURE', 'La fecha del DTE no puede ser futura.');
         } elseif ($dto->dteDate < $purchaseDate) {
-            $header[] = $this->error('dte_date', 'DTE_BEFORE_PURCHASE', "El DTE no pudo emitirse antes de la compra ({$purchaseDate}).");
+            $header[] = $this->error(
+                'dte_date',
+                'DTE_BEFORE_PURCHASE',
+                sprintf('El DTE no pudo emitirse antes de la compra (del %s).', CarbonImmutable::parse($purchaseDate)->format('d/m/Y'))
+            );
         }
 
         if ($header !== []) {

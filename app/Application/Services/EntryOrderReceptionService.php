@@ -35,6 +35,7 @@ use App\Models\Caravan;
 use App\Models\CaravanBodyCondition;
 use App\Models\CaravanMovement;
 use App\Models\Farm;
+use Carbon\CarbonImmutable;
 
 /**
  * The animals of a DTE of an entry order arrived. Each line is a caravan written down at the
@@ -561,7 +562,10 @@ final class EntryOrderReceptionService
             $header[] = $this->error(
                 'received_at',
                 'RECEIVED_BEFORE_DTE',
-                "La hacienda no pudo llegar antes de que se emitiera su DTE ({$dte->getDteDate()})."
+                sprintf(
+                    'La hacienda no pudo llegar antes de que se emitiera su DTE (del %s).',
+                    CarbonImmutable::parse((string) $dte->getDteDate())->format('d/m/Y')
+                )
             );
         }
 
