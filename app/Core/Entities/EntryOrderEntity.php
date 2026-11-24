@@ -338,7 +338,7 @@ final class EntryOrderEntity
      *
      * @throws EntryOrderDomainException
      */
-    public function recordDte(EntryOrderDteEntity $dte, ?int $userId = null): array
+    public function recordDte(EntryOrderDteEntity $dte, ?int $userId = null, ?string $excessReason = null): array
     {
         if (!$this->status->acceptsDte()) {
             throw EntryOrderDomainException::invalid(
@@ -357,7 +357,7 @@ final class EntryOrderEntity
 
         $before = $this->declaredCount();
         $this->dtes[] = $dte;
-        $raised = $this->raiseHeadExcess($before, $dte->getDteNumber(), "con el {$dte->label()}", $userId);
+        $raised = $this->raiseHeadExcess($before, $dte->getDteNumber(), "con el {$dte->label()}", $userId, $excessReason);
 
         if ($dte->isDocumented()) {
             $this->firstDteAt ??= new DateTimeImmutable();
@@ -378,7 +378,7 @@ final class EntryOrderEntity
      *
      * @throws EntryOrderDomainException
      */
-    public function attachDteDocument(int $dteId, string $dteNumber, string $dteDate, int $headCount, ?string $observations, ?int $userId = null): array
+    public function attachDteDocument(int $dteId, string $dteNumber, string $dteDate, int $headCount, ?string $observations, ?int $userId = null, ?string $excessReason = null): array
     {
         if ($this->status === EntryOrderStatus::CANCELLED) {
             throw EntryOrderDomainException::invalid("La orden {$this->code} está {$this->status->label()} y no admite DTE.", 'ENTRY_ORDER_NOT_ACCEPTING_DTE');
@@ -401,14 +401,14 @@ final class EntryOrderEntity
         $dte->attachDocument($dteNumber, $dteDate, $headCount, $observations);
         $this->firstDteAt ??= new DateTimeImmutable();
 
-        $raised = $this->raiseHeadExcess($before, $dteNumber, "con el {$dte->label()}", $userId);
+        $raised = $this->raiseHeadExcess($before, $dteNumber, "con el {$dte->label()}", $userId, $excessReason);
         $excess = $dte->excessCount() - $excessBefore;
 
         if ($excess > 0) {
             $raised[] = $this->raiseIncident(
                 EntryOrderIncidentType::ARRIVAL_EXCESS,
-                "El {$dte->label()} declara {$headCount} cabezas; llegaron {$dte->receivedCount()} (+{$excess}).",
-                ['declared' => $headCount, 'received' => $dte->receivedCount(), 'excess' => $excess, 'caravans' => [], 'receipt_sheet' => null],
+                self::withReason("El {$dte->label()} declara {$headCount} cabezas; llegaron {$dte->receivedCount()} (+{$excess}).", $excessReason),
+                ['declared' => $headCount, 'received' => $dte->receivedCount(), 'excess' => $excess, 'caravans' => [], 'receipt_sheet' => null, 'reason' => $excessReason],
                 $dteNumber,
                 $userId
             );
@@ -486,7 +486,7 @@ final class EntryOrderEntity
         $from = $dte->getHeadCount();
         $before = $this->declaredCount();
         $dte->correctHeadCount($headCount);
-        $raised = $this->raiseHeadExcess($before, $dte->getDteNumber(), "con la corrección del {$dte->label()}", $userId);
+        $raised = $this->raiseHeadExcess($before, $dte->getDteNumber(), "con la corrección del {$dte->label()}", $userId, $reason);
 
         $noLongerDiffer = array_values(array_filter($this->incidents, fn (EntryOrderIncidentEntity $i) => $i->getId() !== null && $i->isOpen() && (
             ($i->getType() === EntryOrderIncidentType::ARRIVAL_EXCESS && self::sameDte($i, $dte) && $dte->excessCount() === 0)
@@ -551,6 +551,8 @@ final class EntryOrderEntity
         }
 
         $reason = trim((string) $reason);
+        // As given: the default written below for missing head is not a reason for an excess.
+        $givenReason = $reason !== '' ? $reason : null;
 
         if ($receivedHeads === null && $missingHead > 0 && $reason === '') {
             throw EntryOrderDomainException::reasonRequired('declarar cabezas que no llegarán a');
@@ -610,9 +612,12 @@ final class EntryOrderEntity
 
             $raised[] = $this->raiseIncident(
                 EntryOrderIncidentType::ARRIVAL_EXCESS,
-                "El {$dte->label()} declara {$dte->getHeadCount()} cabezas; llegaron {$dte->receivedCount()} (+{$excess}){$where}"
-                    . ($tags !== [] ? ': ' . implode(', ', $tags) : '') . '.',
-                ['declared' => $dte->getHeadCount(), 'received' => $dte->receivedCount(), 'excess' => $excess, 'caravans' => $tags, 'receipt_sheet' => $sheetLabel],
+                self::withReason(
+                    "El {$dte->label()} declara {$dte->getHeadCount()} cabezas; llegaron {$dte->receivedCount()} (+{$excess}){$where}"
+                        . ($tags !== [] ? ': ' . implode(', ', $tags) : '') . '.',
+                    $givenReason
+                ),
+                ['declared' => $dte->getHeadCount(), 'received' => $dte->receivedCount(), 'excess' => $excess, 'caravans' => $tags, 'receipt_sheet' => $sheetLabel, 'reason' => $givenReason],
                 $dte->getDteNumber(),
                 $userId
             );
@@ -1543,21 +1548,30 @@ final class EntryOrderEntity
      *
      * @return EntryOrderIncidentEntity[]
      */
-    private function raiseHeadExcess(int $before, ?string $dteNumber, string $how, ?int $userId): array
+    private function raiseHeadExcess(int $before, ?string $dteNumber, string $how, ?int $userId, ?string $reason = null): array
     {
         $raised = [];
+        $reason = $reason !== null && trim($reason) !== '' ? trim($reason) : null;
 
         foreach (self::excessOf((int) $this->troop->headCount, $before, $this->declaredCount()) as $excess) {
             $raised[] = $this->raiseIncident(
                 EntryOrderIncidentType::EXCESS_HEAD,
-                "Orden por {$this->troop->headCount} cabezas; {$how} suman {$this->declaredCount()} (+{$excess}).",
-                ['declared' => $this->troop->headCount, 'with_dte' => $this->declaredCount(), 'excess' => $excess],
+                self::withReason("Orden por {$this->troop->headCount} cabezas; {$how} suman {$this->declaredCount()} (+{$excess}).", $reason),
+                ['declared' => $this->troop->headCount, 'with_dte' => $this->declaredCount(), 'excess' => $excess, 'reason' => $reason],
                 $dteNumber,
                 $userId
             );
         }
 
         return $raised;
+    }
+
+    /** An incident's text with the reason someone gave for the difference, when there is one. */
+    private static function withReason(string $detail, ?string $reason): string
+    {
+        $reason = $reason !== null ? trim($reason) : '';
+
+        return $reason !== '' ? "{$detail} Motivo: {$reason}" : $detail;
     }
 
     /**

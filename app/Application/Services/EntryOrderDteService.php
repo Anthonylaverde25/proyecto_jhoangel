@@ -59,7 +59,7 @@ final class EntryOrderDteService
             headCount: $dto->headCount,
             loadedByUserId: $userId,
             observations: $dto->observations
-        ), $userId);
+        ), $userId, $dto->excessReason);
 
         return [
             'warnings' => array_map(fn (EntryOrderIncidentEntity $incident) => [
@@ -90,7 +90,7 @@ final class EntryOrderDteService
         $this->validate($order, $dto);
 
         $from = $order->findDte($dteId)->getHeadCount();
-        $result = $order->attachDteDocument($dteId, (string) $dto->dteNumber, (string) $dto->dteDate, $dto->headCount, $dto->observations, $userId);
+        $result = $order->attachDteDocument($dteId, (string) $dto->dteNumber, (string) $dto->dteDate, $dto->headCount, $dto->observations, $userId, $dto->excessReason);
         $this->stampCaravans($order, $dteId, (string) $dto->dteNumber);
 
         $warnings = array_map(fn (EntryOrderIncidentEntity $incident) => [

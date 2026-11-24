@@ -87,6 +87,21 @@ class EntryOrderResource extends JsonResource
                 'breed_position' => $u['breed'],
                 'sex' => $u['sex']->value,
             ], $order->getDestinations()->uncovered($troop)),
+            // The plan at its finest, one row per category line, breed and sex the troop can bring.
+            'groups' => array_map(function (array $g) use ($order, $troop): array {
+                $line = $troop->categoriesByPosition()[$g['position']] ?? null;
+                $breed = $g['breed'] !== null ? ($troop->breedsByPosition()[$g['breed']] ?? null) : null;
+
+                return [
+                    'category_position' => $g['position'],
+                    'category_name' => $line?->getCategoryName(),
+                    'breed_position' => $g['breed'],
+                    'breed_name' => $breed?->getBreedName(),
+                    'breed_label' => $breed?->getLabel(),
+                    'sex' => $g['sex']->value,
+                    'planned_batch' => $g['batch'] !== null ? ['id' => $g['batch'], 'name' => self::destinationName($order, $g['batch'])] : null,
+                ];
+            }, $order->getDestinations()->groups($troop)),
             'possible_batches' => array_map(fn (int $id) => [
                 'id' => $id,
                 'name' => $id === $order->getBatchId() ? $order->name('batch') : self::destinationName($order, $id),

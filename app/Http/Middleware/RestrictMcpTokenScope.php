@@ -41,8 +41,11 @@ final class RestrictMcpTokenScope
             'api/item-documents/ai-consumptions',
             'api/service-orders/*/ai-diagnoses',
             'api/service-orders/*/ai-close',
+            'api/entry-orders/*/ai-dtes',
+            'api/entry-orders/*/ai-receive',
         ],
-        'PATCH' => ['api/tasks/*/ai'],
+        'PUT' => ['api/entry-orders/*/dtes/*/ai-document'],
+        'PATCH' => ['api/tasks/*/ai', 'api/entry-orders/*/dtes/*/ai-head-count'],
     ];
 
     public function __construct(

@@ -46,6 +46,8 @@ final class LoadEntryOrderDteRequest extends FormRequest
             "{$prefix}dte_date" => 'required|date|before_or_equal:today',
             "{$prefix}observations" => 'nullable|string|max:2000',
             "{$prefix}head_count" => 'required|integer|min:1|max:5000',
+            // Why it declares more head than bought, when it does: written on the incident.
+            "{$prefix}excess_reason" => 'nullable|string|max:1000',
         ];
     }
 

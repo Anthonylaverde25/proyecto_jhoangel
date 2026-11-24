@@ -102,6 +102,18 @@ class McpTokenScopeTest extends McpTestCase
         $this->callWith($this->mcpToken, 'POST', '/item-documents/1/reversal', [])->assertForbidden();
     }
 
+    public function test_can_use_the_ai_entry_routes_but_not_the_ones_of_the_screen(): void
+    {
+        // Reaches the controller (validation or not found), never the gate.
+        $this->assertNotSame(403, $this->callWith($this->mcpToken, 'POST', '/entry-orders/999999/ai-dtes', [])->status());
+        $this->assertNotSame(403, $this->callWith($this->mcpToken, 'POST', '/entry-orders/999999/ai-receive', [])->status());
+        $this->assertNotSame(403, $this->callWith($this->mcpToken, 'PUT', '/entry-orders/999999/dtes/1/ai-document', [])->status());
+        $this->assertNotSame(403, $this->callWith($this->mcpToken, 'PATCH', '/entry-orders/999999/dtes/1/ai-head-count', [])->status());
+
+        $this->callWith($this->mcpToken, 'POST', '/entry-orders/999999/dtes', [])->assertForbidden();
+        $this->callWith($this->mcpToken, 'POST', '/entry-orders/999999/receive', [])->assertForbidden();
+    }
+
     public function test_cannot_weigh_with_the_header_of_another_company(): void
     {
         $caravan = Caravan::create(['company_id' => $this->company->id, 'identification' => 'MCP-W-02', 'sex' => 'M', 'teeth' => 0]);

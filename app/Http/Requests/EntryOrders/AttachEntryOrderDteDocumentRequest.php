@@ -26,6 +26,7 @@ final class AttachEntryOrderDteDocumentRequest extends FormRequest
             'dte_date' => 'required|date|before_or_equal:today',
             'observations' => 'nullable|string|max:2000',
             'head_count' => 'required|integer|min:1|max:5000',
+            'excess_reason' => 'nullable|string|max:1000',
         ];
     }
 

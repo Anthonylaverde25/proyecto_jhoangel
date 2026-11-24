@@ -42,6 +42,12 @@ final class ReceiveEntryOrderRequest extends FormRequest
             'tri_number' => 'nullable|string|max:40',
             'reason' => 'nullable|string|max:1000',
             'destination_reason' => 'nullable|string|max:255',
+            // By count, against a plan of several batches: what went elsewhere, as said at the chute.
+            'declared_deviations' => 'nullable|array|max:60',
+            'declared_deviations.*.planned_batch_id' => 'required|integer',
+            // Without actual_batch_id: the transit batch.
+            'declared_deviations.*.actual_batch_id' => 'nullable|integer',
+            'declared_deviations.*.head_count' => 'required|integer|min:1|max:5000',
             'receipt_sheet_id' => 'nullable|required_if:method,SHEET,sheet|integer',
             'pages' => 'nullable|array|max:100',
             'pages.*' => 'integer|min:1',

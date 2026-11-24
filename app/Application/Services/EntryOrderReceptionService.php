@@ -30,6 +30,7 @@ use App\Core\ValueObjects\CaravanProvenance;
 use App\Core\ValueObjects\EntryDestinationPlan;
 use App\Core\ValueObjects\EntryTroop;
 use App\Core\ValueObjects\TroopLineMatch;
+use App\Models\Batch;
 use App\Models\Caravan;
 use App\Models\CaravanBodyCondition;
 use App\Models\CaravanMovement;
@@ -275,8 +276,16 @@ final class EntryOrderReceptionService
             }
         }
 
-        // By count: only a plan of one batch for everything says where each head should have gone.
-        if ($rows === [] && $dto->receivedHeadCount !== null && count($plan->batchIds()) === 1 && $plan->coversAll($troop)) {
+        // By count, as declared by who received them: what went elsewhere than a plan of several batches.
+        if ($rows === [] && $dto->receivedHeadCount !== null && $dto->declaredDeviations !== []) {
+            foreach ($dto->declaredDeviations as $declared) {
+                $this->assertDeclaredDeviation($declared, $plan, $dto, $order);
+                $key = "{$declared['planned']}|{$declared['actual']}";
+                $groups[$key] ??= ['planned' => $declared['planned'], 'actual' => $declared['actual'], 'caravans' => [], 'head' => 0];
+                $groups[$key]['head'] += $declared['head'];
+            }
+        } elseif ($rows === [] && $dto->receivedHeadCount !== null && count($plan->batchIds()) === 1 && $plan->coversAll($troop)) {
+            // By count: only a plan of one batch for everything says where each head should have gone.
             $planned = $plan->batchIds()[0];
 
             // The transit batch's head already come under its id (ReceiveDTO::withTransitBatch).
@@ -314,6 +323,36 @@ final class EntryOrderReceptionService
     }
 
     /**
+     * A deviation declared at a reception by count: from a batch of the plan to a batch this
+     * reception counted head into, with no more head than went there.
+     *
+     * @param array{planned: int, actual: int, head: int} $declared
+     *
+     * @throws EntryOrderDomainException
+     */
+    private function assertDeclaredDeviation(array $declared, EntryDestinationPlan $plan, ReceiveDTO $dto, EntryOrderEntity $order): void
+    {
+        if (!in_array($declared['planned'], $plan->batchIds(), true)) {
+            throw EntryOrderDomainException::invalid('El desvío declarado parte de un lote que no está en el plan de la orden.', 'DEVIATION_PLANNED_UNKNOWN', 'declared_deviations');
+        }
+
+        if ($declared['planned'] === $declared['actual']) {
+            throw EntryOrderDomainException::invalid('El desvío declarado va al mismo lote que el plan.', 'DEVIATION_SAME_BATCH', 'declared_deviations');
+        }
+
+        $counted = (int) ($dto->headsByBatch[$declared['actual']] ?? 0);
+
+        if ($declared['head'] > $counted) {
+            $where = $declared['actual'] === $order->getBatchId() ? 'al tránsito' : 'a ese lote';
+            throw EntryOrderDomainException::invalid(
+                "El desvío declara {$declared['head']} cabezas, pero {$where} fueron {$counted}.",
+                'DEVIATION_EXCEEDS_SPLIT',
+                'declared_deviations'
+            );
+        }
+    }
+
+    /**
      * The name of a batch this reception sent animals to.
      *
      * @param list<array{batch_id: int, own: bool, renspa: ?string, name: ?string}> $targets
@@ -328,7 +367,12 @@ final class EntryOrderReceptionService
 
         $name = $dte->batchName($batchId);
 
-        return $name !== null && $name !== '' ? $name : "Lote #{$batchId}";
+        if ($name === null || $name === '') {
+            // Counted into a batch the DTE had not named yet: its own name.
+            $name = Batch::withoutGlobalScopes()->whereKey($batchId)->value('name');
+        }
+
+        return $name !== null && $name !== '' ? (string) $name : "Lote #{$batchId}";
     }
 
     /** The name of a batch the plan sends animals to, as its rules carry it. */

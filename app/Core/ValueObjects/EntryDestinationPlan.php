@@ -189,6 +189,30 @@ final readonly class EntryDestinationPlan
     }
 
     /**
+     * Every (line, breed, sex) group the troop can bring, at its finest — each breed of the line, or
+     * none when the line declares no breed — with the batch the rules send it to (null: the transit
+     * batch). It is how an AI client reads the plan without repeating which rule wins.
+     *
+     * @return list<array{position: int, breed: ?int, sex: AnimalSex, batch: ?int}>
+     */
+    public function groups(EntryTroop $troop): array
+    {
+        $groups = [];
+
+        foreach ($troop->categoriesByPosition() as $position => $line) {
+            $breeds = array_keys($troop->breedsForLine($position));
+
+            foreach ($breeds !== [] ? $breeds : [null] as $breed) {
+                foreach (self::possibleSexes($line, $troop->sexComposition) as $sex) {
+                    $groups[] = ['position' => $position, 'breed' => $breed, 'sex' => $sex, 'batch' => $this->batchFor($position, $breed, $sex)];
+                }
+            }
+        }
+
+        return $groups;
+    }
+
+    /**
      * Whether every animal the troop can bring has a rule. An order without categories yet has
      * nothing to cover, and is not covered either: it needs its transit batch.
      */

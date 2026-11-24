@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\EntryOrderAiController;
 use App\Http\Controllers\Api\EntryOrderController;
 use App\Http\Controllers\Api\ExitOrderController;
 use App\Http\Controllers\Api\TransferOrderController;
@@ -63,6 +64,15 @@ Route::controller(EntryOrderController::class)->prefix('entry-orders')->group(fu
     Route::post('/{id}/deviations/{deviationId}/review', 'reviewDeviation')->whereNumber(['id', 'deviationId'])->middleware('permission:herd.orders.execute');
     Route::post('/{id}/close-incomplete', 'closeIncomplete')->whereNumber('id')->middleware('permission:commercial.purchases.void');
     Route::post('/{id}/cancel', 'cancel')->whereNumber('id')->middleware('permission:commercial.purchases.void');
+});
+
+// The same entry from an AI client (assistant, MCP, WhatsApp): load or correct a DTE and receive
+// its head by count, each write traced with its channel (ai_client_writes).
+Route::controller(EntryOrderAiController::class)->prefix('entry-orders')->middleware('permission:herd.orders.execute')->group(function (): void {
+    Route::post('/{id}/ai-dtes', 'loadDte')->whereNumber('id');
+    Route::put('/{id}/dtes/{dteId}/ai-document', 'attachDteDocument')->whereNumber(['id', 'dteId']);
+    Route::patch('/{id}/dtes/{dteId}/ai-head-count', 'correctDteHeadCount')->whereNumber(['id', 'dteId']);
+    Route::post('/{id}/ai-receive', 'receive')->whereNumber('id');
 });
 
 // Weaning (DEST-01) and calving (PAR-01) orders: routes/api/breeding.php (Reproducción).

@@ -47,7 +47,15 @@ final readonly class ReceiveDTO
         public array $headsByBatch = [],
         public ?EntryDestinationPlan $destinations = null,
         /** Why the animals go elsewhere than the plan said (optional): written on the deviation. */
-        public ?string $destinationReason = null
+        public ?string $destinationReason = null,
+        /**
+         * Head counted that went elsewhere than the plan, as the person who received them said it
+         * (planned batch → actual batch, TRANSIT_KEY for the transit batch). Only a reception by
+         * count needs it, when the plan sends the troop to several batches.
+         *
+         * @var list<array{planned: int, actual: int, head: int}>
+         */
+        public array $declaredDeviations = []
     ) {
     }
 
@@ -114,7 +122,11 @@ final readonly class ReceiveDTO
             $this->triNumber,
             $byBatch,
             $this->destinations,
-            $this->destinationReason
+            $this->destinationReason,
+            array_map(
+                fn (array $d) => $d['actual'] === self::TRANSIT_KEY ? [...$d, 'actual' => $transitBatchId ?? -1] : $d,
+                $this->declaredDeviations
+            )
         );
     }
 
@@ -142,7 +154,12 @@ final readonly class ReceiveDTO
                 : null,
             destinationReason: isset($data['destination_reason']) && trim((string) $data['destination_reason']) !== ''
                 ? trim((string) $data['destination_reason'])
-                : null
+                : null,
+            declaredDeviations: array_values(array_map(fn (array $row) => [
+                'planned' => (int) $row['planned_batch_id'],
+                'actual' => isset($row['actual_batch_id']) && $row['actual_batch_id'] !== '' ? (int) $row['actual_batch_id'] : self::TRANSIT_KEY,
+                'head' => (int) $row['head_count'],
+            ], is_array($data['declared_deviations'] ?? null) ? $data['declared_deviations'] : []))
         );
     }
 

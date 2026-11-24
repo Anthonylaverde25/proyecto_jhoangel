@@ -8,6 +8,7 @@ use App\Application\DTOs\AiDeathResultDTO;
 use App\Application\DTOs\AiWeighingResultDTO;
 use App\Application\DTOs\Stock\AiConsumptionResultDTO;
 use App\Application\UseCases\ServiceOrders\RecordAiDiagnosesUseCase;
+use App\Core\Entities\EntryOrderEntity;
 use App\Core\Entities\ItemDocumentLineEntity;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Entities\TaskEntity;
@@ -160,6 +161,26 @@ final class AiWriteSubjects
                 'transfer_order_code' => $transferCode,
             ],
         )];
+    }
+
+    /**
+     * An entry order touched through one of its DTEs (loaded, corrected or received): the order is
+     * what a person opens; the line says what was done on which DTE.
+     *
+     * @param array<string, mixed> $details
+     * @return list<AiWriteSubject>
+     */
+    public static function entryOrder(EntryOrderEntity $order, string $summary, array $details): array
+    {
+        $summary = mb_strlen($summary) > 255 ? mb_substr($summary, 0, 254) . '…' : $summary;
+
+        return [new AiWriteSubject(AiWriteSubject::ENTRY_ORDER, (int) $order->getId(), $order->getCode(), $summary, $details)];
+    }
+
+    /** "24/11/2026" from an ISO day. */
+    public static function dayOf(string $date): string
+    {
+        return self::day($date);
     }
 
     /** @return list<AiWriteSubject> */

@@ -15,7 +15,9 @@ final readonly class LoadDteDTO
         public ?string $dteNumber,
         public ?string $dteDate,
         public int $headCount,
-        public ?string $observations
+        public ?string $observations,
+        /** Why the DTE declares more head than the purchase: written on the excess incident. */
+        public ?string $excessReason = null
     ) {
     }
 
@@ -25,11 +27,14 @@ final readonly class LoadDteDTO
     public static function fromArray(array $data): self
     {
         $observations = trim((string) ($data['observations'] ?? ''));
+        $excessReason = trim((string) ($data['excess_reason'] ?? ''));
+
         return new self(
             dteNumber: strtoupper(trim((string) ($data['dte_number'] ?? ''))),
             dteDate: (string) ($data['dte_date'] ?? ''),
             headCount: (int) $data['head_count'],
-            observations: $observations !== '' ? $observations : null
+            observations: $observations !== '' ? $observations : null,
+            excessReason: $excessReason !== '' ? $excessReason : null
         );
     }
 }
