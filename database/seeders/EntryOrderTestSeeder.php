@@ -129,9 +129,13 @@ class EntryOrderTestSeeder extends Seeder
         'EN-20260928-0007', 'EN-20260928-0008', 'EN-20260928-0009', 'EN-20260928-0010', 'EN-20260928-0011',
         'EN-20260928-0012', 'EN-20260928-0013', 'EN-20260928-0014', 'EN-20260928-0015', 'EN-20260928-0016',
         'EN-20260928-0017', 'EN-20260928-0018', 'EN-20260928-0019', 'EN-20260928-0020', 'EN-20260928-0021',
-        'EN-20260928-0022', 'EN-20260928-0023',
+        'EN-20260928-0022', 'EN-20260928-0023', 'EN-20260928-0024', 'EN-20260928-0025', 'EN-20260928-0029',
+        'EN-20260928-0030', 'EN-20260928-0031', 'EN-20260928-0032', 'EN-20260928-0033',
     ];
-    private const OWN_BATCHES = ['Recría Macho (TEST ING)', 'Reposición Vaquillonas (TEST ING)', 'Recría cerrada (TEST ING)'];
+    private const OWN_BATCHES = [
+        'Recría Macho (TEST ING)', 'Reposición Vaquillonas (TEST ING)', 'Recría cerrada (TEST ING)',
+        'Vacas de Cría (TEST ING)', 'Invernada Machos (TEST ING)',
+    ];
     private const PURCHASE_DATE = '2026-09-28';
     /** The order of the sample ING-03 sheet (`ai-agent/image_test/ing003/ing03_12_identificacion_dos_lotes.png`). */
     private const SAMPLE_SHEET_CODE = 'EN-20260928-0019';
@@ -142,6 +146,15 @@ class EntryOrderTestSeeder extends Seeder
     /** The sample ING-03 receptions of two breeds, by code (`ing03_15_razas_por_codigo.png`) and in words (`ing03_16_razas_escritas.png`). */
     private const SAMPLE_BREED_CODE_CODE = 'EN-20260928-0022';
     private const SAMPLE_BREED_WRITTEN_CODE = 'EN-20260928-0023';
+    /**
+     * The other sample sheets of the entry ("tanda 1", revisiones/entradas-salidas/14): by category
+     * (M4), combined with transit (M5), by breed (M2), two pages (F4), part counted and part in
+     * transit (F5), fewer head than the DTE (F1) and one head more (F3).
+     */
+    private const SAMPLE_CASES = [
+        'EN-20260928-0024', 'EN-20260928-0025', 'EN-20260928-0029', 'EN-20260928-0030',
+        'EN-20260928-0031', 'EN-20260928-0032', 'EN-20260928-0033',
+    ];
 
     /** Only the order of the sample ING-03 sheet: what the base seed carries (see EntryOrderSampleSheetSeeder). */
     protected bool $sampleSheetOnly = false;
@@ -158,7 +171,7 @@ class EntryOrderTestSeeder extends Seeder
 
         $companyId = (int) $company->id;
         $codes = $this->sampleSheetOnly
-            ? [self::SAMPLE_SHEET_CODE, self::SAMPLE_RECEPTION_CODE, self::SAMPLE_BY_SEX_CODE, self::SAMPLE_BREED_CODE_CODE, self::SAMPLE_BREED_WRITTEN_CODE]
+            ? [self::SAMPLE_SHEET_CODE, self::SAMPLE_RECEPTION_CODE, self::SAMPLE_BY_SEX_CODE, self::SAMPLE_BREED_CODE_CODE, self::SAMPLE_BREED_WRITTEN_CODE, ...self::SAMPLE_CASES]
             : self::CODES;
         DB::transaction(function () use ($companyId, $codes): void {
             $this->reset($companyId, $codes);
@@ -189,6 +202,7 @@ class EntryOrderTestSeeder extends Seeder
                 $this->receptionBySexOrder($companyId, self::SAMPLE_BY_SEX_CODE, 'DTE-TEST-ING-018', $males, $females);
                 $this->receptionByBreedOrder($companyId, self::SAMPLE_BREED_CODE_CODE, 'DTE-TEST-ING-019', $males, $females, 'CODE');
                 $this->receptionByBreedOrder($companyId, self::SAMPLE_BREED_WRITTEN_CODE, 'DTE-TEST-ING-020', $males, $females, 'WRITTEN');
+                $this->sampleCases($companyId, $males, $females);
 
                 return;
             }
@@ -387,6 +401,7 @@ class EntryOrderTestSeeder extends Seeder
             $this->receptionBySexOrder($companyId, self::SAMPLE_BY_SEX_CODE, 'DTE-TEST-ING-018', $males, $females);
             $this->receptionByBreedOrder($companyId, self::SAMPLE_BREED_CODE_CODE, 'DTE-TEST-ING-019', $males, $females, 'CODE');
             $this->receptionByBreedOrder($companyId, self::SAMPLE_BREED_WRITTEN_CODE, 'DTE-TEST-ING-020', $males, $females, 'WRITTEN');
+            $this->sampleCases($companyId, $males, $females);
         });
 
         $this->command?->info(class_basename($this) . ': órdenes ' . implode(', ', $codes) . ' listas.');
@@ -420,14 +435,14 @@ class EntryOrderTestSeeder extends Seeder
     /**
      * An own batch of the company (on its own RENSPA), classified as a reception batch would be.
      */
-    private function ownBatch(int $companyId, string $name, string $typeCode, bool $active): Batch
+    private function ownBatch(int $companyId, string $name, string $typeCode, bool $active, string $activityCode = 'RECRIA'): Batch
     {
         $type = BatchType::where('code', $typeCode)->first();
 
         return Batch::withoutGlobalScopes()->updateOrCreate(
             ['company_id' => $companyId, 'name' => $name, 'farm_id' => null],
             [
-                'activity_id' => Activity::where('code', 'RECRIA')->value('id'),
+                'activity_id' => Activity::where('code', $activityCode)->value('id'),
                 'batch_type_id' => $type?->id,
                 'is_confined' => false,
                 'is_active' => $active,
@@ -603,6 +618,164 @@ class EntryOrderTestSeeder extends Seeder
     }
 
     /**
+     * The sample sheets of "tanda 1": each order backs a test image of `ai-agent/image_test/ing003/`
+     * (ing03_17 onward), bought to "Estancia El Trébol S.A." of the base seed.
+     */
+    private function sampleCases(int $companyId, Batch $males, Batch $females): void
+    {
+        $cows = $this->ownBatch($companyId, self::OWN_BATCHES[3], 'OPERATIONAL', true, 'CRIA');
+        $steers = $this->ownBatch($companyId, self::OWN_BATCHES[4], 'OPERATIONAL', true, 'INVERNADA');
+
+        // M4 / C6: 5 Vacas + 5 Vaquillonas Angus Negro, each category to its batch; both are hembras,
+        // so each line writes its category (Cat. 1 / 2, by code).
+        $this->sampleOrder($companyId, 'EN-20260928-0024', 'DTE-TEST-ING-021', 'Sección A - El Trébol', 'FEMALE', null, null,
+            [['VACA', 5], ['VAQUILLONA', 5]],
+            [['breed' => 'Angus', 'color' => 'Negro', 'cat' => null]],
+            [[1, null, 'ALL', $cows], [2, null, 'ALL', $females]],
+            'CODE');
+
+        // M5: 6 Terneros (3 M / 3 H, Angus Negro) + 4 Vaquillonas (A Angus Colorado 2, B Hereford Pampa 2).
+        // Machos → Recría Macho, Vaquillonas Angus → Reposición; the ternero hembras and the Hereford
+        // have no rule: they go to the order's transit batch.
+        $this->sampleOrder($companyId, 'EN-20260928-0025', 'DTE-TEST-ING-022', 'Sección A - El Trébol', 'MIXED', 3, 7,
+            [['TERNERO', 6], ['VAQUILLONA', 4]],
+            [
+                ['breed' => 'Angus', 'color' => 'Negro', 'cat' => 1, 'head' => 6, 'males' => 3, 'females' => 3],
+                // A breed and coat appear once per order (unique index): the Angus heifers are Colorado.
+                ['breed' => 'Angus', 'color' => 'Colorado', 'cat' => 2, 'head' => 2],
+                ['breed' => 'Hereford', 'color' => 'Pampa', 'cat' => 2, 'head' => 2],
+            ],
+            [[1, null, 'M', $males], [2, 2, 'ALL', $females]],
+            'CODE');
+
+        // M2: 10 Terneros machos, A Braford Colorado 6 → Recría Macho, B Brangus Negro 4 → Invernada
+        // Machos. Another breed, or none, goes to transit.
+        $this->sampleOrder($companyId, 'EN-20260928-0029', 'DTE-TEST-ING-023', 'Sección B - El Trébol', 'MALE', null, null,
+            [['TERNERO', 10]],
+            [
+                ['breed' => 'Braford', 'color' => 'Colorado', 'cat' => 1, 'head' => 6],
+                ['breed' => 'Brangus', 'color' => 'Negro', 'cat' => 1, 'head' => 4],
+            ],
+            [[1, 1, 'ALL', $males], [1, 2, 'ALL', $steers]],
+            'CODE');
+
+        // F4: 20 Terneros machos Angus Negro to Recría Macho: 24 lines, two pages of 16.
+        $this->sampleOrder($companyId, 'EN-20260928-0030', 'DTE-TEST-ING-024', 'Sección A - El Trébol', 'MALE', null, null,
+            [['TERNERO', 20]],
+            [['breed' => 'Angus', 'color' => 'Negro', 'cat' => null]],
+            [[1, null, 'ALL', $males]],
+            'CODE');
+
+        // F5: 10 Terneros machos Angus Negro to Recría Macho; 6 already received by count on 03/10
+        // (pending identification in Recría Macho), 4 still in transit. Its R1 receives the 4 and
+        // identifies the 6.
+        $built = $this->sampleOrder($companyId, 'EN-20260928-0031', 'DTE-TEST-ING-025', 'Sección A - El Trébol', 'MALE', null, null,
+            [['TERNERO', 10]],
+            [['breed' => 'Angus', 'color' => 'Negro', 'cat' => null]],
+            [[1, null, 'ALL', $males]],
+            'CODE',
+            false);
+        if ($built !== null) {
+            ['order' => $order, 'dte' => $dte] = $built;
+            $dte->update(['uncaravaned_head_count' => 6, 'heads_received_at' => '2026-10-03']);
+            EntryOrderPendingHead::withoutGlobalScopes()->create([
+                'company_id' => $companyId, 'entry_order_id' => $order->id, 'entry_order_dte_id' => $dte->id, 'batch_id' => $males->id, 'head_count' => 6,
+            ]);
+            $this->history($order, 'IN_TRANSIT', 'IN_TRANSIT', 'Se recibieron 6 de 10 cabezas en tránsito', ['reception' => true, 'received_head_count' => 6, 'caravans' => 0]);
+            $this->receiptSheet($order, $dte, 'INDIVIDUAL', 'CODE', 'RULE');
+        }
+
+        // F1: 10 Novillitos Brangus Negro to Invernada Machos; the sheet shows 8 off the truck.
+        $this->sampleOrder($companyId, 'EN-20260928-0032', 'DTE-TEST-ING-026', 'Sección B - El Trébol', 'MALE', null, null,
+            [['NOVILLITO', 10]],
+            [['breed' => 'Brangus', 'color' => 'Negro', 'cat' => null]],
+            [[1, null, 'ALL', $steers]],
+            'CODE');
+
+        // F3: 5 Novillitos Angus Colorado to Invernada Machos; the sheet shows 6 (one on a grey line).
+        $this->sampleOrder($companyId, 'EN-20260928-0033', 'DTE-TEST-ING-027', 'Sección B - El Trébol', 'MALE', null, null,
+            [['NOVILLITO', 5]],
+            [['breed' => 'Angus', 'color' => 'Colorado', 'cat' => null]],
+            [[1, null, 'ALL', $steers]],
+            'CODE');
+    }
+
+    /**
+     * A sample order in transit bought to "Estancia El Trébol S.A.": its categories, its breed lines
+     * (`cat` null: the whole troop), its destination rules [category position, breed position or
+     * null, sex scope, batch] and a DTE declaring every head bought; its R1 issued unless `$issue`
+     * is false (the caller receives part of it first).
+     *
+     * @param list<array{0: string, 1: int}> $categories
+     * @param list<array{breed: string, color: ?string, cat: ?int, head?: int, males?: int, females?: int}> $breedLines
+     * @param list<array{0: int, 1: ?int, 2: string, 3: Batch}> $rules
+     * @return array{order: EntryOrder, dte: EntryOrderDte}|null
+     */
+    private function sampleOrder(
+        int $companyId,
+        string $code,
+        string $dteNumber,
+        string $farmName,
+        string $sex,
+        ?int $males,
+        ?int $females,
+        array $categories,
+        array $breedLines,
+        array $rules,
+        string $referenceMode,
+        bool $issue = true
+    ): ?array {
+        $head = array_sum(array_column($categories, 1));
+        $built = $this->elTrebolOrder($companyId, $code, $farmName, [
+            ...$this->calves($sex, $head),
+            'male_count' => $males,
+            'female_count' => $females,
+            'estimated_weight' => 100,
+            'min_weight' => null,
+            'max_weight' => null,
+        ]);
+
+        if ($built === null) {
+            return null;
+        }
+
+        ['order' => $order, 'farm' => $farm] = $built;
+        $this->categories($order, $categories);
+        $breedIds = [];
+        foreach ($breedLines as $i => $line) {
+            $breedIds[$i + 1] = (int) $order->breeds()->create([
+                'company_id' => $order->company_id,
+                'breed_id' => Breed::where('name', $line['breed'])->value('id'),
+                'color_id' => $line['color'] !== null ? Color::where('name', $line['color'])->value('id') : null,
+                'position' => $i + 1,
+                'category_position' => $line['cat'],
+                'head_count' => $line['head'] ?? null,
+                'male_count' => $line['males'] ?? null,
+                'female_count' => $line['females'] ?? null,
+            ])->id;
+        }
+        foreach ($rules as [$position, $breedPosition, $scope, $batch]) {
+            EntryOrderDestination::withoutGlobalScopes()->create([
+                'company_id' => $order->company_id,
+                'entry_order_id' => $order->id,
+                'entry_order_category_id' => $order->categories()->where('position', $position)->value('id'),
+                'entry_order_breed_id' => $breedPosition !== null ? $breedIds[$breedPosition] : null,
+                'sex_scope' => $scope,
+                'destination_batch_id' => $batch->id,
+            ]);
+        }
+        $this->history($order, null, 'AWAITING_DTE', 'Compra confirmada: en espera de DTE');
+        $dte = $this->loadDte($order, $breedIds[1], 0, $farm, $dteNumber, '2026-10-02', $sex === 'FEMALE' ? 'H' : 'M', $head);
+        $this->history($order, 'AWAITING_DTE', 'IN_TRANSIT', null, ['dte_number' => $dteNumber, 'head_count' => $head, 'with_dte_total' => $head, 'pending_dte' => 0]);
+
+        if ($issue) {
+            $this->receiptSheet($order, $dte, 'INDIVIDUAL', $referenceMode, 'RULE');
+        }
+
+        return ['order' => $order, 'dte' => $dte];
+    }
+
+    /**
      * The sample reception of two breeds: 10 Terneros of "Estancia El Trébol S.A." (Sección B), A Angus
      * Colorado 5 machos and B Braford Colorado 5 hembras, each breed and sex to a batch. Its R1 names
      * the breed by code (A / B) or in words, as `$referenceMode` says, and each line marks M or H.
@@ -613,6 +786,9 @@ class EntryOrderTestSeeder extends Seeder
             ...$this->calves('MIXED', 10),
             'male_count' => 5,
             'female_count' => 5,
+            'estimated_weight' => 100,
+            'min_weight' => null,
+            'max_weight' => null,
         ]);
 
         if ($built === null) {

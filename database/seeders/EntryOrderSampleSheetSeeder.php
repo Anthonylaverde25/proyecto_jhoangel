@@ -19,7 +19,11 @@ namespace Database\Seeders;
  *  - `ing03_15_razas_por_codigo.png` and `ing03_16_razas_escritas.png`: EN-20260928-0022 and -0023,
  *    DTE DTE-TEST-ING-019 / -020, 10 Terneros of "Estancia El Trébol S.A." (Sección B), A Angus
  *    Colorado 5 machos and B Braford Colorado 5 hembras, each breed and sex to its batch; the R1 of
- *    the first writes the breed by code (A / B), the one of the second in words.
+ *    the first writes the breed by code (A / B), the one of the second in words;
+ *  - the samples of "tanda 1" (revisiones/entradas-salidas/14), images ing03_17 onward:
+ *    EN-20260928-0024 by category (Vaca + Vaquillona), -0025 combined with transit, -0029 by breed,
+ *    -0030 two pages (20 head), -0031 part received by count and part in transit, -0032 fewer head
+ *    off the truck than the DTE, -0033 one head more.
  *
  * EntryOrderTestSeeder rebuilds these same orders together with the other test orders. Re-running
  * this one rebuilds only them (the caravans loaded from the images are erased):

@@ -62,7 +62,7 @@ class TenantSeedTest extends TestCase
 
         $this->assertNotNull($order);
         $this->assertSame('RECEIVED', $order->status);
-        $this->assertSame(5, DB::table('entry_orders')->where('company_id', $this->companyId)->count());
+        $this->assertSame(12, DB::table('entry_orders')->where('company_id', $this->companyId)->count());
 
         $dte = DB::table('entry_order_dtes')->where('entry_order_id', $order->id)->first();
         $this->assertSame('DTE-TEST-ING-016', $dte->dte_number);
@@ -126,6 +126,39 @@ class TenantSeedTest extends TestCase
             $sheet = DB::table('entry_order_receipt_sheets')->where('entry_order_id', $order->id)->first();
             $this->assertSame(['RULE', $reference, 10], [$sheet->destination_mode, $sheet->reference_mode, (int) $sheet->expected_head_count]);
         }
+    }
+
+    public function test_the_samples_of_tanda_1_wait_in_transit_with_their_sheet(): void
+    {
+        $expected = [
+            'EN-20260928-0024' => [10, 10, 2],
+            'EN-20260928-0025' => [10, 10, 2],
+            'EN-20260928-0029' => [10, 10, 2],
+            'EN-20260928-0030' => [20, 20, 1],
+            'EN-20260928-0031' => [10, 10, 1],
+            'EN-20260928-0032' => [10, 10, 1],
+            'EN-20260928-0033' => [5, 5, 1],
+        ];
+
+        foreach ($expected as $code => [$head, $sheetHead, $rules]) {
+            $order = DB::table('entry_orders')->where('company_id', $this->companyId)->where('code', $code)->first();
+            $this->assertNotNull($order, $code);
+            $this->assertSame('IN_TRANSIT', $order->status, $code);
+            $this->assertSame($head, (int) DB::table('entry_order_dtes')->where('entry_order_id', $order->id)->value('head_count'), $code);
+            $this->assertSame($rules, DB::table('entry_order_destinations')->where('entry_order_id', $order->id)->count(), $code);
+            $sheet = DB::table('entry_order_receipt_sheets')->where('entry_order_id', $order->id)->first();
+            $this->assertSame(['RULE', $sheetHead], [$sheet->destination_mode, (int) $sheet->expected_head_count], $code);
+        }
+
+        // Two pages: 20 head and 4 free lines.
+        $twoPages = DB::table('entry_order_receipt_sheets')->join('entry_orders', 'entry_orders.id', '=', 'entry_order_receipt_sheets.entry_order_id')
+            ->where('entry_orders.code', 'EN-20260928-0030')->value('page_count');
+        $this->assertSame(2, (int) $twoPages);
+        // Part received by count: 6 wait for their caravan, 4 in transit.
+        $mixed = DB::table('entry_order_dtes')->join('entry_orders', 'entry_orders.id', '=', 'entry_order_dtes.entry_order_id')
+            ->where('entry_orders.code', 'EN-20260928-0031')->first(['uncaravaned_head_count', 'heads_received_at']);
+        $this->assertSame(6, (int) $mixed->uncaravaned_head_count);
+        $this->assertSame('2026-10-03', substr((string) $mixed->heads_received_at, 0, 10));
     }
 
     public function test_the_company_starts_with_ten_active_batches_all_with_animals(): void
