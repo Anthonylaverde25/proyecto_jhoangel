@@ -12,7 +12,10 @@ namespace Database\Seeders;
  *    ING)" (L1) and 3 hembras in "Reposición Vaquillonas (TEST ING)" (L2), its R1 issued to identify them;
  *  - `ing03_13_recepcion_transito.png`: EN-20260928-0020, DTE DTE-TEST-ING-017, 3 Terneros machos
  *    Braford of "Estancia El Trébol S.A." (Sección B) in transit without destination, its R1 issued
- *    to receive them (they go to the order's transit batch).
+ *    to receive them (they go to the order's transit batch);
+ *  - `ing03_14_recepcion_por_sexo.png`: EN-20260928-0021, DTE DTE-TEST-ING-018, 10 Terneros Angus
+ *    Negro (5 machos, 5 hembras) of "Estancia El Trébol S.A." (Sección A) in transit, machos to
+ *    "Recría Macho (TEST ING)" and hembras to "Reposición Vaquillonas (TEST ING)"; its R1 marks M/H.
  *
  * EntryOrderTestSeeder rebuilds these same orders together with the other test orders. Re-running
  * this one rebuilds only them (the caravans loaded from the images are erased):
