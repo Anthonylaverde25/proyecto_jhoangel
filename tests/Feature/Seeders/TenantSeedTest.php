@@ -62,7 +62,7 @@ class TenantSeedTest extends TestCase
 
         $this->assertNotNull($order);
         $this->assertSame('RECEIVED', $order->status);
-        $this->assertSame(3, DB::table('entry_orders')->where('company_id', $this->companyId)->count());
+        $this->assertSame(5, DB::table('entry_orders')->where('company_id', $this->companyId)->count());
 
         $dte = DB::table('entry_order_dtes')->where('entry_order_id', $order->id)->first();
         $this->assertSame('DTE-TEST-ING-016', $dte->dte_number);
@@ -107,6 +107,25 @@ class TenantSeedTest extends TestCase
         $this->assertSame(['DTE-TEST-ING-018', 10], [$dte->dte_number, (int) $dte->head_count]);
         $sheet = DB::table('entry_order_receipt_sheets')->where('entry_order_id', $order->id)->first();
         $this->assertSame(['RULE', 'WRITTEN', 10], [$sheet->destination_mode, $sheet->reference_mode, (int) $sheet->expected_head_count]);
+    }
+
+    public function test_the_orders_of_the_sample_ing03_receptions_by_breed_name_it_by_code_and_in_words(): void
+    {
+        foreach (['EN-20260928-0022' => ['DTE-TEST-ING-019', 'CODE'], 'EN-20260928-0023' => ['DTE-TEST-ING-020', 'WRITTEN']] as $code => [$dteNumber, $reference]) {
+            $order = DB::table('entry_orders')->where('company_id', $this->companyId)->where('code', $code)->first();
+
+            $this->assertNotNull($order, $code);
+            $this->assertSame(['IN_TRANSIT', 'MIXED'], [$order->status, $order->sex_composition]);
+            $breeds = DB::table('entry_order_breeds')->join('breeds', 'breeds.id', '=', 'entry_order_breeds.breed_id')
+                ->where('entry_order_id', $order->id)->orderBy('position')
+                ->get(['breeds.name', 'head_count', 'male_count', 'female_count'])->map(fn ($b) => [$b->name, (int) $b->head_count, (int) $b->male_count, (int) $b->female_count])->all();
+            $this->assertSame([['Angus', 5, 5, 0], ['Braford', 5, 0, 5]], $breeds);
+            $this->assertSame(4, DB::table('entry_order_destinations')->where('entry_order_id', $order->id)->whereNotNull('entry_order_breed_id')->count());
+
+            $this->assertSame($dteNumber, DB::table('entry_order_dtes')->where('entry_order_id', $order->id)->value('dte_number'));
+            $sheet = DB::table('entry_order_receipt_sheets')->where('entry_order_id', $order->id)->first();
+            $this->assertSame(['RULE', $reference, 10], [$sheet->destination_mode, $sheet->reference_mode, (int) $sheet->expected_head_count]);
+        }
     }
 
     public function test_the_company_starts_with_ten_active_batches_all_with_animals(): void

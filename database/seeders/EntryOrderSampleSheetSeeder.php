@@ -15,7 +15,11 @@ namespace Database\Seeders;
  *    to receive them (they go to the order's transit batch);
  *  - `ing03_14_recepcion_por_sexo.png`: EN-20260928-0021, DTE DTE-TEST-ING-018, 10 Terneros Angus
  *    Negro (5 machos, 5 hembras) of "Estancia El Trébol S.A." (Sección A) in transit, machos to
- *    "Recría Macho (TEST ING)" and hembras to "Reposición Vaquillonas (TEST ING)"; its R1 marks M/H.
+ *    "Recría Macho (TEST ING)" and hembras to "Reposición Vaquillonas (TEST ING)"; its R1 marks M/H;
+ *  - `ing03_15_razas_por_codigo.png` and `ing03_16_razas_escritas.png`: EN-20260928-0022 and -0023,
+ *    DTE DTE-TEST-ING-019 / -020, 10 Terneros of "Estancia El Trébol S.A." (Sección B), A Angus
+ *    Colorado 5 machos and B Braford Colorado 5 hembras, each breed and sex to its batch; the R1 of
+ *    the first writes the breed by code (A / B), the one of the second in words.
  *
  * EntryOrderTestSeeder rebuilds these same orders together with the other test orders. Re-running
  * this one rebuilds only them (the caravans loaded from the images are erased):
