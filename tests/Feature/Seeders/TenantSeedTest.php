@@ -62,7 +62,7 @@ class TenantSeedTest extends TestCase
 
         $this->assertNotNull($order);
         $this->assertSame('RECEIVED', $order->status);
-        $this->assertSame(1, DB::table('entry_orders')->where('company_id', $this->companyId)->count());
+        $this->assertSame(2, DB::table('entry_orders')->where('company_id', $this->companyId)->count());
 
         $dte = DB::table('entry_order_dtes')->where('entry_order_id', $order->id)->first();
         $this->assertSame('DTE-TEST-ING-016', $dte->dte_number);
@@ -74,6 +74,22 @@ class TenantSeedTest extends TestCase
         $legend = json_decode((string) $sheet->lot_legend, true);
         $this->assertSame(['L1', 'L2'], array_column($legend, 'code'));
         $this->assertSame(['Recría Macho (TEST ING)', 'Reposición Vaquillonas (TEST ING)'], array_column($legend, 'name'));
+    }
+
+    public function test_the_order_of_the_sample_ing03_reception_waits_in_transit(): void
+    {
+        $order = DB::table('entry_orders')->where('company_id', $this->companyId)->where('code', 'EN-20260928-0020')->first();
+
+        $this->assertNotNull($order);
+        $this->assertSame(['IN_TRANSIT', 'MALE', null], [$order->status, $order->sex_composition, $order->batch_id]);
+        $this->assertSame('Sección B - El Trébol', DB::table('farms')->where('id', $order->farm_id)->value('name'));
+        $this->assertSame(0, DB::table('entry_order_destinations')->where('entry_order_id', $order->id)->count());
+
+        $dte = DB::table('entry_order_dtes')->where('entry_order_id', $order->id)->first();
+        $this->assertSame(['DTE-TEST-ING-017', 3], [$dte->dte_number, (int) $dte->head_count]);
+
+        $sheet = DB::table('entry_order_receipt_sheets')->where('entry_order_id', $order->id)->first();
+        $this->assertSame(['ISSUED', 'RULE', 'WRITTEN', 3], [$sheet->status, $sheet->destination_mode, $sheet->reference_mode, (int) $sheet->expected_head_count]);
     }
 
     public function test_the_company_starts_with_ten_active_batches_all_with_animals(): void

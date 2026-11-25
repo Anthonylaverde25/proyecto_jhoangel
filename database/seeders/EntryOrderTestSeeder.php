@@ -63,6 +63,10 @@ use Illuminate\Support\Facades\DB;
  *    count on DTE DTE-TEST-ING-016 — 3 males in "Recría Macho (TEST ING)", 3 females in "Reposición
  *    Vaquillonas (TEST ING)". Its R1 identifies them: SEXO (X) M/H and a LOTE column, L1 and L2
  *    frozen with the sheet.
+ *  - EN-20260928-0020 (IN_TRANSIT, no destination): 3 Terneros machos Braford bought to "Estancia El
+ *    Trébol S.A." (Sección B, from the base seed), DTE DTE-TEST-ING-017 declares 3, no plan: they go
+ *    to the order's transit batch. Its R1 receives them in words, weighed per animal (sample image
+ *    ing03_13_recepcion_transito.png).
  *  - EN-20260928-0016 (IN_TRANSIT, partly distributed): 6 Terneros of both sexes, only the males with
  *    a destination ("Recría Macho (TEST ING)"); the females go to its transit batch "338-16". DTE
  *    DTE-TEST-ING-014 declares 6, R1 by code.
@@ -115,12 +119,14 @@ class EntryOrderTestSeeder extends Seeder
         'EN-20260928-0001', 'EN-20260928-0002', 'EN-20260928-0003', 'EN-20260928-0004', 'EN-20260928-0005', 'EN-20260928-0006',
         'EN-20260928-0007', 'EN-20260928-0008', 'EN-20260928-0009', 'EN-20260928-0010', 'EN-20260928-0011',
         'EN-20260928-0012', 'EN-20260928-0013', 'EN-20260928-0014', 'EN-20260928-0015', 'EN-20260928-0016',
-        'EN-20260928-0017', 'EN-20260928-0018', 'EN-20260928-0019',
+        'EN-20260928-0017', 'EN-20260928-0018', 'EN-20260928-0019', 'EN-20260928-0020',
     ];
     private const OWN_BATCHES = ['Recría Macho (TEST ING)', 'Reposición Vaquillonas (TEST ING)', 'Recría cerrada (TEST ING)'];
     private const PURCHASE_DATE = '2026-09-28';
     /** The order of the sample ING-03 sheet (`ai-agent/image_test/ing003/ing03_12_identificacion_dos_lotes.png`). */
     private const SAMPLE_SHEET_CODE = 'EN-20260928-0019';
+    /** The order of the sample ING-03 reception (`ai-agent/image_test/ing003/ing03_13_recepcion_transito.png`). */
+    private const SAMPLE_RECEPTION_CODE = 'EN-20260928-0020';
 
     /** Only the order of the sample ING-03 sheet: what the base seed carries (see EntryOrderSampleSheetSeeder). */
     protected bool $sampleSheetOnly = false;
@@ -136,7 +142,7 @@ class EntryOrderTestSeeder extends Seeder
         }
 
         $companyId = (int) $company->id;
-        $codes = $this->sampleSheetOnly ? [self::SAMPLE_SHEET_CODE] : self::CODES;
+        $codes = $this->sampleSheetOnly ? [self::SAMPLE_SHEET_CODE, self::SAMPLE_RECEPTION_CODE] : self::CODES;
         DB::transaction(function () use ($companyId, $codes): void {
             $this->reset($companyId, $codes);
 
@@ -162,6 +168,7 @@ class EntryOrderTestSeeder extends Seeder
                 $males = $this->ownBatch($companyId, self::OWN_BATCHES[0], 'GROWING_STEERS', true);
                 $females = $this->ownBatch($companyId, self::OWN_BATCHES[1], 'GROWING_REPLACEMENT_FEMALES', true);
                 $this->identifyInTwoBatchesOrder($companyId, $base, $mainFarm, self::SAMPLE_SHEET_CODE, 'DTE-TEST-ING-016', $males, $females);
+                $this->receptionInTransitOrder($companyId, self::SAMPLE_RECEPTION_CODE, 'DTE-TEST-ING-017');
 
                 return;
             }
@@ -356,6 +363,7 @@ class EntryOrderTestSeeder extends Seeder
             $this->closedDestinationOrder($companyId, $base, $mainFarm, self::CODES[16], 'DTE-TEST-ING-015', $closed);
             $this->withoutDteOrder($companyId, $base, $mainFarm, self::CODES[17]);
             $this->identifyInTwoBatchesOrder($companyId, $base, $mainFarm, self::SAMPLE_SHEET_CODE, 'DTE-TEST-ING-016', $males, $females);
+            $this->receptionInTransitOrder($companyId, self::SAMPLE_RECEPTION_CODE, 'DTE-TEST-ING-017');
         });
 
         $this->command?->info(class_basename($this) . ': órdenes ' . implode(', ', $codes) . ' listas.');
@@ -510,6 +518,52 @@ class EntryOrderTestSeeder extends Seeder
             ['code' => 'L1', 'batch_id' => $males->id, 'name' => $males->name, 'head_count' => 3],
             ['code' => 'L2', 'batch_id' => $females->id, 'name' => $females->name, 'head_count' => 3],
         ]);
+    }
+
+    /**
+     * The sample reception sheet: 3 Terneros machos Braford of "Estancia El Trébol S.A." (Sección B),
+     * provider and farm of the base seed, bought without a destination — like an order confirmed
+     * with "Definir al recibir" — so its animals go to the order's transit batch. The DTE declares
+     * 3, all in transit, and its R1 receives them in words, weighed per animal.
+     */
+    private function receptionInTransitOrder(int $companyId, string $code, string $dteNumber): void
+    {
+        $provider = Partner::withoutGlobalScopes()->where('company_id', $companyId)->where('cuit', '30123456781')->first();
+        $farm = $provider !== null
+            ? Farm::withoutGlobalScopes()->where('provider_id', $provider->id)->where('name', 'Sección B - El Trébol')->first()
+            : null;
+
+        if ($provider === null || $farm === null) {
+            $this->command?->warn(class_basename($this) . ": falta Estancia El Trébol S.A. / Sección B de la semilla base: se omite {$code}.");
+
+            return;
+        }
+
+        $order = EntryOrder::withoutGlobalScopes()->create([
+            ...$this->calves('MALE', 3),
+            'estimated_weight' => 100,
+            'min_weight' => null,
+            'max_weight' => null,
+            'company_id' => $companyId,
+            'provider_id' => $provider->id,
+            'farm_id' => $farm->id,
+            'purchase_date' => self::PURCHASE_DATE,
+            'responsable' => 'Encargado de prueba',
+            'requested_by_user_id' => null,
+            'code' => $code,
+            'number' => $this->nextNumber($companyId),
+            'status' => 'IN_TRANSIT',
+            'batch_id' => null,
+            'batch_name' => null,
+            'batch_name_mode' => 'CUSTOM',
+            'first_dte_at' => now(),
+        ]);
+        $this->categories($order, [['TERNERO', 3]]);
+        $breedLine = $this->breeds($order, [['Braford', null]])[0];
+        $this->history($order, null, 'AWAITING_DTE', 'Compra confirmada: en espera de DTE');
+        $dte = $this->loadDte($order, $breedLine, 0, $farm, $dteNumber, '2026-10-02', 'M', 3);
+        $this->history($order, 'AWAITING_DTE', 'IN_TRANSIT', null, ['dte_number' => $dteNumber, 'head_count' => 3, 'with_dte_total' => 3, 'pending_dte' => 0]);
+        $this->receiptSheet($order, $dte, 'INDIVIDUAL', 'WRITTEN', 'RULE');
     }
 
     /**

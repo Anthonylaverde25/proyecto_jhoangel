@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 /**
- * The entry order of the sample ING-03 sheet, part of the base seed so a fresh base can load the
- * test image `ai-agent/image_test/ing003/ing03_12_identificacion_dos_lotes.png` straight away:
- * EN-20260928-0019, DTE DTE-TEST-ING-016, 6 Terneros Angus Negro received by count on 03/10/2026
- * without caravan, 3 machos in "Recría Macho (TEST ING)" (L1) and 3 hembras in
- * "Reposición Vaquillonas (TEST ING)" (L2), and its sheet R1 issued to identify them.
+ * The entry orders of the sample ING-03 sheets, part of the base seed so a fresh base can load the
+ * test images of `ai-agent/image_test/ing003/` straight away:
+ *  - `ing03_12_identificacion_dos_lotes.png`: EN-20260928-0019, DTE DTE-TEST-ING-016, 6 Terneros
+ *    Angus Negro received by count on 03/10/2026 without caravan, 3 machos in "Recría Macho (TEST
+ *    ING)" (L1) and 3 hembras in "Reposición Vaquillonas (TEST ING)" (L2), its R1 issued to identify them;
+ *  - `ing03_13_recepcion_transito.png`: EN-20260928-0020, DTE DTE-TEST-ING-017, 3 Terneros machos
+ *    Braford of "Estancia El Trébol S.A." (Sección B) in transit without destination, its R1 issued
+ *    to receive them (they go to the order's transit batch).
  *
- * EntryOrderTestSeeder rebuilds this same order together with the other test orders. Re-running
- * this one rebuilds only it (the caravans loaded from the image are erased):
+ * EntryOrderTestSeeder rebuilds these same orders together with the other test orders. Re-running
+ * this one rebuilds only them (the caravans loaded from the images are erased):
  *     php artisan tenants:seed --class=EntryOrderSampleSheetSeeder
  */
 class EntryOrderSampleSheetSeeder extends EntryOrderTestSeeder
