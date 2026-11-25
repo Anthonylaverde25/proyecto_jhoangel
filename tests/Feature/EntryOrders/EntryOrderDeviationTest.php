@@ -109,6 +109,23 @@ class EntryOrderDeviationTest extends EntryOrderTestCase
         $this->assertSame(2, collect($after['deviations'])->firstWhere('kind', 'DESTINATION')['head_count']);
     }
 
+    public function test_the_first_destination_of_an_order_without_one_is_its_plan_not_a_deviation(): void
+    {
+        $batch = $this->ownBatch('Recría Macho');
+        $order = $this->createOrder(['sex_composition' => 'MALE', 'male_count' => null, 'female_count' => null, 'auction_number' => null])
+            ->assertCreated()
+            ->json('order');
+        $order = $this->loadDte($order['id'], 2);
+
+        // "Definir al recibir": the reception (a hand-written one or a scanned ING-03) says where they go.
+        $after = $this->receiveOn($order, $this->animals('DF', 2), 0, ['destinations' => [$this->destination(1, $batch->id)]]);
+
+        $this->assertSame([], $after['deviations']);
+        $this->assertSame(0, EntryOrderDeviation::count());
+        $this->assertSame([$batch->id], array_map(fn (array $rule) => $rule['batch']['id'], $after['destinations']));
+        $this->assertNull($after['batch']);
+    }
+
     public function test_editing_the_distribution_of_a_confirmed_order_records_it_and_a_draft_does_not(): void
     {
         $planned = $this->ownBatch('Rodeo Cría Norte');

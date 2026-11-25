@@ -209,7 +209,8 @@ final class EntryOrderEntity
      * Changes where the animals go from now on. Animals already received stay where they are.
      * What is left without a destination goes to the transit batch, created by the reception that
      * first needs it (named as given here, or after the order). A confirmed purchase that changes
-     * it records a PLAN deviation (with `$reason`, optional).
+     * a plan it had records a PLAN deviation (with `$reason`, optional); the first destination of
+     * one confirmed without any is just its plan.
      *
      * @param array<int, string> $batchNames the names of the new plan's batches, by id
      *
@@ -236,7 +237,9 @@ final class EntryOrderEntity
         $destinations->assertValid($this->troop);
 
         // A confirmed purchase that changes its plan leaves it written: what it said, what it says now.
-        if ($this->status !== EntryOrderStatus::DRAFT && !$destinations->equals($this->destinations)) {
+        // One confirmed without a destination ("Definir al recibir") had no plan to deviate from: the
+        // first destination, decided at a reception or afterwards, is the plan, not a deviation.
+        if ($this->status !== EntryOrderStatus::DRAFT && !$this->destinations->isEmpty() && !$destinations->equals($this->destinations)) {
             $this->deviations[] = EntryOrderDeviationEntity::record(
                 EntryOrderDeviationKind::PLAN,
                 $this->planLabel($this->destinations),
