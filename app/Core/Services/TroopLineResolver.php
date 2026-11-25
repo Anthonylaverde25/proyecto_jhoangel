@@ -51,9 +51,11 @@ final class TroopLineResolver
 
     /**
      * The breed line a written breed and coat point to. Breed and coat may come together in the
-     * breed cell ("Braford Colorado") when the coat cell is blank.
+     * breed cell ("Braford Colorado") when the coat cell is blank. The same breed and coat may be
+     * declared for two categories: `$linePosition`, the category line of the animal when known,
+     * tells them apart.
      */
-    public function breedLine(EntryTroop $troop, string $breedText, ?string $colorText): TroopLineMatch
+    public function breedLine(EntryTroop $troop, string $breedText, ?string $colorText, ?int $linePosition = null): TroopLineMatch
     {
         $breed = self::normalize($breedText);
         $color = self::normalize((string) $colorText);
@@ -74,11 +76,17 @@ final class TroopLineResolver
 
         $ofBreed = $breed === '' ? $lines : $this->linesOfBreed($lines, $breed);
 
+        // One breed and coat in two categories: the animal's category says which line it is.
+        if ($linePosition !== null && count($ofBreed) > 1) {
+            $ofLine = array_values(array_filter($ofBreed, fn (EntryOrderBreedEntity $l) => $l->appliesTo($linePosition)));
+            $ofBreed = $ofLine !== [] ? $ofLine : $ofBreed;
+        }
+
         if ($ofBreed === [] && $color === '' && str_contains($breed, ' ')) {
             $split = $this->splitBreedAndCoat($lines, $breed);
 
             if ($split !== null) {
-                return $this->breedLine($troop, $split[0], $split[1]);
+                return $this->breedLine($troop, $split[0], $split[1], $linePosition);
             }
         }
 

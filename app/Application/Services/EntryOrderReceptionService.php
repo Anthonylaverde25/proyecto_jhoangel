@@ -693,7 +693,9 @@ final class EntryOrderReceptionService
             if ($breedWritten && $row['breed_position'] !== null) {
                 $rows[] = $this->rowError($i, 'breed_text', 'REFERENCE_CONFLICT', 'El renglón trae la raza dos veces: por letra y escrita. Dejá una.');
             } elseif ($breedWritten) {
-                $match = $resolver->breedLine($troop, (string) $row['breed_text'], $row['color_text']);
+                // The animal's category, when known, tells apart one breed declared for two categories.
+                $line = $sex !== null ? self::categoryOf($troop, $row['category_position'], $sex) : null;
+                $match = $resolver->breedLine($troop, (string) $row['breed_text'], $row['color_text'], $line?->getPosition());
 
                 if ($match->isMatched()) {
                     $row['breed_position'] = $match->position;
