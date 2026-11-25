@@ -51,7 +51,29 @@ class TenantSeedTest extends TestCase
             ->where('company_id', $this->companyId)
             ->whereNull('farm_id')
             ->where('is_system', false)
+            // The destination batches of the sample ING-03 order: empty until its sheet is scanned.
+            ->where('name', 'not like', '%(TEST ING)')
             ->get();
+    }
+
+    public function test_the_order_of_the_sample_ing03_sheet_waits_to_be_identified(): void
+    {
+        $order = DB::table('entry_orders')->where('company_id', $this->companyId)->where('code', 'EN-20260928-0019')->first();
+
+        $this->assertNotNull($order);
+        $this->assertSame('RECEIVED', $order->status);
+        $this->assertSame(1, DB::table('entry_orders')->where('company_id', $this->companyId)->count());
+
+        $dte = DB::table('entry_order_dtes')->where('entry_order_id', $order->id)->first();
+        $this->assertSame('DTE-TEST-ING-016', $dte->dte_number);
+        $this->assertSame(6, (int) $dte->uncaravaned_head_count);
+
+        $sheet = DB::table('entry_order_receipt_sheets')->where('entry_order_id', $order->id)->first();
+        $this->assertSame('ISSUED', $sheet->status);
+        $this->assertSame('IDENTIFY', $sheet->destination_mode);
+        $legend = json_decode((string) $sheet->lot_legend, true);
+        $this->assertSame(['L1', 'L2'], array_column($legend, 'code'));
+        $this->assertSame(['Recría Macho (TEST ING)', 'Reposición Vaquillonas (TEST ING)'], array_column($legend, 'name'));
     }
 
     public function test_the_company_starts_with_ten_active_batches_all_with_animals(): void

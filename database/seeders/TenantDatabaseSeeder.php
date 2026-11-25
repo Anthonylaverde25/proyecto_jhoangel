@@ -8,8 +8,9 @@ use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 /**
- * What a new tenant starts with: catalogs, partners, stock and a clean rodeo. The test scenarios,
- * each with its own batches and tags, are not part of it: see TestScenariosSeeder.
+ * What a new tenant starts with: catalogs, partners, stock, a clean rodeo and the entry order of the
+ * sample ING-03 sheet. The test scenarios, each with its own batches and tags, are not part of it:
+ * see TestScenariosSeeder.
  */
 class TenantDatabaseSeeder extends Seeder
 {
@@ -69,6 +70,8 @@ class TenantDatabaseSeeder extends Seeder
             BullAptitudeRecalculationSeeder::class,
             // After the recalculation above: a service only admits a bull that is fit by then.
             RodeoDemoServicesSeeder::class,
+            // The entry order of the sample ING-03 sheet (image ing03_12), ready to scan.
+            EntryOrderSampleSheetSeeder::class,
         ]);
     }
 }

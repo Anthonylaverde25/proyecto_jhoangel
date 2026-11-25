@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Core\Entities\EntryOrderReceiptSheetEntity;
 use App\Core\Enums\PartnerRole;
 use App\Models\Activity;
 use App\Models\AnimalCategory;
@@ -58,6 +59,10 @@ use Illuminate\Support\Facades\DB;
  *  - EN-20260928-0015 (RECEIVED · 8 por identificar): 8 Terneros machos, all to "Recría Macho (TEST
  *    ING)", received by count on DTE DTE-TEST-ING-013: the batch counts 8 head pending
  *    identification. R1 issued to identify them.
+ *  - EN-20260928-0019 (RECEIVED · 6 por identificar, two batches): 6 Terneros of both sexes received by
+ *    count on DTE DTE-TEST-ING-016 — 3 males in "Recría Macho (TEST ING)", 3 females in "Reposición
+ *    Vaquillonas (TEST ING)". Its R1 identifies them: SEXO (X) M/H and a LOTE column, L1 and L2
+ *    frozen with the sheet.
  *  - EN-20260928-0016 (IN_TRANSIT, partly distributed): 6 Terneros of both sexes, only the males with
  *    a destination ("Recría Macho (TEST ING)"); the females go to its transit batch "338-16". DTE
  *    DTE-TEST-ING-014 declares 6, R1 by code.
@@ -110,24 +115,30 @@ class EntryOrderTestSeeder extends Seeder
         'EN-20260928-0001', 'EN-20260928-0002', 'EN-20260928-0003', 'EN-20260928-0004', 'EN-20260928-0005', 'EN-20260928-0006',
         'EN-20260928-0007', 'EN-20260928-0008', 'EN-20260928-0009', 'EN-20260928-0010', 'EN-20260928-0011',
         'EN-20260928-0012', 'EN-20260928-0013', 'EN-20260928-0014', 'EN-20260928-0015', 'EN-20260928-0016',
-        'EN-20260928-0017', 'EN-20260928-0018',
+        'EN-20260928-0017', 'EN-20260928-0018', 'EN-20260928-0019',
     ];
     private const OWN_BATCHES = ['Recría Macho (TEST ING)', 'Reposición Vaquillonas (TEST ING)', 'Recría cerrada (TEST ING)'];
     private const PURCHASE_DATE = '2026-09-28';
+    /** The order of the sample ING-03 sheet (`ai-agent/image_test/ing003/ing03_12_identificacion_dos_lotes.png`). */
+    private const SAMPLE_SHEET_CODE = 'EN-20260928-0019';
+
+    /** Only the order of the sample ING-03 sheet: what the base seed carries (see EntryOrderSampleSheetSeeder). */
+    protected bool $sampleSheetOnly = false;
 
     public function run(): void
     {
         $company = Company::first();
 
         if (!$company) {
-            $this->command?->warn('EntryOrderTestSeeder: no hay compañía cargada. Se omite.');
+            $this->command?->warn(class_basename($this) . ': no hay compañía cargada. Se omite.');
 
             return;
         }
 
         $companyId = (int) $company->id;
-        DB::transaction(function () use ($companyId): void {
-            $this->reset($companyId);
+        $codes = $this->sampleSheetOnly ? [self::SAMPLE_SHEET_CODE] : self::CODES;
+        DB::transaction(function () use ($companyId, $codes): void {
+            $this->reset($companyId, $codes);
 
             // Providers are company-scoped; seeders run without model events, so the company goes in the key.
             $provider = Partner::withoutGlobalScopes()->updateOrCreate(
@@ -146,6 +157,14 @@ class EntryOrderTestSeeder extends Seeder
                 'responsable' => 'Encargado de prueba',
                 'requested_by_user_id' => null,
             ];
+
+            if ($this->sampleSheetOnly) {
+                $males = $this->ownBatch($companyId, self::OWN_BATCHES[0], 'GROWING_STEERS', true);
+                $females = $this->ownBatch($companyId, self::OWN_BATCHES[1], 'GROWING_REPLACEMENT_FEMALES', true);
+                $this->identifyInTwoBatchesOrder($companyId, $base, $mainFarm, self::SAMPLE_SHEET_CODE, 'DTE-TEST-ING-016', $males, $females);
+
+                return;
+            }
 
             // 1. Waiting for its DTE.
             $waitingBatch = $this->externalBatch($companyId, (int) $mainFarm->id, '338-1', 180, 160, 200, true);
@@ -336,18 +355,22 @@ class EntryOrderTestSeeder extends Seeder
             $this->partlyDistributedOrder($companyId, $base, $mainFarm, self::CODES[15], 'DTE-TEST-ING-014', $males);
             $this->closedDestinationOrder($companyId, $base, $mainFarm, self::CODES[16], 'DTE-TEST-ING-015', $closed);
             $this->withoutDteOrder($companyId, $base, $mainFarm, self::CODES[17]);
+            $this->identifyInTwoBatchesOrder($companyId, $base, $mainFarm, self::SAMPLE_SHEET_CODE, 'DTE-TEST-ING-016', $males, $females);
         });
 
-        $this->command?->info('EntryOrderTestSeeder: órdenes ' . implode(', ', self::CODES) . ' listas.');
+        $this->command?->info(class_basename($this) . ': órdenes ' . implode(', ', $codes) . ' listas.');
     }
 
     /**
      * Erases what a previous run left: the orders, the caravans received on them and the batches
      * they own.
      */
-    private function reset(int $companyId): void
+    /**
+     * @param list<string> $codes
+     */
+    private function reset(int $companyId, array $codes): void
     {
-        $orders = EntryOrder::withoutGlobalScopes()->where('company_id', $companyId)->whereIn('code', self::CODES)->get();
+        $orders = EntryOrder::withoutGlobalScopes()->where('company_id', $companyId)->whereIn('code', $codes)->get();
         $caravanIds = EntryOrderAnimal::withoutGlobalScopes()->whereIn('entry_order_id', $orders->pluck('id'))->pluck('caravan_id');
         $batchIds = $orders->pluck('batch_id')->filter();
 
@@ -459,7 +482,34 @@ class EntryOrderTestSeeder extends Seeder
         ]);
         $order->update(['status' => 'RECEIVED']);
         $this->history($order, 'IN_TRANSIT', 'RECEIVED', 'Se recibieron 8 de 8 cabezas en tránsito', ['reception' => true, 'received_head_count' => 8, 'caravans' => 0]);
-        $this->receiptSheet($order, $dte, 'INDIVIDUAL', 'CODE');
+        $this->receiptSheet($order, $dte, 'INDIVIDUAL', 'CODE', 'IDENTIFY');
+    }
+
+    /**
+     * Received by count in two batches by sex, the caravans still to write: its sheet identifies
+     * them with a lot code per line (L1 males, L2 females), frozen when it is issued.
+     *
+     * @param array<string, mixed> $base
+     */
+    private function identifyInTwoBatchesOrder(int $companyId, array $base, Farm $farm, string $code, string $dteNumber, Batch $males, Batch $females): void
+    {
+        ['order' => $order, 'dte' => $dte] = $this->destinedOrder($companyId, $base, $farm, $code, $dteNumber, [['TERNERO', 6]], [
+            'sex_composition' => 'MIXED', 'male_count' => 3, 'female_count' => 3,
+        ]);
+        $this->destination($order, 1, 'M', $males);
+        $this->destination($order, 1, 'H', $females);
+        $dte->update(['uncaravaned_head_count' => 6, 'heads_received_at' => '2026-10-03']);
+        foreach ([[$males, 3], [$females, 3]] as [$batch, $head]) {
+            EntryOrderPendingHead::withoutGlobalScopes()->create([
+                'company_id' => $companyId, 'entry_order_id' => $order->id, 'entry_order_dte_id' => $dte->id, 'batch_id' => $batch->id, 'head_count' => $head,
+            ]);
+        }
+        $order->update(['status' => 'RECEIVED']);
+        $this->history($order, 'IN_TRANSIT', 'RECEIVED', 'Se recibieron 6 de 6 cabezas en tránsito', ['reception' => true, 'received_head_count' => 6, 'caravans' => 0]);
+        $this->receiptSheet($order, $dte, 'INDIVIDUAL', 'CODE', 'IDENTIFY', [
+            ['code' => 'L1', 'batch_id' => $males->id, 'name' => $males->name, 'head_count' => 3],
+            ['code' => 'L2', 'batch_id' => $females->id, 'name' => $females->name, 'head_count' => 3],
+        ]);
     }
 
     /**
@@ -684,8 +734,17 @@ class EntryOrderTestSeeder extends Seeder
      * The ING-03 R1 of a DTE, as the order would issue it: a blank line per head in transit and
      * four free lines, its breed and category written in words (as a first sheet is) or by code.
      */
-    private function receiptSheet(EntryOrder $order, EntryOrderDte $dte, string $weighingMode = 'INDIVIDUAL', string $referenceMode = 'WRITTEN'): void
-    {
+    /**
+     * @param list<array{code: string, batch_id: int, name: ?string, head_count: int}> $lotLegend
+     */
+    private function receiptSheet(
+        EntryOrder $order,
+        EntryOrderDte $dte,
+        string $weighingMode = 'INDIVIDUAL',
+        string $referenceMode = 'WRITTEN',
+        string $destinationMode = 'RULE',
+        array $lotLegend = []
+    ): void {
         $received = EntryOrderAnimal::withoutGlobalScopes()->where('entry_order_dte_id', $dte->id)->count();
         $expected = max(0, (int) $dte->head_count - $received - (int) $dte->missing_head_count);
         $rows = $expected + 4;
@@ -698,10 +757,12 @@ class EntryOrderTestSeeder extends Seeder
             'status' => 'ISSUED',
             'weighing_mode' => $weighingMode,
             'reference_mode' => $referenceMode,
+            'destination_mode' => $destinationMode,
+            'lot_legend' => $lotLegend !== [] ? $lotLegend : null,
             'dte_head_count' => (int) $dte->head_count,
             'expected_head_count' => $expected,
             'row_count' => $rows,
-            'page_count' => (int) max(1, ceil($rows / 20)),
+            'page_count' => EntryOrderReceiptSheetEntity::pagesFor($rows),
             'processed_pages' => [],
         ]);
         $this->history($order, 'IN_TRANSIT', 'IN_TRANSIT', null, [

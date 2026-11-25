@@ -253,6 +253,9 @@ class EntryOrderResource extends JsonResource
             'weighing_mode_label' => $r->getWeighingMode()->label(),
             'reference_mode' => $r->getReferenceMode()->value,
             'reference_mode_label' => $r->getReferenceMode()->label(),
+            // Frozen when issued: where the animals go, and the lot codes printed on the paper.
+            'destination_mode' => $r->getDestinationMode()->value,
+            'lot_legend' => $r->getLotLegend(),
             'dte_head_count' => $r->getDteHeadCount(),
             'expected_head_count' => $r->getExpectedHeadCount(),
             'row_count' => $r->getRowCount(),

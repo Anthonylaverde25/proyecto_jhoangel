@@ -1293,21 +1293,19 @@ class WorkTemplateSeeder extends Seeder
                 ]
             );
 
-            // ING-03: the receipt sheet of one DTE, an appendix of the ING-02. It is issued from the
-            // order with one blank line per head of the DTE in transit, where the chute writes the
-            // caravan of each animal that arrives. Sex, category and breed only get a column when the
-            // order leaves them to each animal; category and breed are written in words (CATEGORÍA,
-            // RAZA, PELAJE) or by the header's reference (a number and a letter), as the sheet says.
-            // Three boxes per line (OJO, OREJA, APLOMO) mark what the animal came off the truck
-            // with. Weighed per animal (a PESO column) or with one average (a PESO PROMEDIO cell in
-            // the header), and printed portrait or landscape: the same fields either way. The
-            // extraction copies what is written; the server resolves it against the order.
+            // ING-03: the receipt sheet of one DTE, an appendix of the ING-02, black on white: ~8 mm
+            // lines (16 a page), one per head, where the chute writes the caravan (10 digits on soft
+            // guides) and marks boxes — sex M/H on a troop of both sexes, the findings at arrival.
+            // Category, breed and lot only get a column when the order (or the sheet's frozen lot
+            // legend) leaves them to each animal, by code or in words. The closing control at the foot
+            // is a checksum, never a block. The extraction copies what is written; the scan resolves
+            // it against the order and the sheet.
             WorkTemplate::updateOrCreate(
                 ['company_id' => $company->id, 'code' => 'ING-03'],
                 [
                     'category' => 'ENTRY',
                     'title' => 'Recepción de DTE',
-                    'description' => 'Anexo de la ING-02: renglones en blanco, uno por cabeza del DTE en tránsito, donde en la manga se escribe a mano la caravana de cada animal que llega, su estado corporal (EC, escala 1 a 5), su peso y, en las casillas OJO, OREJA y APLOMO, una X si llegó con una lesión; si la tropa es de ambos sexos, también el sexo (M/H); si el sexo de un animal admite varias de las categorías de la orden, su categoría (columna CATEGORÍA escrita con palabras, o CAT. con el número 1, 2…), y si tiene varias razas, la raza y el pelaje (columnas RAZA y PELAJE escritas con palabras, o RAZA con la letra A, B…). Los datos que valen para todos los renglones se imprimen una sola vez en el recuadro TROPA del encabezado. Los renglones grises del final son libres, para animales de más. Un renglón vacío es una cabeza que todavía no llegó. El peso es por animal (columna PESO) o un único peso promedio en el encabezado (recuadro PESO PROMEDIO), según la hoja. La hoja puede estar impresa en vertical o en horizontal (apaisada): los campos son los mismos. Cada hoja se identifica por la orden, el DTE, el número de hoja de recepción (R1, R2…) y "Hoja N de M".',
+                    'description' => 'Anexo de la ING-02, hoja de recepción de un DTE en blanco y negro: renglones de unos 8 mm (16 por página), uno por cabeza, donde en la manga se escribe a mano la CARAVANA de cada animal (10 dígitos sobre marcas guía), su estado corporal (EST. CORP., 1 a 5), su peso (si la hoja es de peso por animal) y una X en las casillas de LESIÓN AL ARRIBO (OJO, OREJA, APLOMO). Según la orden, cada renglón puede tener además: CAT. o CATEGORÍA (si hay varias categorías), las casillas SEXO (X) M y H (terneros de ambos sexos), RAZA y PELAJE o RAZA por letra (si una categoría tiene varias razas) y LOTE con un código L1, L2… (si la hoja lo indica). La tabla TROPA DEL DTE del encabezado dice qué es FIJO y qué se ANOTA en cada categoría y a dónde va cada animal. Los renglones grises del final son libres. Al pie: el control de cierre (TOTAL RECIBIDAS o IDENTIFICADAS, MUERTOS / CAÍDOS EN VIAJE, o CARAVANAS EN ESTA PÁGINA) y OBSERVACIONES. Una hoja que identifica cabezas ya ingresadas sin caravana lo dice en el título de la tabla TROPA y trae la fecha impresa en LLEGARON EL. Cada hoja se identifica por la orden, el DTE, el número de hoja de recepción (R1, R2…) y "Hoja N de M"; puede estar en vertical u horizontal.',
                     'status' => 'active',
                     'schema_definition' => [
                         'header_fields' => [
@@ -1330,7 +1328,14 @@ class WorkTemplateSeeder extends Seeder
                                 'label' => 'N° de DTE',
                                 'type' => 'string',
                                 'required' => true,
-                                'ai_hint' => 'Número del DTE impreso en el recuadro N° DE DTE, tal como figura.',
+                                'ai_hint' => 'Número del DTE impreso en el recuadro N° DE DTE, tal como figura (sin la fecha de emisión que va debajo).',
+                            ],
+                            [
+                                'name' => 'renspa_origen',
+                                'label' => 'RENSPA de origen',
+                                'type' => 'string',
+                                'required' => false,
+                                'ai_hint' => 'RENSPA impreso en el recuadro RENSPA, junto al proveedor y el establecimiento, tal como figura (ej: 01.01.0.00001/01). Vacío si no se lee.',
                             ],
                             [
                                 'name' => 'hoja_numero',
@@ -1351,14 +1356,63 @@ class WorkTemplateSeeder extends Seeder
                                 'label' => 'Fecha de Recepción',
                                 'type' => 'date',
                                 'required' => false,
-                                'ai_hint' => 'Fecha escrita a mano en el recuadro FECHA DE RECEPCIÓN (DD/MM/AAAA). Vacío si no se escribió.',
+                                'ai_hint' => 'Fecha escrita a mano en el recuadro FECHA DE RECEPCIÓN (DD/MM/AAAA). Vacío si no se escribió. Si el recuadro dice LLEGARON EL, la fecha viene impresa: devolver vacío.',
                             ],
                             [
                                 'name' => 'peso_promedio',
                                 'label' => 'Peso promedio (kg)',
                                 'type' => 'number',
                                 'required' => false,
-                                'ai_hint' => 'Sólo en las hojas de peso promedio: kg escritos a mano en el recuadro PESO PROMEDIO (KG) del encabezado. Vacío si la hoja no tiene ese recuadro o no se escribió.',
+                                'ai_hint' => 'Sólo en las hojas de peso promedio con una sola categoría: kg escritos a mano en el recuadro PESO PROMEDIO (KG) del encabezado. Vacío si la hoja no tiene ese recuadro o no se escribió.',
+                            ],
+                            [
+                                'name' => 'peso_promedio_1',
+                                'label' => 'Peso promedio categoría 1 (kg)',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Sólo si la hoja tiene la banda PESO PROMEDIO POR CATEGORÍA: kg escritos a mano junto a la categoría número 1. Vacío si no existe o no se escribió.',
+                            ],
+                            [
+                                'name' => 'peso_promedio_2',
+                                'label' => 'Peso promedio categoría 2 (kg)',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Sólo si la hoja tiene la banda PESO PROMEDIO POR CATEGORÍA: kg escritos a mano junto a la categoría número 2. Vacío si no existe o no se escribió.',
+                            ],
+                            [
+                                'name' => 'peso_promedio_3',
+                                'label' => 'Peso promedio categoría 3 (kg)',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Sólo si la hoja tiene la banda PESO PROMEDIO POR CATEGORÍA: kg escritos a mano junto a la categoría número 3. Vacío si no existe o no se escribió.',
+                            ],
+                            [
+                                'name' => 'peso_promedio_4',
+                                'label' => 'Peso promedio categoría 4 (kg)',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Sólo si la hoja tiene la banda PESO PROMEDIO POR CATEGORÍA: kg escritos a mano junto a la categoría número 4. Vacío si no existe o no se escribió.',
+                            ],
+                            [
+                                'name' => 'cabezas_pagina',
+                                'label' => 'Caravanas en esta página',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Número escrito a mano en el recuadro CARAVANAS EN ESTA PÁGINA, al pie de la grilla (sólo en las hojas que no son la última). Vacío si no existe o no se escribió.',
+                            ],
+                            [
+                                'name' => 'cabezas_recibidas',
+                                'label' => 'Total recibidas / identificadas',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Número escrito a mano en el recuadro TOTAL RECIBIDAS o IDENTIFICADAS, al pie de la grilla de la última hoja. Vacío si no existe o no se escribió.',
+                            ],
+                            [
+                                'name' => 'muertos_viaje',
+                                'label' => 'Muertos o caídos en viaje',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Número escrito a mano en el recuadro MUERTOS / CAÍDOS EN VIAJE, al pie de la grilla de la última hoja. Vacío si no existe o no se escribió.',
                             ],
                             [
                                 'name' => 'observaciones',
@@ -1374,14 +1428,7 @@ class WorkTemplateSeeder extends Seeder
                                 'label' => 'Caravana',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Caravana escrita a mano en la columna CARAVANA de ESTE renglón. Copiar letras, números y guiones exactamente. Vacío si el renglón está en blanco.',
-                            ],
-                            [
-                                'name' => 'sexo',
-                                'label' => 'Sexo',
-                                'type' => 'string',
-                                'required' => false,
-                                'ai_hint' => 'Sólo si la hoja tiene columna SEXO: M o H escrito a mano en el renglón. Vacío si la hoja no tiene esa columna o no se escribió.',
+                                'ai_hint' => 'Caravana escrita a mano en la columna CARAVANA de ESTE renglón: hasta 10 dígitos escritos sobre las marcas guía. Copiar los dígitos (y letras o guiones si los hay) exactamente, sin agregar ni quitar. Vacío si el renglón está en blanco.',
                             ],
                             [
                                 'name' => 'cat',
@@ -1389,6 +1436,20 @@ class WorkTemplateSeeder extends Seeder
                                 'type' => 'string',
                                 'required' => false,
                                 'ai_hint' => 'Sólo si la hoja tiene columna CATEGORÍA o CAT.: lo escrito a mano en el renglón, COPIADO TAL CUAL: un número (1, 2…) o el nombre de la categoría (ej: Novillito, Torito). No corregir, no completar ni traducir un número a nombre. Vacío si la hoja no tiene esa columna o no se escribió.',
+                            ],
+                            [
+                                'name' => 'sexo_m',
+                                'label' => 'Sexo M',
+                                'type' => 'string',
+                                'required' => false,
+                                'ai_hint' => 'Sólo si la hoja tiene el grupo SEXO (X): casilla M de ESTE renglón. UNA casilla por renglón. Devolver X si la casilla de ESTE renglón tiene una X o un tilde de tinta encima, y vacío si no. No deducirlo de otras columnas.',
+                            ],
+                            [
+                                'name' => 'sexo_h',
+                                'label' => 'Sexo H',
+                                'type' => 'string',
+                                'required' => false,
+                                'ai_hint' => 'Sólo si la hoja tiene el grupo SEXO (X): casilla H de ESTE renglón. UNA casilla por renglón. Devolver X si la casilla de ESTE renglón tiene una X o un tilde de tinta encima, y vacío si no. No deducirlo de otras columnas.',
                             ],
                             [
                                 'name' => 'raza',
@@ -1405,11 +1466,18 @@ class WorkTemplateSeeder extends Seeder
                                 'ai_hint' => 'Sólo si la hoja tiene columna PELAJE: el pelaje escrito a mano en el renglón (ej: Colorado, Negro, Pampa), COPIADO TAL CUAL, aunque esté abreviado (Col., Ne). Vacío si la hoja no tiene esa columna o no se escribió.',
                             ],
                             [
-                                'name' => 'ec',
-                                'label' => 'EC (1 a 5)',
+                                'name' => 'lote',
+                                'label' => 'Lote',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Estado corporal escrito a mano en la columna EC del renglón: un número de 1 a 5, entero o con ,5 / .5 (ej: 3, 3,5, 2.5). Copiarlo tal como está escrito. Vacío si no se escribió.',
+                                'ai_hint' => 'Sólo si la hoja tiene columna LOTE: el código escrito a mano en el renglón (L1, L2, L3… o T), COPIADO TAL CUAL, aunque sea sólo el número (1, 2). Vacío si la hoja no tiene esa columna o no se escribió.',
+                            ],
+                            [
+                                'name' => 'ec',
+                                'label' => 'Estado corporal (1 a 5)',
+                                'type' => 'string',
+                                'required' => false,
+                                'ai_hint' => 'Estado corporal escrito a mano en la columna EST. CORP. del renglón: un número de 1 a 5, entero o con ,5 / .5 (ej: 3, 3,5, 2.5). Copiarlo tal como está escrito. Vacío si no se escribió.',
                             ],
                             [
                                 'name' => 'peso',
@@ -1423,21 +1491,21 @@ class WorkTemplateSeeder extends Seeder
                                 'label' => 'Lesión ojo',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Columna OJO, bajo LESIÓN AL ARRIBO: UNA casilla por renglón. Devolver X si la casilla de ESTE renglón tiene una X o un tilde de tinta encima, y vacío si no. No deducirlo de otras columnas.',
+                                'ai_hint' => 'Columna OJO, bajo LESIÓN AL ARRIBO (X): UNA casilla por renglón. Devolver X si la casilla de ESTE renglón tiene una X o un tilde de tinta encima, y vacío si no. No deducirlo de otras columnas.',
                             ],
                             [
                                 'name' => 'lesion_oreja',
                                 'label' => 'Lesión oreja',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Columna OREJA, bajo LESIÓN AL ARRIBO: UNA casilla por renglón. Devolver X si la casilla de ESTE renglón tiene una X o un tilde de tinta encima, y vacío si no.',
+                                'ai_hint' => 'Columna OREJA, bajo LESIÓN AL ARRIBO (X): UNA casilla por renglón. Devolver X si la casilla de ESTE renglón tiene una X o un tilde de tinta encima, y vacío si no. No deducirlo de otras columnas.',
                             ],
                             [
                                 'name' => 'lesion_aplomo',
                                 'label' => 'Lesión aplomo',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Columna APLOMO (renguera o golpe en las patas), bajo LESIÓN AL ARRIBO: UNA casilla por renglón. Devolver X si la casilla de ESTE renglón tiene una X o un tilde de tinta encima, y vacío si no.',
+                                'ai_hint' => 'Columna APLOMO (renguera o golpe en las patas), bajo LESIÓN AL ARRIBO (X): UNA casilla por renglón. Devolver X si la casilla de ESTE renglón tiene una X o un tilde de tinta encima, y vacío si no. No deducirlo de otras columnas.',
                             ],
                         ],
                     ],

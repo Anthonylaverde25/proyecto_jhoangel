@@ -63,12 +63,42 @@ class EntryOrderReceiptSheetTest extends EntryOrderTestCase
         $this->assertSame('ISSUED', $sheet['status']);
         $this->assertSame(17, $sheet['dte_head_count']);
         $this->assertSame(17, $sheet['expected_head_count']);
-        // 17 head and 4 free lines do not fit in one page of 20.
+        // 17 head and 4 free lines do not fit in one page of 16.
         $this->assertSame(21, $sheet['row_count']);
         $this->assertSame(2, $sheet['page_count']);
         $this->assertSame([1, 2], $sheet['missing_pages']);
         $this->assertFalse($sheet['outdated']);
         $this->assertSame(17, collect($response->json('order.history'))->last()['metadata']['expected_head_count']);
+    }
+
+    public function test_a_sheet_of_head_received_by_count_identifies_them_with_the_batches_frozen(): void
+    {
+        ['order' => $order, 'dte_id' => $dteId] = $this->orderInTransit(5);
+        $pen = $this->ownBatch('Invernada Corral');
+        $pasture = $this->ownBatch('Invernada Pastura');
+        $this->receive($order['id'], [
+            'dte_id' => $dteId,
+            'received_head_count' => 5,
+            'heads_by_batch' => [['batch_id' => $pen->id, 'head_count' => 3], ['batch_id' => $pasture->id, 'head_count' => 2]],
+        ])->assertOk();
+
+        $sheet = $this->issue($order['id'], $dteId)->assertCreated()->json('order.receipt_sheets.0');
+
+        $this->assertSame('IDENTIFY', $sheet['destination_mode']);
+        $this->assertSame([
+            ['code' => 'L1', 'batch_id' => $pen->id, 'name' => 'Invernada Corral', 'head_count' => 3],
+            ['code' => 'L2', 'batch_id' => $pasture->id, 'name' => 'Invernada Pastura', 'head_count' => 2],
+        ], $sheet['lot_legend']);
+    }
+
+    public function test_a_sheet_of_head_in_transit_follows_the_order(): void
+    {
+        ['order' => $order, 'dte_id' => $dteId] = $this->orderInTransit(3);
+
+        $sheet = $this->issue($order['id'], $dteId)->assertCreated()->json('order.receipt_sheets.0');
+
+        $this->assertSame('RULE', $sheet['destination_mode']);
+        $this->assertSame([], $sheet['lot_legend']);
     }
 
     public function test_a_later_sheet_only_expects_the_head_still_in_transit(): void

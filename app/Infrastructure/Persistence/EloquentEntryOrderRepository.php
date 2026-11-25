@@ -650,6 +650,8 @@ class EloquentEntryOrderRepository implements IEntryOrderRepository
                 'status' => $sheet->getStatus()->value,
                 'weighing_mode' => $sheet->getWeighingMode()->value,
                 'reference_mode' => $sheet->getReferenceMode()->value,
+                'destination_mode' => $sheet->getDestinationMode()->value,
+                'lot_legend' => $sheet->getLotLegend() !== [] ? $sheet->getLotLegend() : null,
                 'dte_head_count' => $sheet->getDteHeadCount(),
                 'expected_head_count' => $sheet->getExpectedHeadCount(),
                 'row_count' => $sheet->getRowCount(),

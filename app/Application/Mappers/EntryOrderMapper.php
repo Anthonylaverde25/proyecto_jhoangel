@@ -26,6 +26,7 @@ use App\Core\Enums\SexComposition;
 use App\Core\Enums\TransferOrderKind;
 use App\Core\Enums\TroopCondition;
 use App\Core\Enums\ArrivalFinding;
+use App\Core\Enums\ReceiptSheetDestinationMode;
 use App\Core\Enums\ReferenceMode;
 use App\Core\Enums\WeighingMode;
 use App\Core\ValueObjects\EntryDestinationPlan;
@@ -210,7 +211,9 @@ class EntryOrderMapper
                     createdAt: $sheet->created_at,
                     issuedByUserName: $sheet->relationLoaded('issuedBy') ? $sheet->issuedBy?->name : null,
                     weighingMode: WeighingMode::tryFrom((string) $sheet->weighing_mode) ?? WeighingMode::INDIVIDUAL,
-                    referenceMode: ReferenceMode::tryFrom((string) $sheet->reference_mode) ?? ReferenceMode::CODE
+                    referenceMode: ReferenceMode::tryFrom((string) $sheet->reference_mode) ?? ReferenceMode::CODE,
+                    destinationMode: ReceiptSheetDestinationMode::tryFrom((string) $sheet->destination_mode) ?? ReceiptSheetDestinationMode::RULE,
+                    lotLegend: array_values($sheet->lot_legend ?? [])
                 );
             }
         }

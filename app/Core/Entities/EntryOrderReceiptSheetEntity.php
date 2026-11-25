@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Core\Entities;
 
+use App\Core\Enums\ReceiptSheetDestinationMode;
 use App\Core\Enums\ReceiptSheetStatus;
 use App\Core\Enums\ReferenceMode;
 use App\Core\Enums\WeighingMode;
@@ -26,8 +27,8 @@ use DateTimeInterface;
  */
 final class EntryOrderReceiptSheetEntity
 {
-    /** Lines per printed page, the same as every other sheet. */
-    public const ROWS_PER_PAGE = 20;
+    /** Lines per printed page: ~8 mm each on an A4, room for ten handwritten digits. */
+    public const ROWS_PER_PAGE = 16;
 
     /** Free lines after the head expected, for animals of more. */
     public const FREE_ROWS = 4;
@@ -36,6 +37,7 @@ final class EntryOrderReceiptSheetEntity
 
     /**
      * @param int[] $processedPages
+     * @param list<array{code: string, batch_id: int, name: ?string, head_count: int}> $lotLegend
      */
     public function __construct(
         private readonly ?int $id,
@@ -55,7 +57,9 @@ final class EntryOrderReceiptSheetEntity
         private readonly ?DateTimeInterface $createdAt = null,
         private readonly ?string $issuedByUserName = null,
         private WeighingMode $weighingMode = WeighingMode::INDIVIDUAL,
-        private ReferenceMode $referenceMode = ReferenceMode::WRITTEN
+        private ReferenceMode $referenceMode = ReferenceMode::WRITTEN,
+        private readonly ReceiptSheetDestinationMode $destinationMode = ReceiptSheetDestinationMode::RULE,
+        private readonly array $lotLegend = []
     ) {
     }
 
@@ -71,6 +75,18 @@ final class EntryOrderReceiptSheetEntity
         ReferenceMode $referenceMode = ReferenceMode::WRITTEN
     ): self {
         $rows = $dte->toIdentifyCount() + self::FREE_ROWS;
+        // Head already received by count and nothing in transit: the sheet identifies them, in the
+        // batches they are in. Their codes are frozen with the sheet, so "L1" reads as printed.
+        $identifying = $dte->pendingCount() === 0 && $dte->getUncaravanedHeadCount() > 0;
+        $pending = array_filter($dte->getPendingByBatch(), fn (int $heads) => $heads > 0);
+        $legend = [];
+
+        if ($identifying && count($pending) > 1) {
+            $index = 0;
+            foreach ($pending as $batchId => $heads) {
+                $legend[] = ['code' => 'L' . ++$index, 'batch_id' => (int) $batchId, 'name' => $dte->batchName((int) $batchId), 'head_count' => (int) $heads];
+            }
+        }
 
         return new self(
             id: null,
@@ -84,7 +100,9 @@ final class EntryOrderReceiptSheetEntity
             pageCount: self::pagesFor($rows),
             issuedByUserId: $userId,
             weighingMode: $weighingMode,
-            referenceMode: $referenceMode
+            referenceMode: $referenceMode,
+            destinationMode: $identifying ? ReceiptSheetDestinationMode::IDENTIFY : ReceiptSheetDestinationMode::RULE,
+            lotLegend: $legend
         );
     }
 
@@ -267,6 +285,19 @@ final class EntryOrderReceiptSheetEntity
     public function getReferenceMode(): ReferenceMode
     {
         return $this->referenceMode;
+    }
+
+    public function getDestinationMode(): ReceiptSheetDestinationMode
+    {
+        return $this->destinationMode;
+    }
+
+    /**
+     * @return list<array{code: string, batch_id: int, name: ?string, head_count: int}>
+     */
+    public function getLotLegend(): array
+    {
+        return $this->lotLegend;
     }
 
     public function getPageCount(): int
