@@ -47,6 +47,9 @@ class EntryOrderAiTest extends EntryOrderTestCase
     public function test_a_dry_run_answers_as_the_write_would_and_keeps_nothing(): void
     {
         $order = $this->createOrder()->assertCreated()->json('order');
+        // The seeded tenant already brings the sample ING-03 order: only what this write adds counts.
+        $dtes = DB::table('entry_order_dtes')->count();
+        $incidents = DB::table('entry_order_incidents')->count();
 
         $this->apiAs('POST', "/entry-orders/{$order['id']}/ai-dtes", $this->dte(42, [
             'dte_number' => '240011',
@@ -54,8 +57,8 @@ class EntryOrderAiTest extends EntryOrderTestCase
             'dry_run' => true,
         ]))->assertOk()->assertJsonPath('dry_run', true);
 
-        $this->assertSame(0, DB::table('entry_order_dtes')->count());
-        $this->assertSame(0, DB::table('entry_order_incidents')->count());
+        $this->assertSame($dtes, DB::table('entry_order_dtes')->count());
+        $this->assertSame($incidents, DB::table('entry_order_incidents')->count());
         $this->assertSame(0, DB::table('ai_client_writes')->count());
     }
 
@@ -75,7 +78,7 @@ class EntryOrderAiTest extends EntryOrderTestCase
 
         $this->assertSame('RECEIVED_BEFORE_DTE', $response->json('header_errors.0.code'));
         $this->assertStringContainsString('(del ' . now()->format('d/m/Y') . ')', $response->json('header_errors.0.message'));
-        $this->assertSame(0, (int) DB::table('entry_order_dtes')->sum('uncaravaned_head_count'));
+        $this->assertSame(0, (int) DB::table('entry_order_dtes')->where('entry_order_id', $order['id'])->sum('uncaravaned_head_count'));
         $this->assertSame(0, DB::table('ai_client_writes')->count());
     }
 
