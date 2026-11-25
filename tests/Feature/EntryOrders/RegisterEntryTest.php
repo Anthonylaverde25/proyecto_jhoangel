@@ -39,16 +39,44 @@ class RegisterEntryTest extends EntryOrderTestCase
         $this->assertCount(1, $order['history']);
     }
 
-    public function test_fewer_animals_than_the_dte_declares_stay_in_transit(): void
+    public function test_a_registration_leaves_no_animal_of_the_dte_without_caravan(): void
+    {
+        $orders = EntryOrder::count();
+
+        $response = $this->apiAs('POST', '/entry-orders/register', [
+            ...$this->troop(['head_count' => 3, 'sex_composition' => 'MALE', 'male_count' => null, 'female_count' => null]),
+            'dte' => $this->registerDte($this->animals('V', 2), ['head_count' => 3]),
+        ])->assertUnprocessable();
+
+        $this->assertSame('CARAVANS_MISSING', $response->json('header_errors.0.code'));
+        $this->assertSame($orders, EntryOrder::count());
+        $this->assertSame(0, Caravan::where('identification', 'like', 'EO-V-%')->count());
+    }
+
+    public function test_head_that_did_not_come_off_are_declared_with_why_and_leave_an_incident(): void
     {
         $order = $this->apiAs('POST', '/entry-orders/register', [
             ...$this->troop(['head_count' => 3, 'sex_composition' => 'MALE', 'male_count' => null, 'female_count' => null]),
-            'dte' => $this->registerDte($this->animals('V', 2), ['head_count' => 3]),
+            'dte' => $this->registerDte($this->animals('V', 2), ['head_count' => 3, 'missing_head_count' => 1, 'missing_reason' => 'Murió uno en el viaje']),
         ])->assertCreated()->json('order');
 
-        $this->assertSame('IN_TRANSIT', $order['status']);
         $this->assertSame(2, $order['received_count']);
-        $this->assertSame(1, $order['in_transit_count']);
+        $this->assertSame(0, $order['in_transit_count']);
+        $this->assertSame(1, $order['missing_count']);
+        $this->assertSame(['MISSING_HEAD'], array_column($order['incidents'], 'type'));
+    }
+
+    public function test_head_declared_missing_need_their_reason(): void
+    {
+        $orders = EntryOrder::count();
+
+        $response = $this->apiAs('POST', '/entry-orders/register', [
+            ...$this->troop(['head_count' => 3, 'sex_composition' => 'MALE', 'male_count' => null, 'female_count' => null]),
+            'dte' => $this->registerDte($this->animals('V', 2), ['head_count' => 3, 'missing_head_count' => 1]),
+        ])->assertUnprocessable();
+
+        $this->assertContains('REASON_REQUIRED', array_column($response->json('header_errors'), 'code'));
+        $this->assertSame($orders, EntryOrder::count());
     }
 
     public function test_more_animals_than_the_dte_declares_raise_an_incident(): void

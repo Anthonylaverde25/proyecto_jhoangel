@@ -144,6 +144,8 @@ final readonly class ReceiveDTO
             animals: self::animals($data['animals'] ?? []),
             missingHeadCount: (int) ($data['missing_head_count'] ?? 0),
             reason: $reason !== '' ? $reason : null,
+            // A DTE loaded in the same step ("Registrar viaje"): found by its number, it has no id yet.
+            dteNumber: isset($data['dte_number']) && trim((string) $data['dte_number']) !== '' ? trim((string) $data['dte_number']) : null,
             receiptSheetId: isset($data['receipt_sheet_id']) && $data['receipt_sheet_id'] !== '' ? (int) $data['receipt_sheet_id'] : null,
             pages: array_map('intval', array_values($data['pages'] ?? [])),
             receivedHeadCount: isset($data['received_head_count']) && $data['received_head_count'] !== '' ? (int) $data['received_head_count'] : null,
@@ -180,18 +182,23 @@ final readonly class ReceiveDTO
     }
 
     /**
-     * Every animal of a DTE received on one day: what "Registrar ingreso" does, with the DTE (if
-     * any) and the animals in hand at once. Without number, the one just recorded on the order.
+     * Every animal of a DTE received on one day: what "Registrar ingreso" does, with the DTE and the
+     * animals in hand at once. Head of the DTE that did not come off the truck are declared, with
+     * why (`missingHeadCount`, `reason`): a registration leaves nothing in transit.
      *
      * @param array<int, array<string, mixed>> $animals
      */
-    public static function wholeDte(?string $dteNumber, string $receivedAt, array $animals): self
+    public static function wholeDte(?string $dteNumber, string $receivedAt, array $animals, int $missingHeadCount = 0, ?string $reason = null): self
     {
+        $reason = trim((string) $reason);
+
         return new self(
             method: ReceptionMethod::MANUAL,
             receivedAt: $receivedAt,
             dteId: null,
             animals: self::animals($animals),
+            missingHeadCount: $missingHeadCount,
+            reason: $reason !== '' ? $reason : null,
             dteNumber: $dteNumber
         );
     }

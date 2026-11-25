@@ -117,7 +117,12 @@ class EntryOrderBreedDestinationTest extends EntryOrderTestCase
                 $this->byBreed(1, 2, $hereford->id),
                 $this->destination(2, $cows->id),
             ]),
-            'dte' => $this->registerDte([$this->animal('EO-BN-1', 1, 1), $this->animal('EO-BN-2', 1, null)], ['head_count' => 6]),
+            // A registration leaves nothing in transit: the other 4 head did not come off this truck.
+            'dte' => $this->registerDte([$this->animal('EO-BN-1', 1, 1), $this->animal('EO-BN-2', 1, null)], [
+                'head_count' => 6,
+                'missing_head_count' => 4,
+                'missing_reason' => 'Vienen en otro camión',
+            ]),
         ])->assertCreated()->json('order');
 
         $this->assertNotNull($order['batch']);

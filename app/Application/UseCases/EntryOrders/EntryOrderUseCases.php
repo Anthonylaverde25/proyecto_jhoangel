@@ -14,6 +14,7 @@ final class EntryOrderUseCases
         public readonly AttachEntryOrderDteDocumentUseCase $attachDteDocument,
         public readonly CorrectEntryOrderDteHeadCountUseCase $correctDteHeadCount,
         public readonly RegisterEntryUseCase $register,
+        public readonly RegisterEntryTripUseCase $registerTrip,
         public readonly ReceiveEntryOrderUseCase $receive,
         public readonly RedistributeEntryOrderUseCase $redistribute,
         public readonly WriteOffPendingHeadsUseCase $writeOffPending,

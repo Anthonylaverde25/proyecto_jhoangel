@@ -25,6 +25,7 @@ use App\Http\Requests\EntryOrders\ReadTriRequest;
 use App\Http\Requests\EntryOrders\ReceiveEntryOrderRequest;
 use App\Http\Requests\EntryOrders\RedistributeEntryOrderRequest;
 use App\Http\Requests\EntryOrders\RegisterEntryRequest;
+use App\Http\Requests\EntryOrders\RegisterEntryTripRequest;
 use App\Http\Requests\EntryOrders\ResolveEntryOrderIncidentRequest;
 use App\Http\Requests\EntryOrders\ReviewEntryOrderDeviationRequest;
 use App\Http\Requests\EntryOrders\StoreEntryOrderRequest;
@@ -96,7 +97,9 @@ final class EntryOrderController extends Controller
                 LoadDteDTO::fromArray($validated['dte']),
                 (string) $validated['dte']['entered_at'],
                 $validated['dte']['animals'],
-                $validated['close_incomplete_reason'] ?? null
+                $validated['close_incomplete_reason'] ?? null,
+                (int) ($validated['dte']['missing_head_count'] ?? 0),
+                $validated['dte']['missing_reason'] ?? null
             );
         } catch (EntryDteValidationException $e) {
             return $this->dteError($e);
@@ -105,6 +108,31 @@ final class EntryOrderController extends Controller
         }
 
         return $this->withWarnings($request, $result, 201);
+    }
+
+    /**
+     * "Registrar viaje": another truck of a purchase on record, its DTE and every caravan in one step.
+     */
+    public function registerTrip(RegisterEntryTripRequest $request, int $id): JsonResponse
+    {
+        try {
+            $validated = $request->validated();
+            $newDte = isset($validated['dte']) && is_array($validated['dte']) ? LoadDteDTO::fromArray($validated['dte']) : null;
+            $reception = ReceiveDTO::fromArray([
+                ...$validated,
+                'method' => 'MANUAL',
+                'dte_id' => $newDte === null ? ($validated['dte_id'] ?? null) : null,
+                'dte_number' => $newDte?->dteNumber,
+            ]);
+
+            $result = ($this->useCases->registerTrip)($id, $this->companyId(), $request->user()?->id, $newDte, $reception);
+        } catch (EntryDteValidationException $e) {
+            return $this->dteError($e);
+        } catch (EntryOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return $this->withWarnings($request, $result);
     }
 
     public function update(StoreEntryOrderRequest $request, int $id): JsonResponse

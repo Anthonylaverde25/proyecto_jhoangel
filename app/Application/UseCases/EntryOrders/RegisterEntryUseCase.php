@@ -18,12 +18,12 @@ use App\Core\Interfaces\IEntryOrderRepository;
 use Illuminate\Support\Facades\DB;
 
 /**
- * "Registrar ingreso": the animals are already in hand, and usually the DTE (recommended, never
- * required: without it the order is marked "Sin DTE" until it is loaded). The order, its batch, the
- * DTE with the head it declares and a caravan for every animal received on the entry day are created
- * in one transaction: if any row fails, nothing exists. If fewer head than were bought have a DTE,
- * the order stays AWAITING_DTE; if fewer animals than the DTE declares arrived, the rest stay in
- * transit. Either way a closing reason closes it incomplete right away.
+ * "Registrar ingreso": what already happened at the chute. The order, its batch, the DTE with the
+ * head it declares and a caravan for every animal that came off the truck are created in one
+ * transaction: if any row fails, nothing exists. Nothing is left in transit: head of the DTE that
+ * did not come off are declared with why (an incident), more than declared raise one too. If the
+ * DTE covers fewer head than were bought, the rest come in another trip ("Registrar viaje") and the
+ * order stays AWAITING_DTE, unless a closing reason closes it incomplete right away.
  */
 final class RegisterEntryUseCase
 {
@@ -37,19 +37,35 @@ final class RegisterEntryUseCase
 
     /**
      * @param array<int, array<string, mixed>> $animals the animals received, one per caravan
+     * @param int $missingHeadCount head of the DTE that did not come off the truck, with `$missingReason`
      * @return array{order: EntryOrderEntity, warnings: list<array{code: string, message: string, row?: int}>}
      *
      * @throws EntryOrderDomainException
      * @throws EntryDteValidationException
      */
-    public function __invoke(StoreEntryOrderDTO $dto, LoadDteDTO $dte, string $enteredAt, array $animals, ?string $closeIncompleteReason = null): array
-    {
-        return DB::transaction(function () use ($dto, $dte, $enteredAt, $animals, $closeIncompleteReason): array {
+    public function __invoke(
+        StoreEntryOrderDTO $dto,
+        LoadDteDTO $dte,
+        string $enteredAt,
+        array $animals,
+        ?string $closeIncompleteReason = null,
+        int $missingHeadCount = 0,
+        ?string $missingReason = null
+    ): array {
+        return DB::transaction(function () use ($dto, $dte, $enteredAt, $animals, $closeIncompleteReason, $missingHeadCount, $missingReason): array {
             $built = $this->factory->build($dto, TransferOrderKind::REGISTERED, true);
             $order = $built['order'];
             $loaded = $this->dteService->load($order, $dte, $dto->userId);
 
-            $received = $this->receptionService->receive($order, ReceiveDTO::wholeDte($dte->dteNumber, $enteredAt, $animals), $dto->userId);
+            $received = $this->receptionService->receive(
+                $order,
+                ReceiveDTO::wholeDte($dte->dteNumber, $enteredAt, $animals, $missingHeadCount, $missingReason),
+                $dto->userId
+            );
+            $loadedDte = $dte->dteNumber !== null ? $order->findDteByNumber($dte->dteNumber) : null;
+            if ($loadedDte !== null) {
+                EntryOrderReceptionService::assertNothingLeftInTransit($loadedDte);
+            }
 
             $reason = trim((string) $closeIncompleteReason);
 

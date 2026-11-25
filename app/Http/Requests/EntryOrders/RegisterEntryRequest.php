@@ -45,6 +45,9 @@ final class RegisterEntryRequest extends FormRequest
             'dte.entered_at' => 'required|date|before_or_equal:today',
             ...ReceiveEntryOrderRequest::animalRules('dte.'),
             'dte.animals' => 'required|array|min:1|max:5000',
+            // Head of the DTE that did not come off the truck: declared with why, never left in transit.
+            'dte.missing_head_count' => 'nullable|integer|min:0|max:5000',
+            'dte.missing_reason' => 'nullable|string|max:1000',
             'close_incomplete_reason' => 'nullable|string|max:1000',
         ];
     }

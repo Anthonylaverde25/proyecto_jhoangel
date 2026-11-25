@@ -389,6 +389,31 @@ final class EntryOrderReceptionService
     }
 
     /**
+     * A registration ("Registrar ingreso", "Registrar viaje") records what already happened at the
+     * chute: every animal that came off the truck has its caravan, and the head of the DTE that did
+     * not come off are declared with why. Nothing of its DTE is left in transit.
+     *
+     * @throws EntryDteValidationException
+     */
+    public static function assertNothingLeftInTransit(EntryOrderDteEntity $dte): void
+    {
+        $left = $dte->pendingCount();
+
+        if ($left === 0) {
+            return;
+        }
+
+        $heads = $left === 1 ? '1 caravana' : "{$left} caravanas";
+
+        throw new EntryDteValidationException('La recepción tiene datos para corregir.', [[
+            'field' => 'animals',
+            'code' => 'CARAVANS_MISSING',
+            'message' => "Faltan {$heads} del {$dte->label()}: en un registro cada animal que bajó lleva su caravana. "
+                . 'Cargalas, o declará cuántas cabezas no bajaron y por qué.',
+        ]], []);
+    }
+
+    /**
      * Once per reception, not per caravan: a single point in the batch's series for the arrival.
      * Called after the order is saved, so the received caravans already count.
      *

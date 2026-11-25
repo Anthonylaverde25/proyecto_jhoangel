@@ -53,6 +53,8 @@ Route::controller(EntryOrderController::class)->prefix('entry-orders')->group(fu
     Route::patch('/{id}/dtes/{dteId}', 'correctDteHeadCount')->whereNumber(['id', 'dteId'])->middleware('permission:herd.orders.execute');
     Route::put('/{id}/dtes/{dteId}/document', 'attachDteDocument')->whereNumber(['id', 'dteId'])->middleware('permission:herd.orders.execute');
     Route::post('/{id}/receive', 'receive')->whereNumber('id')->middleware(['permission:herd.orders.execute', 'dry.run']);
+    // "Registrar viaje": another truck of the purchase came off, with its DTE and every caravan.
+    Route::post('/{id}/trips', 'registerTrip')->whereNumber('id')->middleware(['permission:herd.orders.execute', 'dry.run']);
     // Where the troop goes is decided by purchases and may be corrected by the field when it arrives.
     Route::put('/{id}/destinations', 'redistribute')->whereNumber('id')->middleware('permission:herd.orders.execute,commercial.purchases.write');
     Route::post('/{id}/pending-heads/write-off', 'writeOffPending')->whereNumber('id')->middleware('permission:commercial.purchases.void');
