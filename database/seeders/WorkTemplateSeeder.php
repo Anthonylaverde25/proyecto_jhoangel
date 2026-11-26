@@ -1194,15 +1194,16 @@ class WorkTemplateSeeder extends Seeder
             );
 
             // Seed ING-02: Orden de Ingreso de Hacienda Externa. Es el documento de la compra: la
-            // orden nace sin caravanas (llegan después con el DTE), así que la hoja es sólo
-            // encabezado (con sus renglones de categoría) más la tabla de razas. Se imprime desde una orden (completa) o en blanco,
-            // para llenarla en el remate y escanearla después.
+            // orden nace sin caravanas (llegan después con cada DTE), así que la hoja es el
+            // encabezado de la compra más dos tablas vinculadas por N°: categorías con su sexo
+            // (sólo Ternero marca el suyo) y razas por categoría. Se imprime desde una orden
+            // (completa, con su destino) o en blanco, para llenarla en el remate y escanearla.
             WorkTemplate::updateOrCreate(
                 ['company_id' => $company->id, 'code' => 'ING-02'],
                 [
                     'category' => 'ENTRY',
                     'title' => 'Orden de Ingreso de Hacienda Externa',
-                    'description' => 'Documento de la compra de una tropa externa (subasta o compra directa): lote externo, proveedor, establecimiento de origen, una o más categorías con sus cabezas (tabla TROPA COMPRADA · CATEGORÍAS, renglones numerados 1 a 4), sexo, razas, pesos, estado, edad, sabe comer, garrapata y desbaste. Las caravanas se cargan después, con el DTE.',
+                    'description' => 'Documento de la compra de una tropa externa (remate o compra directa): proveedor, CUIT, establecimiento de origen, RENSPA, fecha de compra y responsable; la tabla TROPA COMPRADA · CATEGORÍAS Y SEXO (renglones N° 1 a 4: categoría, cabezas, sexo sólo en Ternero con casillas M / H / Mixto, machos y hembras opcionales); la tabla RAZAS POR CATEGORÍA (renglones con letra A a F: Cat. N°, raza, pelaje y cabezas por raza opcional); peso aproximado y desbaste. Las caravanas se cargan después, con el DTE.',
                     'status' => 'active',
                     'schema_definition' => [
                         'header_fields' => [
@@ -1214,18 +1215,11 @@ class WorkTemplateSeeder extends Seeder
                                 'ai_hint' => 'Código de la orden de ingreso, formato EN-AAAAMMDD-NNNN, impreso en el recuadro ORDEN DE INGRESO. No confundir con ING-02, que es el código de la planilla. Vacío en una hoja en blanco.',
                             ],
                             [
-                                'name' => 'nombre_lote',
-                                'label' => 'Nombre del Lote',
-                                'type' => 'string',
-                                'required' => false,
-                                'ai_hint' => 'Nombre del lote externo, escrito en el recuadro LOTE EXTERNO (NOMBRE).',
-                            ],
-                            [
                                 'name' => 'proveedor',
                                 'label' => 'Proveedor / Vendedor',
                                 'type' => 'string',
                                 'required' => true,
-                                'ai_hint' => 'Nombre o razón social del vendedor o consignataria.',
+                                'ai_hint' => 'Nombre o razón social del vendedor o consignataria, escrito en PROVEEDOR / VENDEDOR.',
                             ],
                             [
                                 'name' => 'cuit_proveedor',
@@ -1255,123 +1249,102 @@ class WorkTemplateSeeder extends Seeder
                                 'required' => true,
                                 'ai_hint' => 'Fecha de la compra o del remate (DD/MM/AAAA).',
                             ],
-                            // The CATEGORÍAS grid: up to four lines, each a category and its head.
+                            [
+                                'name' => 'responsable',
+                                'label' => 'Responsable',
+                                'type' => 'string',
+                                'required' => false,
+                                'ai_hint' => 'Nombre escrito en RESPONSABLE (OPCIONAL). Vacío si no se escribió.',
+                            ],
+                            // TROPA COMPRADA · CATEGORÍAS Y SEXO: up to four lines (N° 1 to 4).
                             ...array_merge(...array_map(fn (int $n) => [
                                 [
                                     'name' => "categoria_{$n}",
                                     'label' => "Categoría {$n}",
                                     'type' => 'string',
                                     'required' => $n === 1,
-                                    'ai_hint' => "Categoría escrita en el renglón N° {$n} de la tabla TROPA COMPRADA · CATEGORÍAS, tal como está escrita (Ternero, Vaquillona, Novillito, Novillo, Torito, Vaca, Toro). Vacío si el renglón está en blanco.",
+                                    'ai_hint' => "Categoría del renglón N° {$n} de la tabla TROPA COMPRADA · CATEGORÍAS Y SEXO, tal como está escrita (Ternero, Vaquillona, Vaca Adulta, Novillito, Novillo, Torito, Toro). Vacío si el renglón está en blanco.",
                                 ],
                                 [
                                     'name' => "cabezas_{$n}",
                                     'label' => "Cabezas {$n}",
                                     'type' => 'number',
                                     'required' => $n === 1,
-                                    'ai_hint' => "Cabezas de la categoría del renglón N° {$n} de la tabla TROPA COMPRADA · CATEGORÍAS, número entero. Vacío si el renglón está en blanco.",
+                                    'ai_hint' => "Cabezas del renglón N° {$n} de la tabla TROPA COMPRADA · CATEGORÍAS Y SEXO, número entero. Vacío si el renglón está en blanco.",
+                                ],
+                                [
+                                    'name' => "sexo_{$n}",
+                                    'label' => "Sexo {$n}",
+                                    'type' => 'string',
+                                    'required' => false,
+                                    'ai_hint' => "Casilla marcada en la columna SEXO (SÓLO TERNERO) del renglón N° {$n}: devolver M, H o Mixto. Si hay más de una marcada, todas separadas por coma. Vacío si ninguna está marcada o si la celda dice «(fijo)».",
+                                ],
+                                [
+                                    'name' => "machos_{$n}",
+                                    'label' => "Machos {$n}",
+                                    'type' => 'number',
+                                    'required' => false,
+                                    'ai_hint' => "Número escrito en MACHOS (OPC.) del renglón N° {$n}. Vacío si no se escribió o si dice —.",
+                                ],
+                                [
+                                    'name' => "hembras_{$n}",
+                                    'label' => "Hembras {$n}",
+                                    'type' => 'number',
+                                    'required' => false,
+                                    'ai_hint' => "Número escrito en HEMBRAS (OPC.) del renglón N° {$n}. Vacío si no se escribió o si dice —.",
                                 ],
                             ], range(1, 4))),
-                            [
-                                'name' => 'sexo',
-                                'label' => 'Sexo',
-                                'type' => 'string',
-                                'required' => true,
-                                'ai_hint' => 'Casilla marcada entre MACHOS, HEMBRAS y AMBOS. Si hay más de una marcada, devolverlas todas separadas por coma.',
-                            ],
-                            [
-                                'name' => 'machos',
-                                'label' => 'Machos',
-                                'type' => 'number',
-                                'required' => false,
-                                'ai_hint' => 'Sólo con AMBOS: cantidad de machos. Vacío en otro caso.',
-                            ],
-                            [
-                                'name' => 'hembras',
-                                'label' => 'Hembras',
-                                'type' => 'number',
-                                'required' => false,
-                                'ai_hint' => 'Sólo con AMBOS: cantidad de hembras. Vacío en otro caso.',
-                            ],
                             [
                                 'name' => 'peso_aprox',
                                 'label' => 'Peso Aproximado (kg)',
                                 'type' => 'number',
                                 'required' => true,
-                                'ai_hint' => 'Peso promedio aproximado por cabeza, en kg.',
-                            ],
-                            [
-                                'name' => 'peso_min',
-                                'label' => 'Peso Mínimo (kg)',
-                                'type' => 'number',
-                                'required' => false,
-                                'ai_hint' => 'Peso mínimo por cabeza, en kg. Puede estar vacío.',
-                            ],
-                            [
-                                'name' => 'peso_max',
-                                'label' => 'Peso Máximo (kg)',
-                                'type' => 'number',
-                                'required' => false,
-                                'ai_hint' => 'Peso máximo por cabeza, en kg. Puede estar vacío.',
+                                'ai_hint' => 'Peso aproximado por cabeza, en kg, escrito en PESO APROXIMADO (KG / CAB.).',
                             ],
                             [
                                 'name' => 'desbaste',
                                 'label' => 'Desbaste (%)',
                                 'type' => 'number',
                                 'required' => false,
-                                'ai_hint' => 'Porcentaje de desbaste, sin el signo %. Ej: 3,5. Puede estar vacío.',
-                            ],
-                            [
-                                'name' => 'estado',
-                                'label' => 'Estado',
-                                'type' => 'string',
-                                'required' => true,
-                                'ai_hint' => 'Casilla marcada entre REGULAR, BUENO, MUY BUENO y EXCELENTE.',
-                            ],
-                            [
-                                'name' => 'edad',
-                                'label' => 'Edad Aproximada (meses)',
-                                'type' => 'string',
-                                'required' => false,
-                                'ai_hint' => 'Rango de edad en meses escrito como mínimo/máximo, ej: 9/10. Devolverlo tal cual. Puede estar vacío.',
-                            ],
-                            [
-                                'name' => 'sabe_comer',
-                                'label' => 'Sabe Comer',
-                                'type' => 'string',
-                                'required' => true,
-                                'ai_hint' => 'Casilla marcada: SI o NO.',
-                            ],
-                            [
-                                'name' => 'garrapata',
-                                'label' => 'Garrapata (vacunado)',
-                                'type' => 'string',
-                                'required' => true,
-                                'ai_hint' => 'Casilla marcada: SI (vacunado contra la garrapata) o NO.',
+                                'ai_hint' => 'Porcentaje de desbaste, sin el signo %. Ej: 3,5. Vacío si no se escribió.',
                             ],
                             [
                                 'name' => 'observaciones',
                                 'label' => 'Observaciones',
                                 'type' => 'text',
                                 'required' => false,
-                                'ai_hint' => 'Notas generales de la compra.',
+                                'ai_hint' => 'Texto escrito en el recuadro OBSERVACIONES.',
                             ],
                         ],
-                        // The breeds of the troop, one line each: the only table of the sheet.
+                        // RAZAS POR CATEGORÍA: one row per written breed line (letters A to F).
                         'table_columns' => [
+                            [
+                                'name' => 'cat_nro',
+                                'label' => 'Cat. N°',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Número de categoría (1 a 4) escrito en la columna CAT. N° de ESTE renglón de la tabla RAZAS POR CATEGORÍA. Si está impreso como «2 · Vaquillona», devolver 2. Vacío si no se escribió o dice «Toda la tropa».',
+                            ],
                             [
                                 'name' => 'raza',
                                 'label' => 'Raza',
                                 'type' => 'string',
                                 'required' => true,
-                                'ai_hint' => 'Raza de ESTE renglón de la tabla RAZAS (Angus, Hereford, Braford, Brangus, Holando, Shorthorn, Limousin, Cruza).',
+                                'ai_hint' => 'Raza de ESTE renglón (Angus, Hereford, Braford, Brangus, Holando, Shorthorn, Limousin, Cruza). Omitir los renglones sin raza.',
                             ],
                             [
                                 'name' => 'pelaje',
                                 'label' => 'Pelaje',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Pelaje del mismo renglón (Negro, Colorado, Pampa, Overo Negro…). Puede estar vacío.',
+                                'ai_hint' => 'Pelaje del mismo renglón (Negro, Colorado, Pampa…). Vacío si no se escribió o dice —.',
+                            ],
+                            [
+                                'name' => 'cabezas',
+                                'label' => 'Cab. raza',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Número escrito en CAB. RAZA (OPC.) del mismo renglón. Vacío si no se escribió o dice —.',
                             ],
                         ],
                     ],
