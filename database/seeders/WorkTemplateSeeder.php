@@ -884,17 +884,18 @@ class WorkTemplateSeeder extends Seeder
                 ]
             );
 
-            // Seed PAR-01: planilla de parición. Cumple una orden de parición (su código va en el
-            // encabezado) en una o varias recorridas, o, impresa en blanco, genera la orden al
-            // confirmarse. Sin lote destino: la cría nace en el lote de su madre. No lleva padre
-            // ni dientes: el padre se confirma aparte y la cría nace con 0 dientes. Resultado en
-            // cuatro casillas: Parió · Nació muerto · Murió (al pie) · No parió (alerta).
+            // Seed PAR-01: calving round sheet, black on white (~8 mm rows, 16 portrait / 12
+            // landscape). Fulfils a birth order (code PA-...) over one or several rounds, or creates
+            // one on confirming when printed blank. No destination column: the calf enters its
+            // mother's batch. No sire or teeth columns: sire is confirmed in review, teeth start at
+            // 0. Four atomic outcome boxes (V, NM, M, N) + two sex boxes (M, H) + optional breed mode
+            // strip (CODE A-D or FIXED) + closing control checksum at the foot.
             WorkTemplate::updateOrCreate(
                 ['company_id' => $company->id, 'code' => 'PAR-01'],
                 [
                     'category' => 'BIRTH',
                     'title' => 'Planilla de Parición',
-                    'description' => 'Recorrida de parición. Una fila por vientre preñado, con el resultado marcado (parió, nació muerto, murió al pie) y, si parió, la caravana, el sexo, el peso, la raza, el pelaje y la fecha de la cría. «No parió» avisa de una hembra que pasó su fecha sin parir: queda como alerta de parto vencido. La misma hoja se puede escanear varias veces mientras se completa: lo ya registrado se saltea. El aborto no va en esta planilla: se registra en Monitoreo Gestacional. Un parto que la orden no listaba se escribe en una fila libre con la casilla «Fuera de orden». Cumple la orden de parición del encabezado; la cría queda en el lote de su madre.',
+                    'description' => 'Recorrida de parición en blanco y negro (16 filas por página vertical, 12 en horizontal). Una fila por vientre preñado con 4 casillas de resultado (Parió V, Nació muerto NM, Murió M, Atrasada N), caravana de la cría (opcional, 10 dígitos sobre marcas guía), 2 casillas de sexo (M y H), peso (opcional), raza y pelaje o código de raza (opcional según franja superior RAZA FIJA / RAZA · ANOTAR CÓDIGO), fecha de nacimiento y casilla Fuera de orden (habilitada sólo en las 4 filas libres grises del final). Debajo de la casilla Atrasada (N) puede aparecer impreso en gris "N dd/mm" o "FPP venc." (no son marcas). En el encabezado figuran el lote o lotes a recorrer (LOTE A RECORRER / LOTES A RECORRER), la franja de raza (si aplica), y al pie el Control de Cierre y Observaciones de la recorrida.',
                     'status' => 'active',
                     'schema_definition' => [
                         'header_fields' => [
@@ -903,28 +904,42 @@ class WorkTemplateSeeder extends Seeder
                                 'label' => 'Orden de Parición',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Código de la orden de parición, formato PA-AAAAMMDD-NNNN, impreso en el recuadro del encabezado. No confundir con PAR-01, que es el código de la planilla. Puede estar vacío si la planilla se llenó sin orden.',
+                                'ai_hint' => 'Código de la orden de parición, formato PA-AAAAMMDD-NNNN, impreso en el recuadro ORDEN DE PARICIÓN del encabezado. No confundir con PAR-01, que es el código de la planilla. Vacío si dice BORRADOR o si la planilla se imprimió en blanco.',
                             ],
                             [
                                 'name' => 'lote',
-                                'label' => 'Lote(s)',
+                                'label' => 'Lote(s) a recorrer',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Lote de los vientres, impreso. Con vientres de varios lotes dice "Varios". Informativo.',
+                                'ai_hint' => 'Nombres de los lotes impresos en la franja LOTE A RECORRER o LOTES A RECORRER del encabezado (L1, L2…). Puede estar vacío en planillas en blanco.',
                             ],
                             [
                                 'name' => 'fecha_recorrida',
                                 'label' => 'Fecha de Recorrida',
                                 'type' => 'date',
                                 'required' => false,
-                                'ai_hint' => 'Fecha de la recorrida (DD/MM/AAAA). Es informativa: NO copiarla a la fecha de nacimiento de las filas.',
+                                'ai_hint' => 'Fecha manuscrita en el recuadro FECHA DE RECORRIDA (DD/MM/AAAA). Es informativa: NO copiarla a la fecha de nacimiento de las filas.',
                             ],
                             [
                                 'name' => 'responsable',
                                 'label' => 'Responsable / Firma',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Nombre de quien hizo la recorrida.',
+                                'ai_hint' => 'Nombre del responsable impreso o escrito en el recuadro RESPONSABLE / FIRMA del encabezado.',
+                            ],
+                            [
+                                'name' => 'raza_modo',
+                                'label' => 'Modo de raza impreso',
+                                'type' => 'string',
+                                'required' => false,
+                                'ai_hint' => 'Si debajo del encabezado existe una franja de raza: devolver "FIJA" si dice RAZA FIJA · NO ANOTAR, o "CODIGO" si dice RAZA · ANOTAR CÓDIGO. Vacío si la hoja no tiene esa franja (modo Escritas).',
+                            ],
+                            [
+                                'name' => 'raza_leyenda',
+                                'label' => 'Leyenda de raza impresa',
+                                'type' => 'string',
+                                'required' => false,
+                                'ai_hint' => 'Texto literal impreso en la franja de raza debajo del encabezado (sin la etiqueta negra): si es FIJA el nombre de raza y pelaje (ej: "Angus Negro"); si es CODIGO la lista de códigos tal cual (ej: "A = Angus Negro · B = Brangus Colorado"). Vacío si no existe franja de raza.',
                             ],
                             [
                                 'name' => 'hoja_numero',
@@ -941,11 +956,53 @@ class WorkTemplateSeeder extends Seeder
                                 'ai_hint' => 'Total de hojas del recuadro "Hoja N de M" (el M).',
                             ],
                             [
+                                'name' => 'novedades_pagina',
+                                'label' => 'Novedades marcadas en esta página',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Sólo en hojas intermedias (que no son la última): número escrito a mano en NOVEDADES MARCADAS EN ESTA PÁGINA al pie. Vacío si no existe o no se escribió.',
+                            ],
+                            [
+                                'name' => 'total_v',
+                                'label' => 'Control cierre: Parieron (V)',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Número escrito a mano en la celda PARIERON (V) del recuadro de Control de Cierre al pie de la última hoja. Vacío si no existe o no se escribió.',
+                            ],
+                            [
+                                'name' => 'total_nm',
+                                'label' => 'Control cierre: Nació muerto (NM)',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Número escrito a mano en la celda NACIÓ MUERTO (NM) del recuadro de Control de Cierre al pie de la última hoja. Vacío si no existe o no se escribió.',
+                            ],
+                            [
+                                'name' => 'total_m',
+                                'label' => 'Control cierre: Murió (M)',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Número escrito a mano en la celda MURIÓ (M) del recuadro de Control de Cierre al pie de la última hoja. Vacío si no existe o no se escribió.',
+                            ],
+                            [
+                                'name' => 'total_n',
+                                'label' => 'Control cierre: Atrasada (N)',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Número escrito a mano en la celda ATRASADA (N) del recuadro de Control de Cierre al pie de la última hoja. Vacío si no existe o no se escribió.',
+                            ],
+                            [
+                                'name' => 'total_fuera_orden',
+                                'label' => 'Control cierre: Fuera de orden',
+                                'type' => 'number',
+                                'required' => false,
+                                'ai_hint' => 'Número escrito a mano en la celda FUERA DE ORDEN del recuadro de Control de Cierre al pie de la última hoja. Vacío si no existe o no se escribió.',
+                            ],
+                            [
                                 'name' => 'observaciones',
-                                'label' => 'Observaciones',
+                                'label' => 'Observaciones de la recorrida',
                                 'type' => 'text',
                                 'required' => false,
-                                'ai_hint' => 'Notas generales de la recorrida.',
+                                'ai_hint' => 'Texto escrito a mano en el recuadro OBSERVACIONES DE LA RECORRIDA al pie de la última hoja. Vacío si no existe o no se escribió.',
                             ],
                         ],
                         'table_columns' => [
@@ -954,63 +1011,91 @@ class WorkTemplateSeeder extends Seeder
                                 'label' => 'Caravana de la Madre',
                                 'type' => 'string',
                                 'required' => true,
-                                'ai_hint' => 'Caravana del vientre, impresa por el sistema. En las filas en blanco del final puede estar escrita a mano. Ignorar filas completamente vacías.',
+                                'ai_hint' => 'Caravana del vientre en la columna CARAVANA MADRE de ESTA fila (impresa por el sistema en órdenes, o manuscrita sobre 10 marcas guía en filas libres grises o planillas en blanco). Copiar exactamente dígitos/letras sin agregar ni quitar. Ignorar filas divisorias de lote y filas libres completamente vacías.',
                             ],
                             [
-                                'name' => 'resultado',
-                                'label' => 'Resultado (V/NM/M/N)',
+                                'name' => 'res_v',
+                                'label' => 'Resultado: Parió (V)',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Grupo RESULTADO de ESTA fila: cuatro subcolumnas con UNA casilla cada una, con encabezado PARIÓ, NACIÓ MUERTO, MURIÓ y NO PARIÓ (de izquierda a derecha). Una casilla cuenta sólo si tiene una X o tilde de tinta encima. Devolver V si está marcada la casilla bajo PARIÓ, NM si está marcada la de NACIÓ MUERTO, M si está marcada la de MURIÓ, N si está marcada la de NO PARIÓ. Si hay dos o más marcadas devolverlas todas separadas por coma (ej: N, V). Si ninguna de las cuatro está marcada devolver vacío, aunque la fila tenga caravana de cría, sexo o fecha: NUNCA deducir el resultado de los otros datos. En las filas reimpresas puede haber un texto gris impreso "N dd/mm" junto a la casilla NO PARIÓ: está impreso, no es una marca; ignorarlo.',
+                                'ai_hint' => 'Subcolumna PARIÓ (V) bajo RESULTADO (X) de ESTA fila: UNA casilla cuadrada. Devolver "X" SOLO si esa casilla tiene una X o tilde de tinta encima, y vacío si está en blanco. NUNCA deducir "X" porque la fila tenga caravana de cría, sexo o fecha.',
+                            ],
+                            [
+                                'name' => 'res_nm',
+                                'label' => 'Resultado: Nació muerto (NM)',
+                                'type' => 'string',
+                                'required' => false,
+                                'ai_hint' => 'Subcolumna NACIÓ MUERTO (NM) bajo RESULTADO (X) de ESTA fila: UNA casilla cuadrada. Devolver "X" SOLO si esa casilla tiene una X o tilde de tinta encima, y vacío si no.',
+                            ],
+                            [
+                                'name' => 'res_m',
+                                'label' => 'Resultado: Murió (M)',
+                                'type' => 'string',
+                                'required' => false,
+                                'ai_hint' => 'Subcolumna MURIÓ (M) bajo RESULTADO (X) de ESTA fila: UNA casilla cuadrada. Devolver "X" SOLO si esa casilla tiene una X o tilde de tinta encima, y vacío si no.',
+                            ],
+                            [
+                                'name' => 'res_n',
+                                'label' => 'Resultado: Atrasada (N)',
+                                'type' => 'string',
+                                'required' => false,
+                                'ai_hint' => 'Subcolumna ATRASADA (N) bajo RESULTADO (X) de ESTA fila: UNA casilla cuadrada. Devolver "X" SOLO si la casilla cuadrada tiene una X o tilde de tinta encima, y vacío si la casilla está limpia. IMPORTANTE: debajo de esa casilla puede haber un texto impreso en gris como "N dd/mm" o "FPP venc.": está impreso por la computadora, NO es una marca manuscrita, IGNORARLO.',
                             ],
                             [
                                 'name' => 'caravana_cria',
                                 'label' => 'Caravana de la Cría',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Caravana de la cría, escrita a mano. Puede estar vacía.',
+                                'ai_hint' => 'Caravana de la cría escrita a mano en CARAVANA CRÍA de ESTA fila (hasta 10 dígitos sobre marcas guía). Vacío si la hoja no tiene esta columna o está vacía.',
                             ],
                             [
-                                'name' => 'sexo',
-                                'label' => 'Sexo (M/H)',
+                                'name' => 'sexo_m',
+                                'label' => 'Sexo M',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Celda angosta SEXO (M/H) de ESTA fila, a la derecha de CARAVANA CRÍA: UNA letra manuscrita, M = macho, H = hembra. Puede estar escrita también en filas con NACIÓ MUERTO o MURIÓ, sin caravana de cría. Devolver la letra tal como está escrita. Si la celda está vacía, devolver vacío: no deducirlo de la caravana ni de otras filas. Si hay otra cosa escrita o no se entiende, devolver el texto tal cual.',
+                                'ai_hint' => 'Casilla M bajo el grupo SEXO (X) de ESTA fila: UNA casilla cuadrada. Devolver "X" si la casilla M tiene una X o tilde de tinta encima, y vacío si no. No deducirlo de la caravana ni de otras filas.',
+                            ],
+                            [
+                                'name' => 'sexo_h',
+                                'label' => 'Sexo H',
+                                'type' => 'string',
+                                'required' => false,
+                                'ai_hint' => 'Casilla H bajo el grupo SEXO (X) de ESTA fila: UNA casilla cuadrada. Devolver "X" si la casilla H tiene una X o tilde de tinta encima, y vacío si no. No deducirlo de la caravana ni de otras filas.',
                             ],
                             [
                                 'name' => 'peso',
                                 'label' => 'Peso al Nacer (kg)',
                                 'type' => 'number',
                                 'required' => false,
-                                'ai_hint' => 'Peso de la cría en kg, escrito a mano. Puede estar vacío. Ej: 32, 35.5',
+                                'ai_hint' => 'Peso de la cría en kg escrito a mano en PESO (KG) de ESTA fila (Ej: 32, 35.5). Vacío si la hoja no tiene columna Peso o está vacía.',
                             ],
                             [
                                 'name' => 'raza',
                                 'label' => 'Raza',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Raza de la cría, escrita a mano (Ej: Angus, Hereford, Brangus). Puede estar vacía.',
+                                'ai_hint' => 'Columna RAZA de ESTA fila: lo escrito a mano COPIADO TAL CUAL — una letra código (A, B, C, D) o el nombre de la raza (Ej: Angus, Hereford, Brangus). Vacío si la hoja no tiene columna Raza o está vacía.',
                             ],
                             [
                                 'name' => 'pelaje',
                                 'label' => 'Pelaje',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Columna PELAJE de ESTA fila, a la derecha de RAZA: el pelaje de la cría escrito a mano (Ej: Negro, Colorado, Pampa, Overo Negro). Sólo el pelaje, sin la raza. Puede estar vacío.',
+                                'ai_hint' => 'Columna PELAJE de ESTA fila (si existe en la hoja): pelaje escrito a mano (Ej: Negro, Colorado, Pampa, Overo Negro). Vacío si la hoja no tiene columna Pelaje o está vacía.',
                             ],
                             [
                                 'name' => 'fecha_nacimiento',
                                 'label' => 'Fecha',
                                 'type' => 'date',
                                 'required' => false,
-                                'ai_hint' => 'Columna FECHA de ESTA fila (DD/MM/AAAA), escrita a mano: es la fecha del parto o, si sólo está marcada NO PARIÓ, el día en que se constató que no parió. Si está vacía, devolver vacío: NO completar con la fecha de recorrida del encabezado.',
+                                'ai_hint' => 'Columna FECHA de ESTA fila (DD/MM/AAAA), escrita a mano: es la fecha del parto o, si sólo está marcada ATRASADA (N), el día en que se constató que sigue sin parir. Si está vacía, devolver vacío: NO completar con la fecha de recorrida del encabezado.',
                             ],
                             [
                                 'name' => 'fuera_de_orden',
                                 'label' => 'Fuera de orden',
                                 'type' => 'string',
                                 'required' => false,
-                                'ai_hint' => 'Última columna, FUERA DE ORDEN: UNA casilla por fila. Devolver X si la casilla de ESTA fila tiene una X o tilde de tinta encima, y vacío si no. No deducirlo de que la caravana de la madre esté escrita a mano.',
+                                'ai_hint' => 'Última columna FUERA DE ORDEN (si existe en la hoja): en filas pre-impresas contiene un guion "—" impreso (no es marca); en las filas libres grises contiene una casilla cuadrada. Devolver "X" SOLO si la casilla tiene una X o tilde de tinta encima, y vacío si no. No deducirlo de que la caravana madre esté escrita a mano.',
                             ],
                         ],
                     ],

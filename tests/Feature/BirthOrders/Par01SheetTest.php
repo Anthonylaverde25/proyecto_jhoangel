@@ -210,4 +210,21 @@ class Par01SheetTest extends BirthOrderTestCase
             ->assertStatus(422)
             ->assertJsonPath('row_errors.0.errors.0.code', 'FATHER_NOT_MALE');
     }
+
+    public function test_atrasada_mark_is_accepted_as_overdue(): void
+    {
+        $a = $this->pregnantFemale('BO-ATR1', dueInDays: -3);
+        $b = $this->pregnantFemale('BO-ATR2', dueInDays: -5);
+        $orderId = (int) $this->emit([$a, $b])->json('id');
+
+        $response = $this->scan($orderId, [
+            ['caravana_madre' => $a->identification, 'resultado' => 'ATRASADA', 'fecha_nacimiento' => now()->toDateString()],
+            [...$this->liveRow($b, 'BO-ATRC2'), 'resultado' => 'ATRASADA, V'],
+        ])->assertStatus(201);
+
+        $this->assertSame(1, $response->json('data.overdue_new_count'));
+        $this->assertSame(1, $response->json('data.live_count'));
+        $this->assertSame('OVERDUE', BirthOrderAnimal::where('birth_order_id', $orderId)->where('mother_caravan_id', $a->id)->value('status'));
+        $this->assertSame('BORN', BirthOrderAnimal::where('birth_order_id', $orderId)->where('mother_caravan_id', $b->id)->value('status'));
+    }
 }

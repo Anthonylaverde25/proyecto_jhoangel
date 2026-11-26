@@ -17,7 +17,7 @@ use App\Core\Enums\BirthOutcome;
  */
 final class BirthSheetMark
 {
-    private const OVERDUE_MARKS = ['N', 'NO PARIO', 'NO', 'OVERDUE'];
+    private const OVERDUE_MARKS = ['N', 'NO PARIO', 'NO', 'OVERDUE', 'ATRASADA', 'ATRASO'];
     private const ABORTION_MARKS = ['A', 'ABORTO', 'ABORTADA', 'ABORTION'];
 
     /**
