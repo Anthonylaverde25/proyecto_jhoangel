@@ -21,6 +21,12 @@ final class AskAssistantUseCase
     /** @return array<string, mixed> */
     public function __invoke(AssistantChatDTO $chat): array
     {
-        return $this->assistant->ask($chat->userToken, $chat->tenantHost, $chat->companyId, $chat->messages);
+        return $this->assistant->ask(
+            $chat->userToken,
+            $chat->tenantHost,
+            $chat->companyId,
+            $chat->messages,
+            $chat->conversationId,
+        );
     }
 }

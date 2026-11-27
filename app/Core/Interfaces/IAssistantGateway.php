@@ -20,5 +20,11 @@ interface IAssistantGateway
      *
      * @throws AssistantUnavailableException
      */
-    public function ask(string $userToken, string $tenantHost, int $companyId, array $messages): array;
+    public function ask(
+        string $userToken,
+        string $tenantHost,
+        int $companyId,
+        array $messages,
+        ?string $conversationId = null,
+    ): array;
 }

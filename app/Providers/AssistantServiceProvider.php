@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Core\Interfaces\IAiClientWriteRepository;
+use App\Core\Interfaces\IAssistantConversationRepository;
 use App\Core\Interfaces\IAssistantGateway;
 use App\Core\Interfaces\IFiscalDocumentReader;
 use App\Core\Interfaces\IFiscalItemMatcher;
@@ -27,6 +28,7 @@ use App\Infrastructure\Auth\SanctumMcpTokenGateway;
 use App\Infrastructure\OCR\AiAgentFiscalDocumentReader;
 use App\Infrastructure\OCR\AiAgentFiscalItemMatcher;
 use App\Infrastructure\Persistence\DatabaseAiClientWriteRepository;
+use App\Infrastructure\Persistence\Eloquent\Repositories\EloquentAssistantConversationRepository;
 use App\Infrastructure\Persistence\EloquentMcpAuthorizationCodeRepository;
 use App\Infrastructure\Persistence\EloquentMcpConnectionRepository;
 use App\Infrastructure\Persistence\EloquentMcpOAuthClientRepository;
@@ -45,6 +47,7 @@ final class AssistantServiceProvider extends ServiceProvider
      */
     public array $bindings = [
         IAiClientWriteRepository::class => DatabaseAiClientWriteRepository::class,
+        IAssistantConversationRepository::class => EloquentAssistantConversationRepository::class,
         IAssistantGateway::class => AiAgentAssistantGateway::class,
         IFiscalDocumentReader::class => AiAgentFiscalDocumentReader::class,
         IFiscalItemMatcher::class => AiAgentFiscalItemMatcher::class,

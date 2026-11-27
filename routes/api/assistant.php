@@ -4,15 +4,26 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\AiActivityController;
 use App\Http\Controllers\Api\AssistantController;
+use App\Http\Controllers\Api\AssistantConversationController;
 use App\Http\Controllers\Api\McpAuthorizationController;
 use App\Http\Controllers\Api\McpConnectionController;
 use App\Http\Controllers\Api\McpSessionController;
 use App\Http\Controllers\Api\TaskController;
 use Illuminate\Support\Facades\Route;
 
-// Virtual assistant (drawer): read-only, forwarded to ai-agent on behalf of the user.
+// Virtual assistant (drawer): legacy stateless chat endpoint, forwarded to ai-agent on behalf of the user.
 // No `throttle` yet: the database cache store has no table in tenant context (see AGT-03).
 Route::post('/assistant/chat', [AssistantController::class, 'chat']);
+
+// Virtual assistant persisted multi-conversation threads, strictly scoped to (company, user).
+Route::controller(AssistantConversationController::class)->prefix('assistant/conversations')->group(function (): void {
+    Route::get('/', 'index');
+    Route::post('/', 'store');
+    Route::get('/{uuid}', 'show');
+    Route::patch('/{uuid}', 'update');
+    Route::delete('/{uuid}', 'destroy');
+    Route::post('/{uuid}/messages', 'sendMessage');
+});
 
 // AI clients over MCP (Claude, Gemini): read-only connections served by ai-agent.
 // RestrictMcpTokenScope keeps MCP tokens out of everything here but /mcp/session, and cuts the

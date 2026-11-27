@@ -17,23 +17,34 @@ use Illuminate\Support\Facades\Log;
  */
 final class AiAgentAssistantGateway implements IAssistantGateway
 {
-    public function ask(string $userToken, string $tenantHost, int $companyId, array $messages): array
-    {
+    public function ask(
+        string $userToken,
+        string $tenantHost,
+        int $companyId,
+        array $messages,
+        ?string $conversationId = null,
+    ): array {
         $baseUrl = rtrim((string) config('services.ai_agent.url'), '/');
         $timeout = (int) config('services.ai_agent.assistant_timeout', 120);
+
+        $payload = [
+            'context' => [
+                'token' => $userToken,
+                'tenant_host' => $tenantHost,
+                'company_id' => $companyId,
+            ],
+            'messages' => $messages,
+        ];
+
+        if ($conversationId !== null && $conversationId !== '') {
+            $payload['conversation_id'] = $conversationId;
+        }
 
         try {
             $response = Http::acceptJson()
                 ->timeout($timeout)
                 ->connectTimeout(5)
-                ->post("{$baseUrl}/api/v1/assistant/chat", [
-                    'context' => [
-                        'token' => $userToken,
-                        'tenant_host' => $tenantHost,
-                        'company_id' => $companyId,
-                    ],
-                    'messages' => $messages,
-                ]);
+                ->post("{$baseUrl}/api/v1/assistant/chat", $payload);
         } catch (ConnectionException $e) {
             Log::error('[AiAgentAssistantGateway] ai-agent unreachable', ['error' => $e->getMessage()]);
 

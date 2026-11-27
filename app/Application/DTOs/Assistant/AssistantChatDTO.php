@@ -17,6 +17,7 @@ final readonly class AssistantChatDTO
         public string $tenantHost,
         public int $companyId,
         public array $messages,
+        public ?string $conversationId = null,
     ) {
     }
 }
