@@ -18,6 +18,7 @@ enum AiWriteAction: string
     case ENTRY_DTE_LOAD = 'entry_dte.load';
     case ENTRY_DTE_CORRECT = 'entry_dte.correct';
     case ENTRY_RECEIVE = 'entry.receive';
+    case ENTRY_IDENTIFY = 'entry.identify';
 
     public function label(): string
     {
@@ -33,6 +34,7 @@ enum AiWriteAction: string
             self::ENTRY_DTE_LOAD => 'DTE de ingreso',
             self::ENTRY_DTE_CORRECT => 'Corrección de cabezas del DTE',
             self::ENTRY_RECEIVE => 'Recepción de hacienda',
+            self::ENTRY_IDENTIFY => 'Registro de caravanas de ingreso',
         };
     }
 }

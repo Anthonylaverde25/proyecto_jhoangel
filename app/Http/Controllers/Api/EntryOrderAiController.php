@@ -16,6 +16,7 @@ use App\Core\Interfaces\ICompanyContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\EntryOrders\AttachEntryOrderDteDocumentRequest;
 use App\Http\Requests\EntryOrders\CorrectEntryOrderDteHeadCountRequest;
+use App\Http\Requests\EntryOrders\IdentifyEntryOrderCaravansByAiRequest;
 use App\Http\Requests\EntryOrders\LoadEntryOrderDteRequest;
 use App\Http\Requests\EntryOrders\ReceiveEntryOrderHeadsByAiRequest;
 use App\Http\Resources\EntryOrderResource;
@@ -144,6 +145,50 @@ final class EntryOrderAiController extends Controller
                 'destination_reason' => $dto->destinationReason,
                 'warnings' => self::messages($result['warnings']),
             ]);
+        });
+    }
+
+    /** Register caravans for animals already received by count on one DTE. */
+    public function identify(IdentifyEntryOrderCaravansByAiRequest $request, int $id): JsonResponse
+    {
+        $dto = $request->toDto();
+
+        return $this->write($request, AiWriteAction::ENTRY_IDENTIFY, 200, function () use ($request, $id, $dto): array {
+            $current = ($this->useCases->get)($id, $this->companyId());
+
+            if ($current !== null) {
+                $dte = $current->findDte((int) $dto->dteId);
+
+                if ($dte->getUncaravanedHeadCount() <= 0) {
+                    throw EntryOrderDomainException::invalid(
+                        "El {$dte->label()} no tiene cabezas recibidas pendientes de registrar.",
+                        'NO_PENDING_HEADS',
+                        'dte_id'
+                    );
+                }
+            }
+
+            return ($this->useCases->receive)(
+                $id,
+                $this->companyId(),
+                $this->userId($request),
+                $dto
+            );
+        }, function (array $result) use ($dto): array {
+            /** @var EntryOrderEntity $order */
+            $order = $result['order'];
+            $dte = $order->findDte((int) $dto->dteId);
+            $tags = array_values(array_map(fn (array $animal): string => (string) $animal['caravana'], $dto->animals));
+
+            return AiWriteSubjects::entryOrder(
+                $order,
+                sprintf('%s · %s', $dte->label(), implode(', ', $tags)),
+                [
+                    'dte_number' => $dte->getDteNumber(),
+                    'caravans' => $tags,
+                    'warnings' => self::messages($result['warnings']),
+                ]
+            );
         });
     }
 

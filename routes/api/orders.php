@@ -75,6 +75,7 @@ Route::controller(EntryOrderAiController::class)->prefix('entry-orders')->middle
     Route::put('/{id}/dtes/{dteId}/ai-document', 'attachDteDocument')->whereNumber(['id', 'dteId']);
     Route::patch('/{id}/dtes/{dteId}/ai-head-count', 'correctDteHeadCount')->whereNumber(['id', 'dteId']);
     Route::post('/{id}/ai-receive', 'receive')->whereNumber('id');
+    Route::post('/{id}/ai-identify', 'identify')->whereNumber('id');
 });
 
 // Weaning (DEST-01) and calving (PAR-01) orders: routes/api/breeding.php (Reproducción).

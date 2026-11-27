@@ -237,4 +237,77 @@ class EntryOrderAiTest extends EntryOrderTestCase
         ])->assertStatus(422);
         $this->assertSame(0, DB::table('ai_client_writes')->count());
     }
+
+    public function test_identifying_a_pending_caravan_creates_it_in_the_batch_and_traces_the_write(): void
+    {
+        $batch = $this->ownBatch('Invernada Corral');
+        $order = $this->loadDte($this->plannedOrder([$this->destination(1, $batch->id)])['id'], 10, [
+            'dte_date' => now()->subDays(2)->toDateString(),
+        ]);
+        $dteId = $order['dtes'][0]['id'];
+        $receivedDay = now()->subDay()->toDateString();
+
+        $this->apiAs('POST', "/entry-orders/{$order['id']}/ai-receive", [
+            'dte_id' => $dteId,
+            'received_at' => $receivedDay,
+            'received_head_count' => 10,
+        ])->assertOk();
+
+        $response = $this->apiAs('POST', "/entry-orders/{$order['id']}/ai-identify", [
+            'dte_id' => $dteId,
+            'animals' => [[
+                'caravana' => 'A-1042',
+                'batch_id' => $batch->id,
+                'sex' => 'M',
+                'breed_text' => 'Braford',
+                'weight' => 185,
+                'body_condition' => 3.5,
+                'arrival_findings' => ['EYE'],
+            ]],
+        ])->assertOk();
+
+        $after = $response->json('order');
+        $dte = $after['dtes'][0];
+        $this->assertSame(9, $dte['uncaravaned_count']);
+        $this->assertSame(1, $dte['caravaned_count']);
+        $this->assertSame(9, $dte['pending_by_batch'][0]['head_count']);
+        $this->assertSame('A-1042', $dte['animals'][0]['identification']);
+        $this->assertSame($receivedDay, $dte['animals'][0]['received_at']);
+        $this->assertSame($batch->id, $dte['animals'][0]['current_batch']['id']);
+
+        $trace = DB::table('ai_client_writes')->where('action', 'entry.identify')->sole();
+        $this->assertSame(['assistant', 'entry_order'], [$trace->channel, $trace->subject_type]);
+        $this->assertStringContainsString('A-1042', $trace->summary);
+    }
+
+    public function test_identify_dry_run_validates_without_persisting_and_rejects_dtes_with_no_pending_heads(): void
+    {
+        $batch = $this->ownBatch('Invernada Corral');
+        $order = $this->loadDte($this->plannedOrder([$this->destination(1, $batch->id)])['id'], 10);
+        $dteId = $order['dtes'][0]['id'];
+
+        // Before receiving by count, there are no pending heads awaiting registration.
+        $this->apiAs('POST', "/entry-orders/{$order['id']}/ai-identify", [
+            'dte_id' => $dteId,
+            'animals' => [['caravana' => 'A-1001', 'batch_id' => $batch->id, 'sex' => 'M', 'breed_text' => 'Braford']],
+        ])->assertUnprocessable()->assertJsonPath('code', 'NO_PENDING_HEADS');
+
+        $this->apiAs('POST', "/entry-orders/{$order['id']}/ai-receive", [
+            'dte_id' => $dteId,
+            'received_at' => now()->toDateString(),
+            'received_head_count' => 10,
+        ])->assertOk();
+
+        // Out-of-range weight triggers a warning in dry_run without creating any caravan or trace.
+        $dry = $this->apiAs('POST', "/entry-orders/{$order['id']}/ai-identify", [
+            'dte_id' => $dteId,
+            'dry_run' => true,
+            'animals' => [['caravana' => 'A-1002', 'batch_id' => $batch->id, 'sex' => 'M', 'breed_text' => 'Braford', 'weight' => 250]],
+        ])->assertOk();
+
+        $this->assertTrue($dry->json('dry_run'));
+        $this->assertNotEmpty($dry->json('warnings'));
+        $this->assertSame(0, DB::table('caravans')->where('identification', 'A-1002')->count());
+        $this->assertSame(0, DB::table('ai_client_writes')->where('action', 'entry.identify')->count());
+    }
 }
