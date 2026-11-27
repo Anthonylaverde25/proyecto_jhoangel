@@ -58,4 +58,18 @@ interface IServiceOrderInseminationRepository
      * @return array{data: list<array<string, mixed>>, total: int, females: int, straws: int}
      */
     public function search(InseminationFilters $filters, int $companyId): array;
+
+    /**
+     * Live inseminations of an order grouped by female_caravan_id, with the semen sire and its
+     * linked own bull caravan when applicable (SG1).
+     *
+     * @return array<int, list<array{
+     *     inseminated_on: string,
+     *     semen_sire_id: int,
+     *     sire_name: string,
+     *     caravan_id: ?int,
+     *     caravan_identification: ?string
+     * }>>
+     */
+    public function liveSiresByOrder(int $orderId, int $companyId): array;
 }

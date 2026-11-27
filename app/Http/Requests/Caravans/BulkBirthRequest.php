@@ -37,6 +37,7 @@ class BulkBirthRequest extends FormRequest
             'births.*.batch_id'            => 'required|integer|exists:batches,id',
             'births.*.mother_id'           => 'required|integer|exists:caravans,id',
             'births.*.father_id'           => 'nullable|integer|exists:caravans,id',
+            'births.*.semen_sire_id'       => 'nullable|integer|exists:semen_sires,id',
             'births.*.gestation_id'        => 'nullable|integer|exists:caravan_gestations,id',
         ];
     }

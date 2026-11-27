@@ -64,20 +64,16 @@ class EloquentCaravanRepository implements ICaravanRepository
                 ]
             );
 
-            // Sincronizar sires
-            $sireSyncData = [];
-            foreach ($gestation->getSires() as $sire) {
-                $sireSyncData[$sire->getSireId()] = ['is_confirmed' => $sire->isConfirmed()];
-            }
-            $gestationModel->sires()->sync($sireSyncData);
+            // Sincronizar sires (caravan bulls + external semen sires)
+            $this->syncGestationSires((int) $gestationModel->id, $gestation->getSires());
         }
 
-        return CaravanMapper::toEntity($model->load(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category']));
+        return CaravanMapper::toEntity($model->load(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.semenSires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'lineage.semenSire', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category']));
     }
 
     public function findByIdentification(CaravanNumber $identification): ?CaravanEntity
     {
-        $model = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
+        $model = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.semenSires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'lineage.semenSire', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
             ->where('identification', $identification->getValue())
             ->first();
         
@@ -95,7 +91,7 @@ class EloquentCaravanRepository implements ICaravanRepository
             return [];
         }
 
-        $models = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
+        $models = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.semenSires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'lineage.semenSire', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
             ->whereIn('identification', $values)
             ->withCount(['offspringAsMother as nursing_calves_count' => fn ($q) => $q->where('is_nursing', true)])
             ->get();
@@ -150,7 +146,7 @@ class EloquentCaravanRepository implements ICaravanRepository
     public function findByIdentificationGlobal(CaravanNumber $identification): ?CaravanEntity
     {
         $model = Caravan::withoutGlobalScopes()
-            ->with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
+            ->with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.semenSires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'lineage.semenSire', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
             ->where('identification', $identification->getValue())
             ->first();
         
@@ -172,7 +168,7 @@ class EloquentCaravanRepository implements ICaravanRepository
 
     public function findById(int $id): ?CaravanEntity
     {
-        $model = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'batch.farm.provider', 'provider', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
+        $model = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'batch.farm.provider', 'provider', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.semenSires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'lineage.semenSire', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
             ->withExists('openServiceExposures as is_in_service')
             ->withCount(['offspringAsMother as nursing_calves_count' => fn ($q) => $q->where('is_nursing', true)])
             ->find($id);
@@ -452,9 +448,10 @@ class EloquentCaravanRepository implements ICaravanRepository
             'batch.farm.provider',
             'currentWeight',
             'femaleDetail',
-            'gestations.sires', 'gestations.lossReason',
+            'gestations.sires', 'gestations.semenSires', 'gestations.lossReason',
             'lineage.mother',
             'lineage.father',
+            'lineage.semenSire',
             'death.cause',
             'provider',
             'activeCastration.fromCategory',
@@ -793,7 +790,7 @@ class EloquentCaravanRepository implements ICaravanRepository
 
     public function findGestatingByBatch(int $batchId): array
     {
-        $models = Caravan::with(['breedRelation', 'batch', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'death.cause', 'exitLine.exitOrder'])
+        $models = Caravan::with(['breedRelation', 'batch', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.semenSires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'lineage.semenSire', 'death.cause', 'exitLine.exitOrder'])
             ->where('batch_id', $batchId)
             ->whereHas('gestations', function ($query) {
                 $query->where('is_current', true);
@@ -854,5 +851,57 @@ class EloquentCaravanRepository implements ICaravanRepository
             ?->categoryRelation;
 
         return $category !== null ? ['name' => (string) $category->name, 'is_reproductive' => (bool) $category->is_reproductive] : null;
+    }
+
+    /**
+     * @param \App\Core\ValueObjects\SireEntry[] $sires
+     */
+    private function syncGestationSires(int $gestationId, array $sires): void
+    {
+        $now = now();
+        $desiredByKey = [];
+        foreach ($sires as $sire) {
+            $desiredByKey[$sire->key()] = $sire;
+        }
+
+        $existing = \Illuminate\Support\Facades\DB::table('gestation_sires')
+            ->where('gestation_id', $gestationId)
+            ->get(['id', 'sire_id', 'semen_sire_id', 'is_confirmed']);
+
+        $existingByKey = [];
+        $deleteIds = [];
+        foreach ($existing as $row) {
+            $key = $row->sire_id !== null ? "caravan:{$row->sire_id}" : "sire:{$row->semen_sire_id}";
+            if (!isset($desiredByKey[$key])) {
+                $deleteIds[] = (int) $row->id;
+                continue;
+            }
+            $existingByKey[$key] = $row;
+        }
+
+        if ($deleteIds !== []) {
+            \Illuminate\Support\Facades\DB::table('gestation_sires')->whereIn('id', $deleteIds)->delete();
+        }
+
+        foreach ($desiredByKey as $key => $sire) {
+            $row = $existingByKey[$key] ?? null;
+            if ($row !== null) {
+                if ((bool) $row->is_confirmed !== $sire->isConfirmed()) {
+                    \Illuminate\Support\Facades\DB::table('gestation_sires')
+                        ->where('id', $row->id)
+                        ->update(['is_confirmed' => $sire->isConfirmed(), 'updated_at' => $now]);
+                }
+                continue;
+            }
+
+            \Illuminate\Support\Facades\DB::table('gestation_sires')->insert([
+                'gestation_id' => $gestationId,
+                'sire_id' => $sire->getSireId(),
+                'semen_sire_id' => $sire->getSemenSireId(),
+                'is_confirmed' => $sire->isConfirmed(),
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
     }
 }

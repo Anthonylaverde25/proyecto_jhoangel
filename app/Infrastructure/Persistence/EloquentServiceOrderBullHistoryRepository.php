@@ -96,6 +96,7 @@ final class EloquentServiceOrderBullHistoryRepository implements IServiceOrderBu
             ->join('caravan_gestations as g', 'g.id', '=', 'gs.gestation_id')
             ->join('caravans as cow', 'cow.id', '=', 'g.caravan_id')
             ->where('g.service_order_id', $serviceOrderId)
+            ->whereNotNull('gs.sire_id')
             ->orderBy('cow.identification')
             ->get(['gs.sire_id', 'g.caravan_id', 'cow.identification', 'g.id as gestation_id', 'gs.is_confirmed', 'g.start_date'])
             ->map(static fn (object $row): array => [

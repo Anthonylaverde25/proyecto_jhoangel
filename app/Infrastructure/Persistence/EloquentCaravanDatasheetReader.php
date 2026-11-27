@@ -102,7 +102,7 @@ final class EloquentCaravanDatasheetReader implements ICaravanDatasheetReader
     private function readGestationsHistory(int $caravanId, int $companyId): array
     {
         $rows = CaravanGestation::withoutGlobalScopes()
-            ->with(['sires:id,identification', 'lossReason:id,code,name'])
+            ->with(['sires:id,identification', 'semenSires:id,name', 'lossReason:id,code,name'])
             ->where('caravan_id', $caravanId)
             ->whereHas('caravan', fn ($q) => $q->withoutGlobalScopes()->where('company_id', $companyId))
             ->orderByDesc('is_current')
@@ -114,9 +114,18 @@ final class EloquentCaravanDatasheetReader implements ICaravanDatasheetReader
         foreach ($rows as $row) {
             $sires = $row->sires->map(fn (Caravan $sire) => [
                 'id' => (int) $sire->id,
+                'semen_sire_id' => null,
                 'identification' => $sire->identification,
                 'is_confirmed' => (bool) ($sire->pivot->is_confirmed ?? false),
             ])->values()->all();
+            foreach ($row->semenSires as $semenSire) {
+                $sires[] = [
+                    'id' => null,
+                    'semen_sire_id' => (int) $semenSire->id,
+                    'identification' => $semenSire->name,
+                    'is_confirmed' => (bool) ($semenSire->pivot->is_confirmed ?? false),
+                ];
+            }
 
             $entity = new GestationEntity(
                 id: (int) $row->id,
@@ -133,7 +142,7 @@ final class EloquentCaravanDatasheetReader implements ICaravanDatasheetReader
                     : ($row->gestation_stage !== null ? GestationStage::tryFrom((string) $row->gestation_stage) : null),
                 gestationMonths: $row->gestation_months !== null ? (float) $row->gestation_months : null,
                 sires: array_map(
-                    fn (array $s): SireEntry => new SireEntry($s['id'], (string) ($s['identification'] ?? ''), $s['is_confirmed']),
+                    fn (array $s): SireEntry => new SireEntry($s['id'], (string) ($s['identification'] ?? ''), $s['is_confirmed'], $s['semen_sire_id']),
                     $sires
                 ),
                 serviceOrderId: $row->service_order_id ? (int) $row->service_order_id : null,

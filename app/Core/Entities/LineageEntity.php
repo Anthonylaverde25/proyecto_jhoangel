@@ -27,13 +27,18 @@ final class LineageEntity
         private ?string $nursingEndedAt = null,
         private ?string $nursingEndReason = null,
         /** For a weaning, the kind chosen by whoever weaned. */
-        private ?WeaningType $weaningType = null
+        private ?WeaningType $weaningType = null,
+        private ?int $semenSireId = null,
+        private ?string $semenSireName = null
     ) {
         if ($this->caravanId === $this->motherId) {
             throw new InvalidArgumentException("An animal cannot be its own mother.");
         }
         if ($this->fatherId !== null && $this->caravanId === $this->fatherId) {
             throw new InvalidArgumentException("An animal cannot be its own father.");
+        }
+        if ($this->fatherId !== null && $this->semenSireId !== null) {
+            throw new InvalidArgumentException("A lineage record cannot reference both a caravan father and a semen sire.");
         }
     }
 
@@ -98,12 +103,22 @@ final class LineageEntity
     }
 
     /**
-     * Returns true if this lineage record has no assigned sire (father_id is null).
+     * Returns true if this lineage record has no assigned sire (neither caravan nor semen sire).
      * Used to identify pending sire assignments after deferred birth registration.
      */
     public function hasPendingSire(): bool
     {
-        return $this->fatherId === null;
+        return $this->fatherId === null && $this->semenSireId === null;
+    }
+
+    public function getSemenSireId(): ?int
+    {
+        return $this->semenSireId;
+    }
+
+    public function getSemenSireName(): ?string
+    {
+        return $this->semenSireName;
     }
 
     public const ENDED_WEANED = 'WEANED';

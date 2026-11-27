@@ -18,6 +18,7 @@ use App\Core\Exceptions\DomainException;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
+use App\Core\Interfaces\IServiceOrderInseminationRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\DiagnosedConceptionCheck;
 use App\Core\ValueObjects\ConceptionOutsideService;
@@ -43,7 +44,8 @@ final class RegisterGestationDiagnosisUseCase
         private readonly IServiceOrderRepository $serviceOrderRepository,
         private readonly IServiceOrderIncidentRepository $incidentRepository,
         private readonly IBatchRepository $batchRepository,
-        private readonly CaravanBatchRelocation $relocation
+        private readonly CaravanBatchRelocation $relocation,
+        private readonly IServiceOrderInseminationRepository $inseminations
     ) {
     }
 
@@ -192,6 +194,18 @@ final class RegisterGestationDiagnosisUseCase
                     break;
                 }
             }
+
+            return;
+        }
+
+        // AI without repaso and a single candidate sire: confirm once months return inside the service.
+        if ($serviceOrder->isInsemination() && !$serviceOrder->hadRepasoBulls() && $gestation->getConfirmedSire() === null && count($gestation->getSires()) === 1) {
+            $sole = $gestation->getSires()[0];
+            if ($sole->getSireId() !== null) {
+                $gestation->confirmSire($sole->getSireId());
+            } elseif ($sole->getSemenSireId() !== null) {
+                $gestation->confirmSemenSire($sole->getSemenSireId());
+            }
         }
     }
 
@@ -307,14 +321,45 @@ final class RegisterGestationDiagnosisUseCase
     }
 
     /**
-     * The bulls that were with her become candidate sires. The sire is confirmed at the chute only
-     * when the order had a single bull all along and the months fit its service; otherwise
-     * paternity is settled later, on the calf.
+     * The bulls that were with her (and live semen sires on AI orders) become candidate sires.
+     * The sire is confirmed at the chute only when there was a single candidate all along (one
+     * natural bull, or one semen sire without repaso) and the months fit; otherwise paternity is
+     * settled later, on the calf.
      */
     private function assignSires(CaravanEntity $caravan, ServiceOrderEntity $serviceOrder, bool $confirmSoleBull): void
     {
         $activeGestation = $caravan->getActiveGestation();
         if ($activeGestation === null) {
+            return;
+        }
+
+        if ($serviceOrder->isInsemination()) {
+            $entriesByKey = [];
+            $liveByFemale = $this->inseminations->liveSiresByOrder((int) $serviceOrder->getId(), $serviceOrder->getCompanyId());
+            foreach ($liveByFemale[(int) $caravan->getId()] ?? [] as $ins) {
+                if ($ins['caravan_id'] !== null) {
+                    $entry = new SireEntry((int) $ins['caravan_id'], (string) ($ins['caravan_identification'] ?? $ins['sire_name']), false);
+                } else {
+                    $entry = new SireEntry(null, $ins['sire_name'], false, (int) $ins['semen_sire_id']);
+                }
+                $entriesByKey[$entry->key()] = $entry;
+            }
+            foreach ($serviceOrder->getSireCandidateIdsFor((int) $caravan->getId()) as $maleId) {
+                $entry = new SireEntry($maleId, '', false);
+                $entriesByKey[$entry->key()] = $entry;
+            }
+
+            $entries = array_values($entriesByKey);
+            $confirmSingleAi = $confirmSoleBull && !$serviceOrder->hadRepasoBulls() && count($entries) === 1;
+            foreach ($entries as $entry) {
+                $activeGestation->addSire(new SireEntry(
+                    $entry->getSireId(),
+                    $entry->getSireIdentification(),
+                    $confirmSingleAi,
+                    $entry->getSemenSireId()
+                ));
+            }
+
             return;
         }
 

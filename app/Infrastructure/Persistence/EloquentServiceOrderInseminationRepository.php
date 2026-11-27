@@ -281,6 +281,40 @@ class EloquentServiceOrderInseminationRepository implements IServiceOrderInsemin
             ->all();
     }
 
+    public function liveSiresByOrder(int $orderId, int $companyId): array
+    {
+        $grouped = [];
+        $rows = DB::table('service_order_inseminations as i')
+            ->join('item_semen_details as d', 'd.item_id', '=', 'i.item_id')
+            ->join('semen_sires as s', 's.id', '=', 'd.semen_sire_id')
+            ->leftJoin('caravans as own', 'own.id', '=', 's.caravan_id')
+            ->where('i.service_order_id', $orderId)
+            ->where('i.company_id', $companyId)
+            ->whereNull('i.voided_at')
+            ->orderBy('i.inseminated_on')
+            ->orderBy('i.id')
+            ->get([
+                'i.female_caravan_id',
+                'i.inseminated_on',
+                's.id as semen_sire_id',
+                's.name as sire_name',
+                's.caravan_id',
+                'own.identification as caravan_identification',
+            ]);
+
+        foreach ($rows as $row) {
+            $grouped[(int) $row->female_caravan_id][] = [
+                'inseminated_on' => substr((string) $row->inseminated_on, 0, 10),
+                'semen_sire_id' => (int) $row->semen_sire_id,
+                'sire_name' => (string) $row->sire_name,
+                'caravan_id' => $row->caravan_id !== null ? (int) $row->caravan_id : null,
+                'caravan_identification' => $row->caravan_identification !== null ? (string) $row->caravan_identification : null,
+            ];
+        }
+
+        return $grouped;
+    }
+
     private static function toEntity(ServiceOrderInsemination $model): ServiceOrderInseminationEntity
     {
         return new ServiceOrderInseminationEntity(

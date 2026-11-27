@@ -11,9 +11,10 @@ final readonly class ConfirmPaternityDTO
 {
     public function __construct(
         public int $calfId,
-        public int $fatherId,
+        public ?int $fatherId,
         public SireIdentificationMethod $method,
-        public ?string $notes = null
+        public ?string $notes = null,
+        public ?int $semenSireId = null
     ) {
     }
 
@@ -26,9 +27,10 @@ final readonly class ConfirmPaternityDTO
 
         return new self(
             calfId: (int) $data['calf_id'],
-            fatherId: (int) $data['father_id'],
+            fatherId: isset($data['father_id']) && $data['father_id'] !== null ? (int) $data['father_id'] : null,
             method: SireIdentificationMethod::from((string) $data['method']),
-            notes: $notes !== '' ? $notes : null
+            notes: $notes !== '' ? $notes : null,
+            semenSireId: isset($data['semen_sire_id']) && $data['semen_sire_id'] !== null ? (int) $data['semen_sire_id'] : null
         );
     }
 }

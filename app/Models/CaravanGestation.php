@@ -65,11 +65,23 @@ class CaravanGestation extends Model
     }
 
     /**
-     * Get the potential fathers (sires) for this gestation.
+     * Get the potential physical fathers (sire caravans) for this gestation.
      */
     public function sires(): BelongsToMany
     {
         return $this->belongsToMany(Caravan::class, 'gestation_sires', 'gestation_id', 'sire_id')
+            ->wherePivotNotNull('sire_id')
+            ->withPivot('is_confirmed')
+            ->withTimestamps();
+    }
+
+    /**
+     * Get the potential external semen sires for this gestation.
+     */
+    public function semenSires(): BelongsToMany
+    {
+        return $this->belongsToMany(SemenSire::class, 'gestation_sires', 'gestation_id', 'semen_sire_id')
+            ->wherePivotNotNull('semen_sire_id')
             ->withPivot('is_confirmed')
             ->withTimestamps();
     }

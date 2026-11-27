@@ -192,27 +192,48 @@ class GestationEntity
     public function confirmSire(int $sireId): void
     {
         foreach ($this->sires as $key => $sire) {
-            if ($sire->getSireId() === $sireId) {
-                $this->sires[$key] = new SireEntry(
-                    $sire->getSireId(),
-                    $sire->getSireIdentification(),
-                    true
-                );
-            } else {
-                $this->sires[$key] = new SireEntry(
-                    $sire->getSireId(),
-                    $sire->getSireIdentification(),
-                    false
-                );
+            $this->sires[$key] = new SireEntry(
+                $sire->getSireId(),
+                $sire->getSireIdentification(),
+                $sire->getSireId() === $sireId,
+                $sire->getSemenSireId()
+            );
+        }
+    }
+
+    public function confirmSemenSire(int $semenSireId): void
+    {
+        foreach ($this->sires as $key => $sire) {
+            $this->sires[$key] = new SireEntry(
+                $sire->getSireId(),
+                $sire->getSireIdentification(),
+                $sire->getSemenSireId() === $semenSireId,
+                $sire->getSemenSireId()
+            );
+        }
+    }
+
+    public function hasSireKey(string $sireKey): bool
+    {
+        foreach ($this->sires as $sire) {
+            if ($sire->key() === $sireKey) {
+                return true;
             }
         }
+
+        return false;
     }
 
     /** Every sire stays a candidate: none of them is the father until someone confirms it. */
     public function unconfirmSires(): void
     {
         foreach ($this->sires as $key => $sire) {
-            $this->sires[$key] = new SireEntry($sire->getSireId(), $sire->getSireIdentification(), false);
+            $this->sires[$key] = new SireEntry(
+                $sire->getSireId(),
+                $sire->getSireIdentification(),
+                false,
+                $sire->getSemenSireId()
+            );
         }
     }
 

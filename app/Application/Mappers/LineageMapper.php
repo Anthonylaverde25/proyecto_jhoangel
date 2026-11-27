@@ -32,7 +32,9 @@ class LineageMapper
             $model->sire_notes ? (string) $model->sire_notes : null,
             $model->nursing_ended_at !== null ? substr((string) ($model->nursing_ended_at instanceof \DateTimeInterface ? $model->nursing_ended_at->format('Y-m-d') : $model->nursing_ended_at), 0, 10) : null,
             $model->nursing_end_reason !== null ? (string) $model->nursing_end_reason : null,
-            WeaningType::tryFrom((string) $model->weaning_type)
+            WeaningType::tryFrom((string) $model->weaning_type),
+            $model->semen_sire_id ? (int) $model->semen_sire_id : null,
+            $model->relationLoaded('semenSire') && $model->semenSire ? (string) $model->semenSire->name : null
         );
     }
 
@@ -48,6 +50,7 @@ class LineageMapper
         $model->caravan_id                 = $entity->getCaravanId();
         $model->mother_id                  = $entity->getMotherId();
         $model->father_id                  = $entity->getFatherId();
+        $model->semen_sire_id              = $entity->getSemenSireId();
         $model->gestation_id               = $entity->getGestationId();
         $model->birth_date                 = $entity->getBirthDate();
         $model->is_nursing                 = $entity->isNursing();

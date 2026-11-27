@@ -18,10 +18,10 @@ interface IPaternityRepository
      * @param int[]|null $calfIds only these calves (pending or not), for a confirmation
      * @return list<array{
      *     calf_id: int, calf_identification: ?string, calf_sex: ?string, birth_date: string,
-     *     father_id: ?int, mother_id: int, mother_identification: ?string,
+     *     father_id: ?int, semen_sire_id: ?int, mother_id: int, mother_identification: ?string,
      *     batch_id: ?int, batch_name: ?string, gestation_id: ?int,
      *     service_order_id: ?int, service_order_code: ?string,
-     *     gestation_sires: list<array{id: int, identification: string}>
+     *     gestation_sires: list<array{type: string, id: ?int, semen_sire_id: ?int, identification: string}>
      * }>
      */
     public function findCalves(int $companyId, ?int $serviceOrderId = null, ?string $search = null, ?array $calfIds = null): array;
@@ -33,6 +33,14 @@ interface IPaternityRepository
      * @return array<int, array<int, array{identification: string, joined_at: ?string, retired_at: ?string}>> order id => bull id => stay
      */
     public function findBullStays(array $serviceOrderIds): array;
+
+    /**
+     * Live inseminations of the given orders, keyed by "orderId:femaleCaravanId".
+     *
+     * @param int[] $serviceOrderIds
+     * @return array<string, list<array{inseminated_on: string, semen_sire_id: int, sire_name: string, caravan_id: ?int, caravan_identification: ?string}>>
+     */
+    public function findInseminationEvents(array $serviceOrderIds): array;
 
     /**
      * Every tagged male the company holds (outside external farms), with what is needed to judge
@@ -51,8 +59,9 @@ interface IPaternityRepository
     public function findSireFacts(array $maleIds): array;
 
     /**
-     * Writes the sire on the calf's lineage and marks him as the confirmed sire of the gestation
-     * (added when he was not a candidate); the other candidates stay unconfirmed.
+     * Writes the sire (caravan bull or external semen sire) on the calf's lineage and marks him as
+     * the confirmed sire of the gestation (added when he was not a candidate); the other candidates
+     * stay unconfirmed.
      */
-    public function confirm(int $calfId, int $fatherId, string $method, ?string $notes, ?int $gestationId): void;
+    public function confirm(int $calfId, ?int $fatherId, string $method, ?string $notes, ?int $gestationId, ?int $semenSireId = null): void;
 }

@@ -85,6 +85,16 @@ class CaravanMapper
                         (bool) ($s->pivot->is_confirmed ?? false)
                     );
                 })->toArray() : [];
+                if ($g->relationLoaded('semenSires') && $g->semenSires) {
+                    foreach ($g->semenSires as $ss) {
+                        $sires[] = new SireEntry(
+                            null,
+                            (string) $ss->name,
+                            (bool) ($ss->pivot->is_confirmed ?? false),
+                            (int) $ss->id
+                        );
+                    }
+                }
 
                 return new GestationEntity(
                     $g->id,

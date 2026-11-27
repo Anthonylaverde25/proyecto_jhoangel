@@ -1136,16 +1136,30 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
                 'caravan_gestations.gestation_months',
             ]);
 
-        $confirmedSireByGestation = DB::table('gestation_sires')
-            ->whereIn('gestation_id', $rows->pluck('gestation_id')->filter()->all())
-            ->where('is_confirmed', true)
-            ->pluck('sire_id', 'gestation_id');
+        $confirmedSires = DB::table('gestation_sires as gs')
+            ->leftJoin('caravans as c', 'c.id', '=', 'gs.sire_id')
+            ->leftJoin('semen_sires as ss', 'ss.id', '=', 'gs.semen_sire_id')
+            ->whereIn('gs.gestation_id', $rows->pluck('gestation_id')->filter()->all())
+            ->where('gs.is_confirmed', true)
+            ->get([
+                'gs.gestation_id',
+                'gs.sire_id',
+                'gs.semen_sire_id',
+                'c.identification as caravan_identification',
+                'ss.name as semen_sire_name',
+            ])
+            ->keyBy('gestation_id');
 
         $females = [];
         foreach ($rows as $row) {
             $femaleId = (int) $row->female_caravan_id;
             $entries = $byFemale[$femaleId] ?? [];
-            $confirmedSireId = $row->gestation_id !== null ? ($confirmedSireByGestation[$row->gestation_id] ?? null) : null;
+            $confirmedRow = $row->gestation_id !== null ? ($confirmedSires->get($row->gestation_id)) : null;
+            $confirmedSireId = $confirmedRow?->sire_id !== null ? (int) $confirmedRow->sire_id : null;
+            $confirmedSemenSireId = $confirmedRow?->semen_sire_id !== null ? (int) $confirmedRow->semen_sire_id : null;
+            $confirmedSireLabel = $confirmedSireId !== null
+                ? (string) $confirmedRow->caravan_identification
+                : ($confirmedSemenSireId !== null ? (string) $confirmedRow->semen_sire_name : null);
             $previous = count($entries) >= 2 ? $entries[count($entries) - 2] : null;
             // A female reopened as pending keeps her last verdict only in the history.
             $current = (string) ($row->reproductive_status ?? FemaleReproductiveVerdict::UNCHECKED->value);
@@ -1169,7 +1183,9 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
                 'not_diagnosed_reason' => $row->not_diagnosed_reason,
                 'not_diagnosed_notes' => $row->not_diagnosed_notes,
                 'assigned_male_caravan_id' => $row->assigned_male_caravan_id !== null ? (int) $row->assigned_male_caravan_id : null,
-                'confirmed_sire_id' => $confirmedSireId !== null ? (int) $confirmedSireId : null,
+                'confirmed_sire_id' => $confirmedSireId,
+                'confirmed_semen_sire_id' => $confirmedSemenSireId,
+                'confirmed_sire_label' => $confirmedSireLabel,
                 'previous_diagnosis' => $previous,
                 'diagnoses_count' => count($entries),
             ];

@@ -23,6 +23,7 @@ class CaravanLineage extends Model
         'caravan_id',
         'mother_id',
         'father_id',
+        'semen_sire_id',
         'gestation_id',
         'birth_date',
         'is_nursing',
@@ -41,6 +42,7 @@ class CaravanLineage extends Model
         'caravan_id'                 => 'integer',
         'mother_id'                  => 'integer',
         'father_id'                  => 'integer',
+        'semen_sire_id'              => 'integer',
         'gestation_id'               => 'integer',
         'birth_date'                 => 'date:Y-m-d',
         'is_nursing'                 => 'boolean',
@@ -78,6 +80,14 @@ class CaravanLineage extends Model
     public function father(): BelongsTo
     {
         return $this->belongsTo(Caravan::class, 'father_id');
+    }
+
+    /**
+     * Get the external semen sire when conceived via AI from an external bull.
+     */
+    public function semenSire(): BelongsTo
+    {
+        return $this->belongsTo(SemenSire::class, 'semen_sire_id');
     }
 
     /**

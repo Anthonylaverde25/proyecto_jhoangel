@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\Services\AiServiceOrderClosingPolicy;
+use App\Core\Enums\GestationStage;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
+use App\Core\Interfaces\IServiceOrderInseminationRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
+use App\Core\Services\AiSireSuggestion;
 use App\Core\Services\EmptyVerdictValidity;
 
 /**
@@ -19,7 +22,8 @@ final class GetServiceOrderDiagnosisUseCase
     public function __construct(
         private readonly IServiceOrderRepository $serviceOrderRepository,
         private readonly IServiceOrderIncidentRepository $incidentRepository,
-        private readonly AiServiceOrderClosingPolicy $aiClosingPolicy
+        private readonly AiServiceOrderClosingPolicy $aiClosingPolicy,
+        private readonly IServiceOrderInseminationRepository $inseminations
     ) {
     }
 
@@ -48,18 +52,66 @@ final class GetServiceOrderDiagnosisUseCase
             $notInseminatedReason[(int) $exposure['female_caravan_id']] = $exposure['not_inseminated_reason'] ?? null;
         }
 
-        // Candidate sires per female; the sire is confirmed at the chute only with a sole bull.
+        // Candidate sires per female; the sire is confirmed at the chute only with a sole bull (or
+        // a sole semen sire without repaso on AI orders).
         $bullIdentification = [];
+        $repasoStaysById = [];
         foreach ($order->getMaleDetails() as $male) {
-            $bullIdentification[(int) $male['male_caravan_id']] = $male['identification'] ?? null;
+            $bullId = (int) $male['male_caravan_id'];
+            $bullIdentification[$bullId] = $male['identification'] ?? null;
+            $repasoStaysById[$bullId] = [
+                'id' => $bullId,
+                'identification' => (string) ($male['identification'] ?? $bullId),
+                'joined_at' => $male['joined_at'] ?? null,
+                'retired_at' => $male['retired_at'] ?? null,
+            ];
         }
+        $aiInseminationsByFemale = $order->isInsemination()
+            ? $this->inseminations->liveSiresByOrder($orderId, $companyId)
+            : [];
 
-        $females = array_map(static function (array $female) use ($order, $bullIdentification, $today, $strawsOnly, $lastInsemination, $notInseminatedReason): array {
+        $females = array_map(static function (array $female) use ($order, $bullIdentification, $repasoStaysById, $aiInseminationsByFemale, $today, $strawsOnly, $lastInsemination, $notInseminatedReason): array {
             $id = (int) $female['female_caravan_id'];
-            $female['sire_candidates'] = array_map(
-                static fn (int $bullId): array => ['id' => $bullId, 'identification' => $bullIdentification[$bullId] ?? (string) $bullId],
-                $order->getSireCandidateIdsFor($id)
-            );
+            $candidatesByKey = [];
+            $liveIns = $aiInseminationsByFemale[$id] ?? [];
+            foreach ($liveIns as $ins) {
+                if ($ins['caravan_id'] !== null) {
+                    $key = "caravan:{$ins['caravan_id']}";
+                    $candidatesByKey[$key] = [
+                        'type' => 'caravan',
+                        'id' => (int) $ins['caravan_id'],
+                        'semen_sire_id' => null,
+                        'identification' => (string) ($ins['caravan_identification'] ?? $ins['sire_name']),
+                    ];
+                } else {
+                    $key = "sire:{$ins['semen_sire_id']}";
+                    $candidatesByKey[$key] = [
+                        'type' => 'semen_sire',
+                        'id' => null,
+                        'semen_sire_id' => (int) $ins['semen_sire_id'],
+                        'identification' => (string) $ins['sire_name'],
+                    ];
+                }
+            }
+            $repasoForFemale = [];
+            foreach ($order->getSireCandidateIdsFor($id) as $bullId) {
+                $key = "caravan:{$bullId}";
+                $candidatesByKey[$key] ??= [
+                    'type' => 'caravan',
+                    'id' => $bullId,
+                    'semen_sire_id' => null,
+                    'identification' => (string) ($bullIdentification[$bullId] ?? $bullId),
+                ];
+                if (isset($repasoStaysById[$bullId])) {
+                    $repasoForFemale[] = $repasoStaysById[$bullId];
+                }
+            }
+            $female['sire_candidates'] = array_values($candidatesByKey);
+
+            $stage = $female['gestation_stage'] !== null ? GestationStage::tryFrom((string) $female['gestation_stage']) : null;
+            $female['suggested_sire'] = ($order->isInsemination() && $female['reproductive_status'] === 'PREGNANT' && $female['diagnosed_at'] !== null)
+                ? AiSireSuggestion::suggest((string) $female['diagnosed_at'], $female['gestation_months'], $stage, $liveIns, $repasoForFemale)
+                : null;
             $last = $lastInsemination[$id] ?? null;
             $isEmpty = $female['reproductive_status'] === 'EMPTY';
             $female['last_insemination_on'] = $last;

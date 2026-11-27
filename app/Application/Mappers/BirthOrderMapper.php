@@ -55,12 +55,27 @@ class BirthOrderMapper
                     gestationStage: $gestation?->gestation_stage instanceof GestationStage
                         ? $gestation->gestation_stage->value
                         : ($gestation?->gestation_stage !== null ? (string) $gestation->gestation_stage : null),
-                    sires: $gestation !== null && $gestation->relationLoaded('sires')
-                        ? $gestation->sires->map(fn ($sire) => [
-                            'id' => (int) $sire->id,
-                            'identification' => (string) $sire->identification,
-                            'is_confirmed' => (bool) $sire->pivot?->is_confirmed,
-                        ])->values()->all()
+                    sires: $gestation !== null
+                        ? array_values(array_merge(
+                            $gestation->relationLoaded('sires')
+                                ? $gestation->sires->map(fn ($sire) => [
+                                    'type' => 'caravan',
+                                    'id' => (int) $sire->id,
+                                    'semen_sire_id' => null,
+                                    'identification' => (string) $sire->identification,
+                                    'is_confirmed' => (bool) $sire->pivot?->is_confirmed,
+                                ])->all()
+                                : [],
+                            $gestation->relationLoaded('semenSires')
+                                ? $gestation->semenSires->map(fn ($sire) => [
+                                    'type' => 'semen_sire',
+                                    'id' => null,
+                                    'semen_sire_id' => (int) $sire->id,
+                                    'identification' => (string) $sire->name,
+                                    'is_confirmed' => (bool) $sire->pivot?->is_confirmed,
+                                ])->all()
+                                : []
+                        ))
                         : [],
                     calfIdentification: $calf?->identification,
                     // A live calf's sex is its caravan's; a calf that died has only the written one.

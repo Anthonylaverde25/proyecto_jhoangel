@@ -9,11 +9,13 @@ use App\Core\Entities\CaravanEntity;
 use App\Core\Entities\LineageEntity;
 use App\Core\Enums\AnimalCategory;
 use App\Core\Enums\AnimalSex;
+use App\Core\Enums\SireIdentificationMethod;
 use App\Core\Exceptions\DomainException;
 use App\Core\Interfaces\IAnimalCategoryRepository;
 use App\Core\Interfaces\IBirthOrderRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\ICaravanLineageRepository;
+use App\Core\Interfaces\ISemenSireRepository;
 use App\Core\ValueObjects\CaravanNumber;
 use App\Core\ValueObjects\FemaleReproductiveDetails;
 use App\Core\ValueObjects\SireEntry;
@@ -36,7 +38,8 @@ final class RegisterBirthUseCase
         private readonly IAnimalCategoryRepository $animalCategoryRepository,
         private readonly IBirthOrderRepository $birthOrderRepository,
         private readonly SireCheck $sireCheck,
-        private readonly FirstCalvingPromotion $firstCalving
+        private readonly FirstCalvingPromotion $firstCalving,
+        private readonly ISemenSireRepository $semenSireRepository
     ) {
     }
 
@@ -83,9 +86,31 @@ final class RegisterBirthUseCase
                 }
             }
 
-            // 3. Validate and resolve father
+            // 3. Validate and resolve father (caravan bull or external semen sire, SG1)
             $fatherId = $dto->fatherId;
             $fatherIdentification = null;
+            $semenSireId = $dto->semenSireId;
+            $semenSireName = null;
+            $sireMethod = null;
+
+            if ($fatherId !== null && $semenSireId !== null) {
+                throw new DomainException('Indicá un solo padre: caravana o padre de semen, no ambos.');
+            }
+
+            if ($semenSireId !== null) {
+                $semenSire = $this->semenSireRepository->findById($semenSireId, (int) $mother->getCompanyId());
+                if ($semenSire === null) {
+                    throw new DomainException("El padre de semen especificado con ID {$semenSireId} no existe.");
+                }
+                if ($semenSire->caravanId !== null) {
+                    // SG1: own bull resolves to its caravan.
+                    $fatherId = $semenSire->caravanId;
+                    $semenSireId = null;
+                } else {
+                    $semenSireName = $semenSire->name;
+                    $sireMethod = SireIdentificationMethod::OPERATIONAL->value;
+                }
+            }
 
             if ($fatherId !== null) {
                 $father = $this->caravanRepository->findById($fatherId);
@@ -100,13 +125,19 @@ final class RegisterBirthUseCase
                     throw new DomainException($refusal);
                 }
                 $fatherIdentification = $father->getIdentification()->getValue();
-            } elseif ($activeGestation !== null) {
+            } elseif ($semenSireId === null && $activeGestation !== null) {
                 // Only a confirmed sire is inherited: an unconfirmed candidate, even the only one,
                 // leaves the calf waiting for its paternity to be confirmed.
                 $confirmedSire = $activeGestation->getConfirmedSire();
                 if ($confirmedSire !== null) {
-                    $fatherId = $confirmedSire->getSireId();
-                    $fatherIdentification = $confirmedSire->getSireIdentification();
+                    if ($confirmedSire->getSireId() !== null) {
+                        $fatherId = $confirmedSire->getSireId();
+                        $fatherIdentification = $confirmedSire->getSireIdentification();
+                    } elseif ($confirmedSire->getSemenSireId() !== null) {
+                        $semenSireId = $confirmedSire->getSemenSireId();
+                        $semenSireName = $confirmedSire->getSireIdentification();
+                        $sireMethod = SireIdentificationMethod::OPERATIONAL->value;
+                    }
                 }
             }
 
@@ -170,21 +201,24 @@ final class RegisterBirthUseCase
                 );
 
                 if ($fatherId !== null && $fatherIdentification !== null) {
-                    $sireExists = false;
-                    foreach ($activeGestation->getSires() as $sire) {
-                        if ($sire->getSireId() === $fatherId) {
-                            $sireExists = true;
-                            break;
-                        }
-                    }
-
-                    if ($sireExists) {
+                    if ($activeGestation->hasSireKey("caravan:{$fatherId}")) {
                         $activeGestation->confirmSire($fatherId);
                     } else {
                         $activeGestation->addSire(new SireEntry(
                             $fatherId,
                             $fatherIdentification,
                             true
+                        ));
+                    }
+                } elseif ($semenSireId !== null && $semenSireName !== null) {
+                    if ($activeGestation->hasSireKey("sire:{$semenSireId}")) {
+                        $activeGestation->confirmSemenSire($semenSireId);
+                    } else {
+                        $activeGestation->addSire(new SireEntry(
+                            null,
+                            $semenSireName,
+                            true,
+                            $semenSireId
                         ));
                     }
                 }
@@ -200,7 +234,11 @@ final class RegisterBirthUseCase
                 fatherIdentification: $fatherIdentification,
                 gestationId: $activeGestation?->getId(),
                 birthDate: $dto->birthDate,
-                isNursing: true
+                isNursing: true,
+                sireAssignedAt: $sireMethod !== null ? new \DateTimeImmutable() : null,
+                sireIdentificationMethod: $sireMethod,
+                semenSireId: $semenSireId,
+                semenSireName: $semenSireName
             );
 
             $this->lineageRepository->save($lineageEntity);

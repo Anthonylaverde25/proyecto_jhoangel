@@ -23,6 +23,7 @@ class EloquentBirthOrderRepository implements IBirthOrderRepository
         'animals.mother.categoryRelation',
         'animals.mother.subcategoryRelation',
         'animals.gestation.sires',
+        'animals.gestation.semenSires',
         'animals.gestation.lossReason',
         'animals.calf',
         'animals.calfBatch',

@@ -291,7 +291,9 @@ final class GetCaravanDatasheetUseCase
                 'gestation_months' => $activeGestation->getGestationMonths(),
                 'calving_overdue' => $activeGestation->isCalvingOverdue(),
                 'sires' => array_map(static fn ($sire): array => [
+                    'type' => $sire->isSemenSire() ? 'semen_sire' : 'caravan',
                     'id' => $sire->getSireId(),
+                    'semen_sire_id' => $sire->getSemenSireId(),
                     'identification' => $sire->getSireIdentification(),
                     'is_confirmed' => $sire->isConfirmed(),
                 ], $activeGestation->getSires()),

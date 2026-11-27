@@ -113,7 +113,9 @@ class CaravanResource extends JsonResource
                     ? BirthOrderResource::daysSince((string) $this->resource->getActiveGestation()->getCalvingOverdueReportedAt())
                     : null,
                 'sires' => array_map(fn($sire) => [
+                    'type' => $sire->isSemenSire() ? 'semen_sire' : 'caravan',
                     'id' => $sire->getSireId(),
+                    'semen_sire_id' => $sire->getSemenSireId(),
                     'identification' => $sire->getSireIdentification(),
                     'is_confirmed' => $sire->isConfirmed(),
                 ], $this->resource->getActiveGestation()->getSires()),
@@ -126,6 +128,8 @@ class CaravanResource extends JsonResource
                 'mother_identification' => $this->resource->getLineage()->getMotherIdentification(),
                 'father_id' => $this->resource->getLineage()->getFatherId(),
                 'father_identification' => $this->resource->getLineage()->getFatherIdentification(),
+                'semen_sire_id' => $this->resource->getLineage()->getSemenSireId(),
+                'semen_sire_name' => $this->resource->getLineage()->getSemenSireName(),
                 'birth_date' => $this->resource->getLineage()->getBirthDate(),
                 'is_nursing' => $this->resource->getLineage()->isNursing(),
                 'sire_assigned_at' => $this->resource->getLineage()->getSireAssignedAt()?->format('Y-m-d H:i:s'),
