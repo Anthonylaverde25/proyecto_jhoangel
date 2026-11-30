@@ -39,7 +39,7 @@ final class RestrictMcpTokenScope
             'api/caravans/*/ai-category-change',
             'api/caravans/*/ai-death',
             'api/item-documents/ai-consumptions',
-            'api/service-orders/*/ai-diagnoses',
+            'api/service-orders/ai-diagnoses',
             'api/service-orders/*/ai-close',
             'api/entry-orders/*/ai-dtes',
             'api/entry-orders/*/ai-receive',

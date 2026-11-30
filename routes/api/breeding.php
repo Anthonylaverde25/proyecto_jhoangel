@@ -93,7 +93,7 @@ Route::middleware('permission:breeding.diagnosis.write')->group(function (): voi
     Route::post('/service-orders/{id}/not-diagnosed', [ServiceOrderController::class, 'markNotDiagnosed'])->whereNumber('id');
     Route::post('/service-orders/{id}/incidents/{incidentId}/resolve', [ServiceOrderController::class, 'resolveIncident'])->whereNumber(['id', 'incidentId']);
     // Tacto from an AI client (assistant, MCP): dictated verdicts and closing with its decisions.
-    Route::post('/service-orders/{id}/ai-diagnoses', [ServiceOrderAiController::class, 'diagnoses'])->whereNumber('id');
+    Route::post('/service-orders/ai-diagnoses', [ServiceOrderAiController::class, 'diagnoses']);
     Route::post('/service-orders/{id}/ai-close', [ServiceOrderAiController::class, 'close'])->whereNumber('id');
     Route::post('/caravans/bulk-gestation-diagnosis', [CaravanController::class, 'bulkGestationDiagnosis']);
     Route::post('/caravans/{id}/gestation-diagnosis', [CaravanController::class, 'registerGestationDiagnosis']);

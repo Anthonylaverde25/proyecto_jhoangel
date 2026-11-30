@@ -99,17 +99,24 @@ final class AiWriteSubjects
     /**
      * One subject per vientre whose verdict was recorded now; a repeated verdict was not written again.
      *
-     * @param list<array{caravan_id: int, identification: string, verdict: string, previous_verdict: string, outcome: string, conception_warning?: string}> $results
+     * @param array{recorded: bool, diagnosis_date: string, results: list<array{caravan_id: int, identification: string, order_code: string, verdict: string, previous_verdict: string, outcome: string, conception_warning?: string}>} $answer
      *
      * @return list<AiWriteSubject>
      */
-    public static function diagnoses(string $orderCode, string $diagnosisDate, array $results): array
+    public static function diagnoses(array $answer): array
     {
+        if (!$answer['recorded']) {
+            return [];
+        }
+
+        $diagnosisDate = $answer['diagnosis_date'];
         $subjects = [];
-        foreach ($results as $result) {
+        foreach ($answer['results'] as $result) {
             if (($result['outcome'] ?? '') !== RecordAiDiagnosesUseCase::RECORDED) {
                 continue;
             }
+
+            $orderCode = (string) $result['order_code'];
 
             $verdict = $result['verdict'] === FemaleReproductiveVerdict::PREGNANT->value ? 'Preñada' : 'Vacía';
             $subjects[] = new AiWriteSubject(
@@ -117,7 +124,7 @@ final class AiWriteSubjects
                 (int) $result['caravan_id'],
                 (string) $result['identification'],
                 sprintf('%s el %s · orden %s', $verdict, self::day($diagnosisDate), $orderCode),
-                $result + ['order_code' => $orderCode, 'diagnosis_date' => $diagnosisDate],
+                $result + ['diagnosis_date' => $diagnosisDate],
             );
         }
 

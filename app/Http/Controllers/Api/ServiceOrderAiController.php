@@ -7,12 +7,10 @@ namespace App\Http\Controllers\Api;
 use App\Application\Services\AiClientWriteJournal;
 use App\Application\Services\AiWriteSubjects;
 use App\Application\UseCases\ServiceOrders\CloseServiceOrderByAiUseCase;
-use App\Application\UseCases\ServiceOrders\GetServiceOrderDiagnosisUseCase;
 use App\Application\UseCases\ServiceOrders\PreviewServiceOrderClosingUseCase;
 use App\Application\UseCases\ServiceOrders\RecordAiDiagnosesUseCase;
 use App\Core\Enums\AiWriteAction;
 use App\Core\Exceptions\ServiceOrderDomainException;
-use App\Core\Interfaces\IServiceOrderRepository;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ServiceOrders\CloseServiceOrderByAiRequest;
 use App\Http\Requests\ServiceOrders\RecordAiDiagnosesRequest;
@@ -22,65 +20,52 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * The tacto of a service order from an AI client (assistant, MCP): dictated verdicts, and the
- * closing with its decisions on bulls and empties, previewed first.
+ * The tacto from an AI client (assistant, MCP, WhatsApp): dictated verdicts, checked before they
+ * are recorded, and the closing with its decisions on bulls and empties, previewed first.
  */
 class ServiceOrderAiController extends Controller
 {
     public function __construct(
         private readonly RecordAiDiagnosesUseCase $recordDiagnoses,
         private readonly CloseServiceOrderByAiUseCase $closeOrder,
-        private readonly GetServiceOrderDiagnosisUseCase $getDiagnosis,
         private readonly PreviewServiceOrderClosingUseCase $previewClosing,
         private readonly AiClientWriteJournal $journal,
         private readonly AiClientOriginResolver $origins,
-        private readonly IServiceOrderRepository $orders,
     ) {
     }
 
-    /** Verdicts dictated for one order, and how its tacto stands after them. */
-    public function diagnoses(RecordAiDiagnosesRequest $request, int $id): JsonResponse
+    /**
+     * Verdicts dictated by caravan tag, for one order or for whichever open order each tag belongs
+     * to. `dry_run` answers what recording would do and writes nothing (no trace either); a
+     * recording with a tag in doubt or a rule refused records nothing and answers 422.
+     */
+    public function diagnoses(RecordAiDiagnosesRequest $request): JsonResponse
     {
         $companyId = (int) $request->header('X-Company-ID');
         $userId = $request->user()?->id !== null ? (int) $request->user()->id : null;
 
         try {
-            $dto = $request->toDto($id, $companyId, $userId);
-            $results = $this->journal->within(
-                $this->origins->resolve($request),
-                AiWriteAction::TACTO_DIAGNOSE,
-                fn (): array => ($this->recordDiagnoses)($dto),
-                fn (array $results): array => AiWriteSubjects::diagnoses($this->orderCode($id, $companyId), $dto->diagnosisDate, $results),
-            );
-            $detail = ($this->getDiagnosis)($id, $companyId);
+            $dto = $request->toDto($companyId, $userId);
+            $answer = $dto->dryRun
+                ? ($this->recordDiagnoses)($dto)
+                : $this->journal->within(
+                    $this->origins->resolve($request),
+                    AiWriteAction::TACTO_DIAGNOSE,
+                    fn (): array => ($this->recordDiagnoses)($dto),
+                    AiWriteSubjects::diagnoses(...),
+                );
         } catch (ServiceOrderDomainException $e) {
             return $this->domainError($e);
         }
 
-        $females = [];
-        foreach ($detail['females'] as $female) {
-            $females[(int) $female['female_caravan_id']] = $female;
+        if (!$dto->dryRun && !$answer['recorded']) {
+            return response()->json([
+                'message' => 'No se registró ningún tacto: ' . implode(' ', array_column($answer['problems'], 'message')),
+                'data' => $answer,
+            ], 422);
         }
 
-        return response()->json(['data' => [
-            'order_id' => $id,
-            'code' => $detail['code'],
-            'batch_name' => $detail['batch_name'],
-            'status' => $detail['status'],
-            'diagnosis_date' => $dto->diagnosisDate,
-            'results' => array_map(static function (array $result) use ($females): array {
-                $female = $females[$result['caravan_id']] ?? [];
-
-                return $result + [
-                    'gestation_stage' => $female['gestation_stage'] ?? null,
-                    'gestation_months' => $female['gestation_months'] ?? null,
-                    'is_provisional_empty' => (bool) ($female['is_provisional_empty'] ?? false),
-                ];
-            }, $results),
-            'summary' => $detail['summary'],
-            'pending_if_closed_today' => $detail['pending_if_closed_today'],
-            'ai_close_blocker' => $detail['ai_close_blocker'],
-        ]], 201);
+        return response()->json(['data' => $answer], $dto->dryRun ? 200 : 201);
     }
 
     /** What closing the order on a day would leave and which decisions it needs; writes nothing. */
@@ -123,11 +108,6 @@ class ServiceOrderAiController extends Controller
             'transfer_order' => $reference($result['transfer_order']),
             'moved_female_count' => count($result['moved_female_ids']),
         ], $result['already_closed'] ? 200 : 201);
-    }
-
-    private function orderCode(int $orderId, int $companyId): string
-    {
-        return $this->orders->findById($orderId, $companyId)?->getCode() ?? "#{$orderId}";
     }
 
     private function domainError(ServiceOrderDomainException $e): JsonResponse

@@ -53,10 +53,10 @@ class AiTactoTest extends McpTestCase
         $response->assertJsonPath('data.results.0.gestation_stage', 'head');
         $response->assertJsonPath('data.results.1.verdict', 'EMPTY');
         $response->assertJsonPath('data.results.1.is_provisional_empty', false);
-        $response->assertJsonPath('data.summary.pregnant', 1);
-        $response->assertJsonPath('data.summary.empty', 1);
-        $response->assertJsonPath('data.pending_if_closed_today', 1);
-        $response->assertJsonPath('data.ai_close_blocker', 'Falta el diagnóstico definitivo de 1 vientre.');
+        $response->assertJsonPath('data.orders.0.summary.pregnant', 1);
+        $response->assertJsonPath('data.orders.0.summary.empty', 1);
+        $response->assertJsonPath('data.orders.0.pending_if_closed_today', 1);
+        $response->assertJsonPath('data.orders.0.ai_close_blocker', 'Falta el diagnóstico definitivo de 1 vientre.');
 
         $this->assertSame('PREGNANT', $this->verdictOf($orderId, $cows[0]));
         $this->assertSame('EMPTY', $this->verdictOf($orderId, $cows[1]));
@@ -109,7 +109,10 @@ class AiTactoTest extends McpTestCase
         $this->dictate($orderId, [
             ['caravan_id' => $cows[0]->id, 'is_pregnant' => true],
             ['caravan_id' => $stranger->id, 'is_pregnant' => true],
-        ])->assertStatus(422)->assertJsonPath('message', "AJENA-01 no es un vientre de la orden {$this->codeOf($orderId)}.");
+        ])->assertStatus(422)
+            ->assertJsonPath('message', "No se registró ningún tacto: «AJENA-01» no es un vientre de la orden {$this->codeOf($orderId)}.")
+            ->assertJsonPath('data.recorded', false)
+            ->assertJsonPath('data.problems.0.kind', 'NOT_FOUND');
         $this->assertSame(0, DB::table('ai_client_writes')->count());
 
         $this->assertSame('UNCHECKED', $this->verdictOf($orderId, $cows[0]));
@@ -126,6 +129,104 @@ class AiTactoTest extends McpTestCase
         $this->assertSame($this->rodeo->id, $cows[0]->fresh()->batch_id);
     }
 
+    public function test_checking_tells_what_recording_would_do_and_writes_nothing(): void
+    {
+        [$orderId, $cows] = $this->withdrawnService(3, numbered: true);
+        $this->dictate($orderId, [['caravan_id' => $cows[0]->id, 'is_pregnant' => true]])->assertCreated();
+        $traces = DB::table('ai_client_writes')->count();
+
+        $response = $this->send(['dry_run' => true, 'diagnoses' => [
+            ['caravan' => $cows[0]->identification, 'is_pregnant' => false],
+            ['caravan' => $this->numberOf($cows[1]), 'is_pregnant' => true, 'gestation_months' => 2],
+            ['caravan' => $cows[2]->identification, 'is_pregnant' => true, 'gestation_months' => 9],
+        ]])->assertOk();
+
+        $response->assertJsonPath('data.dry_run', true);
+        $response->assertJsonPath('data.recorded', false);
+        $response->assertJsonPath('data.problems', []);
+        // Same day, another verdict: it would replace the one recorded this morning.
+        $response->assertJsonPath('data.results.0.effect', 'REPLACES');
+        $response->assertJsonPath('data.results.0.previous_verdict', 'PREGNANT');
+        // The number alone found her: shown as found by number, so the user confirms the tag.
+        $response->assertJsonPath('data.results.1.match', 'NUMBER');
+        $response->assertJsonPath('data.results.1.identification', $cows[1]->identification);
+        $response->assertJsonPath('data.results.1.effect', 'NEW');
+        $response->assertJsonPath('data.results.1.order_code', $this->codeOf($orderId));
+        // Nine months put the conception before the service: warned while checking.
+        $this->assertNotEmpty($response->json('data.results.2.conception_warning'));
+        $response->assertJsonPath('data.orders.0.dictated', 3);
+        $response->assertJsonPath('data.orders.0.pregnant', 2);
+        $response->assertJsonPath('data.orders.0.summary.pregnant', 2);
+
+        // Nothing changed and nothing was traced.
+        $this->assertSame('PREGNANT', $this->verdictOf($orderId, $cows[0]));
+        $this->assertSame('UNCHECKED', $this->verdictOf($orderId, $cows[1]));
+        $this->assertSame('UNCHECKED', $this->verdictOf($orderId, $cows[2]));
+        $this->assertSame(1, ServiceOrderFemaleDiagnosis::where('service_order_id', $orderId)->count());
+        $this->assertSame(0, DB::table('service_order_incidents')->where('service_order_id', $orderId)->count());
+        $this->assertSame($traces, DB::table('ai_client_writes')->count());
+    }
+
+    public function test_recording_takes_only_full_tags_the_user_confirmed(): void
+    {
+        [$orderId, $cows] = $this->withdrawnService(2, numbered: true);
+
+        $this->send(['service_order_id' => $orderId, 'diagnoses' => [
+            ['caravan' => $cows[0]->identification, 'is_pregnant' => true],
+            ['caravan' => $this->numberOf($cows[1]), 'is_pregnant' => false],
+        ]])->assertStatus(422)
+            ->assertJsonPath('data.problems.0.kind', 'NUMBER_TO_CONFIRM')
+            ->assertJsonPath('data.problems.0.options.0.identification', $cows[1]->identification)
+            ->assertJsonPath('data.results', []);
+
+        // All or nothing: the full tag of the first one was not recorded either.
+        $this->assertSame('UNCHECKED', $this->verdictOf($orderId, $cows[0]));
+    }
+
+    public function test_without_an_order_the_tag_tells_it(): void
+    {
+        [$orderId, $cows] = $this->withdrawnService(1, numbered: true);
+
+        $this->send(['diagnoses' => [['caravan' => $cows[0]->identification, 'is_pregnant' => true]]])
+            ->assertCreated()
+            ->assertJsonPath('data.recorded', true)
+            ->assertJsonPath('data.results.0.order_code', $this->codeOf($orderId))
+            ->assertJsonPath('data.orders.0.batch_name', 'Rodeo Tacto IA');
+
+        $this->assertSame('PREGNANT', $this->verdictOf($orderId, $cows[0]));
+    }
+
+    public function test_a_tag_in_doubt_is_asked_with_its_options(): void
+    {
+        [$orderId, $cows] = $this->withdrawnService(3, numbered: true);
+        $prefix = substr($this->numberOf($cows[0]), 0, -1);
+
+        $response = $this->send(['service_order_id' => $orderId, 'dry_run' => true, 'diagnoses' => [
+            ['caravan' => $prefix, 'is_pregnant' => true],
+            ['caravan' => 'NADIE-0001', 'is_pregnant' => false],
+            ['caravan' => $cows[2]->identification, 'is_pregnant' => true],
+            ['caravan' => $cows[2]->identification, 'is_pregnant' => false],
+        ]])->assertOk();
+
+        $response->assertJsonPath('data.problems.0.kind', 'AMBIGUOUS');
+        $this->assertCount(3, $response->json('data.problems.0.options'));
+        $response->assertJsonPath('data.problems.1.kind', 'NOT_FOUND');
+        $response->assertJsonPath('data.problems.2.kind', 'DUPLICATE');
+        // The rows without doubt are still checked, so the user sees everything at once.
+        $response->assertJsonPath('data.results.0.identification', $cows[2]->identification);
+    }
+
+    public function test_a_rule_refused_while_checking_is_a_problem_of_that_row(): void
+    {
+        [$orderId, $cows] = $this->withdrawnService(2, numbered: true);
+
+        $this->send(['service_order_id' => $orderId, 'dry_run' => true, 'diagnosis_date' => $this->day(-90), 'diagnoses' => [
+            ['caravan' => $cows[0]->identification, 'is_pregnant' => true],
+        ]])->assertOk()
+            ->assertJsonPath('data.problems.0.kind', 'REJECTED')
+            ->assertJsonPath('data.problems.0.said', $cows[0]->identification);
+    }
+
     public function test_closes_once_nothing_is_pending_and_a_retry_is_recognised(): void
     {
         [$orderId, $cows] = $this->withdrawnService(2);
@@ -137,7 +238,7 @@ class AiTactoTest extends McpTestCase
         $this->dictate($orderId, [
             ['caravan_id' => $cows[0]->id, 'is_pregnant' => true],
             ['caravan_id' => $cows[1]->id, 'is_pregnant' => false],
-        ])->assertCreated()->assertJsonPath('data.ai_close_blocker', null);
+        ])->assertCreated()->assertJsonPath('data.orders.0.ai_close_blocker', null);
 
         $this->closeByAi($orderId)
             ->assertCreated()
@@ -178,7 +279,7 @@ class AiTactoTest extends McpTestCase
         [$orderId, $cows] = $this->runningService(1);
         $this->dictate($orderId, [['caravan_id' => $cows[0]->id, 'is_pregnant' => true]])
             ->assertCreated()
-            ->assertJsonPath('data.ai_close_blocker', null);
+            ->assertJsonPath('data.orders.0.ai_close_blocker', null);
 
         $this->closeByAi($orderId)
             ->assertStatus(422)
@@ -301,7 +402,21 @@ class AiTactoTest extends McpTestCase
     /** @param list<array<string, mixed>> $diagnoses */
     private function dictate(int $orderId, array $diagnoses): TestResponse
     {
-        return $this->callWith($this->mcpToken, 'POST', "/service-orders/{$orderId}/ai-diagnoses", ['diagnoses' => $diagnoses]);
+        // The tests name each vientre by id; the AI client sends the full tag the user confirmed.
+        $byTag = array_map(function (array $row): array {
+            $row['caravan'] = (string) Caravan::find($row['caravan_id'])->identification;
+            unset($row['caravan_id']);
+
+            return $row;
+        }, $diagnoses);
+
+        return $this->send(['service_order_id' => $orderId, 'diagnoses' => $byTag]);
+    }
+
+    /** @param array<string, mixed> $body */
+    private function send(array $body): TestResponse
+    {
+        return $this->callWith($this->mcpToken, 'POST', '/service-orders/ai-diagnoses', $body);
     }
 
     /** @param array<string, mixed> $decisions */
@@ -311,11 +426,13 @@ class AiTactoTest extends McpTestCase
     }
 
     /** @return array{0: int, 1: list<Caravan>, 2: Caravan} */
-    private function runningService(int $cows): array
+    private function runningService(int $cows, bool $numbered = false): array
     {
+        // Numbered: tags like ZQ-48731, whose number alone identifies them (as dictated at the chute).
+        $base = random_int(1000, 9000) * 10;
         $females = [];
         for ($i = 1; $i <= $cows; $i++) {
-            $females[] = $this->cow(sprintf('TIA-%s-%02d', substr(uniqid(), -5), $i));
+            $females[] = $this->cow($numbered ? sprintf('ZQ-%d', $base + $i) : sprintf('TIA-%s-%02d', substr(uniqid(), -5), $i));
         }
 
         $bull = Caravan::withoutGlobalScopes()
@@ -335,9 +452,9 @@ class AiTactoTest extends McpTestCase
     }
 
     /** @return array{0: int, 1: list<Caravan>} */
-    private function withdrawnService(int $cows): array
+    private function withdrawnService(int $cows, bool $numbered = false): array
     {
-        [$orderId, $females] = $this->runningService($cows);
+        [$orderId, $females] = $this->runningService($cows, $numbered);
 
         $this->apiAs('POST', "/service-orders/{$orderId}/close-service", [
             'withdrawal_date' => $this->day(-50),
@@ -363,6 +480,12 @@ class AiTactoTest extends McpTestCase
         return (string) ServiceOrderFemale::where('service_order_id', $orderId)
             ->where('female_caravan_id', $cow->id)
             ->value('reproductive_status');
+    }
+
+    /** What an operator says at the chute: the number, without the prefix. */
+    private function numberOf(Caravan $cow): string
+    {
+        return substr((string) $cow->identification, 3);
     }
 
     private function codeOf(int $orderId): string
