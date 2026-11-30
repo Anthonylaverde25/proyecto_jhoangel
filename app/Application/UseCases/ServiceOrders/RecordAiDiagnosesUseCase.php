@@ -11,6 +11,7 @@ use App\Application\UseCases\Caravans\RegisterGestationDiagnosisUseCase;
 use App\Core\Enums\FemaleReproductiveVerdict;
 use App\Core\Enums\GestationStage;
 use App\Core\Exceptions\DomainException;
+use App\Core\Exceptions\EmptyWhileExposedException;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\ICaravanRepository;
 use Illuminate\Support\Facades\DB;
@@ -24,8 +25,8 @@ use Throwable;
  * that stays provisional, a conception outside the service) before saying yes. Recording commits
  * only when every row passes: all or nothing. The tag alone tells the order when none was named.
  *
- * What an AI client cannot do: move an empty out of the batch (that is decided on the screen).
- * A verdict already recorded that day is not recorded again, so a retried call adds no re-check.
+ * An empty may leave the service batch to the batch the user named; with the bulls still in, that
+ * is the only way to record her (she ends her service there). A verdict already recorded that day is not recorded again, so a retried call adds no re-check.
  */
 final class RecordAiDiagnosesUseCase
 {
@@ -39,6 +40,8 @@ final class RecordAiDiagnosesUseCase
     public const EFFECT_REPEATED = 'ALREADY_RECORDED';
 
     public const REJECTED = 'REJECTED';
+    /** An empty still with the bulls: recorded only if she leaves the batch. */
+    public const EMPTY_NEEDS_EXIT = 'EMPTY_NEEDS_EXIT';
 
     public function __construct(
         private readonly TactoTagResolver $tags,
@@ -72,7 +75,7 @@ final class RecordAiDiagnosesUseCase
                 } catch (DomainException $e) {
                     $problems[] = [
                         'said' => $item['row']['tag'],
-                        'kind' => self::REJECTED,
+                        'kind' => $e instanceof EmptyWhileExposedException ? self::EMPTY_NEEDS_EXIT : self::REJECTED,
                         'message' => $e->getMessage(),
                         'options' => [],
                     ];
@@ -92,7 +95,7 @@ final class RecordAiDiagnosesUseCase
     }
 
     /**
-     * @param array{row: array{tag: string, is_pregnant: bool, gestation_stage: ?string, gestation_months: ?float}, candidate: array<string, mixed>, match: string} $item
+     * @param array{row: array{tag: string, is_pregnant: bool, gestation_stage: ?string, gestation_months: ?float, empty_destination_batch_id: ?int}, candidate: array<string, mixed>, match: string} $item
      * @return array<string, mixed>
      *
      * @throws DomainException
@@ -117,6 +120,7 @@ final class RecordAiDiagnosesUseCase
             'previous_diagnosed_at' => $before['diagnosed_at'] ?? null,
             'outcome' => self::RECORDED,
             'effect' => $this->effectOf($before),
+            'leaves' => !$row['is_pregnant'] && $row['empty_destination_batch_id'] !== null,
         ];
 
         if ($this->isAlreadyRecorded($before, $verdict, $dto->diagnosisDate, $candidate['caravan_id'], $row)) {
@@ -130,7 +134,7 @@ final class RecordAiDiagnosesUseCase
             gestationStage: $row['gestation_stage'],
             gestationMonths: $row['gestation_months'],
             diagnosisDate: $dto->diagnosisDate,
-            emptyDestinationBatchId: null,
+            emptyDestinationBatchId: $row['is_pregnant'] ? null : $row['empty_destination_batch_id'],
             userId: $dto->userId
         ), $dto->companyId);
 
@@ -180,6 +184,7 @@ final class RecordAiDiagnosesUseCase
                 'gestation_stage' => $female['gestation_stage'] ?? null,
                 'gestation_months' => $female['gestation_months'] ?? null,
                 'is_provisional_empty' => (bool) ($female['is_provisional_empty'] ?? false),
+                'current_batch_name' => $female['current_batch_name'] ?? null,
             ];
         }, $results);
 

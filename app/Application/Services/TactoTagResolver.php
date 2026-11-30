@@ -84,7 +84,7 @@ final class TactoTagResolver
      * suggestion: it is shown while checking, and refused when recording, which takes the full
      * tag the user confirmed.
      *
-     * @param list<array{tag: string, is_pregnant: bool, gestation_stage: ?string, gestation_months: ?float}> $rows
+     * @param list<array{tag: string, is_pregnant: bool, gestation_stage: ?string, gestation_months: ?float, empty_destination_batch_id: ?int}> $rows
      * @param array{in_scope: list<Candidate>, elsewhere: list<Candidate>, scoped_code: ?string} $scope
      * @return array{resolved: list<array{row: array<string, mixed>, candidate: Candidate, match: string}>, problems: list<Problem>}
      */

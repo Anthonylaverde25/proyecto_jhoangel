@@ -38,14 +38,14 @@ class ServiceOrderDiagnosisClosingTest extends VeterinaryTestCase
         $this->bullPaddock = $this->batch('Torada Diagnóstico Test', $cria->id);
     }
 
-    public function test_bull_withdrawal_waits_for_the_diagnosis_and_reopens_empties_scanned_with_the_bulls(): void
+    public function test_bull_withdrawal_waits_for_the_diagnosis_and_keeps_the_empties_that_left(): void
     {
         [$orderId, $cows] = $this->runningService(3);
         $scan = $this->day(-20);
 
-        // Scanned empty while the bull is still in: provisional.
-        $this->diagnose($orderId, $cows[0], false, $scan);
-        // Scanned empty and taken out of the batch the same day: final.
+        // With the bull still in, an empty that stays means nothing: refused.
+        $this->diagnose($orderId, $cows[0], false, $scan, expect: 422);
+        // Scanned empty and taken out of the batch the same day: final, her service is over.
         $this->diagnose($orderId, $cows[1], false, $scan, emptyBatch: $this->empties->id);
 
         $response = $this->apiAs('POST', "/service-orders/{$orderId}/close-service", [
@@ -54,16 +54,15 @@ class ServiceOrderDiagnosisClosingTest extends VeterinaryTestCase
         ])->assertStatus(200);
 
         $response->assertJsonPath('order.status', 'BULLS_WITHDRAWN');
-        $this->assertSame([$cows[0]->id], $response->json('reopened_female_ids'));
+        $this->assertSame([], $response->json('reopened_female_ids'));
         $this->assertSame('UNCHECKED', $this->verdictOf($orderId, $cows[0]));
         $this->assertSame('EMPTY', $this->verdictOf($orderId, $cows[1]));
         $response->assertJsonPath('order.suggested_diagnosis_date', now()->addDays(-10 + 45)->toDateString());
 
-        // The reopened female shows her previous verdict.
-        $detail = $this->apiAs('GET', "/service-orders/{$orderId}/diagnosis")->assertStatus(200);
-        $reopened = collect($detail->json('females'))->firstWhere('female_caravan_id', $cows[0]->id);
-        $this->assertSame('EMPTY', $reopened['previous_diagnosis']['verdict']);
-        $this->assertSame($scan, $reopened['previous_diagnosis']['round_date']);
+        // After the withdrawal the empty is final where she is.
+        $this->diagnose($orderId, $cows[0], false, $this->day(-1));
+        $this->assertSame('EMPTY', $this->verdictOf($orderId, $cows[0]));
+        $this->assertSame($this->rodeo->id, $cows[0]->fresh()->batch_id);
     }
 
     public function test_rounds_are_identified_by_their_date_and_a_recheck_keeps_the_history(): void
@@ -74,7 +73,7 @@ class ServiceOrderDiagnosisClosingTest extends VeterinaryTestCase
 
         // Round 2 loaded first: numbers still follow the dates.
         $this->diagnose($orderId, $cows[1], true, $second);
-        $this->diagnose($orderId, $cows[0], false, $first);
+        $this->diagnose($orderId, $cows[0], true, $first, stage: 'head');
         $this->diagnose($orderId, $cows[2], true, $first);
         // Re-check of cow 0 in round 2.
         $this->diagnose($orderId, $cows[0], true, $second, stage: 'tail');
@@ -87,7 +86,7 @@ class ServiceOrderDiagnosisClosingTest extends VeterinaryTestCase
 
         $cow0 = collect($detail->json('females'))->firstWhere('female_caravan_id', $cows[0]->id);
         $this->assertSame('PREGNANT', $cow0['reproductive_status']);
-        $this->assertSame('EMPTY', $cow0['previous_diagnosis']['verdict']);
+        $this->assertSame('PREGNANT', $cow0['previous_diagnosis']['verdict']);
         $this->assertSame(2, $cow0['diagnoses_count']);
         $this->assertSame('tail', $cow0['gestation_stage']);
         $this->assertSame(4, \App\Models\ServiceOrderFemaleDiagnosis::where('service_order_id', $orderId)->count());
@@ -273,18 +272,21 @@ class ServiceOrderDiagnosisClosingTest extends VeterinaryTestCase
         $this->assertEqualsWithDelta(33.33, (float) $closed->json('order.final_pregnancy_rate'), 0.01);
     }
 
-    public function test_an_empty_scanned_before_the_closing_day_with_the_bull_still_in_must_be_rechecked(): void
+    public function test_an_empty_with_the_bull_still_in_is_recorded_only_when_she_leaves(): void
     {
         [$orderId, $cows] = $this->runningService(1, withBull: true);
-        $this->diagnose($orderId, $cows[0], false, $this->day(-5));
 
-        $response = $this->apiAs('POST', "/service-orders/{$orderId}/close-diagnosis", [
+        $this->diagnose($orderId, $cows[0], false, $this->day(-5), expect: 422);
+        $this->assertSame('UNCHECKED', $this->verdictOf($orderId, $cows[0]));
+
+        // The closing states her verdict and decides where she goes.
+        $this->apiAs('POST', "/service-orders/{$orderId}/close-diagnosis", [
             'closing_date' => $this->day(0),
+            'diagnoses' => [['caravan_id' => $cows[0]->id, 'is_pregnant' => false]],
             'bull_action' => 'MOVE_NOW',
             'bull_destination_batch_id' => $this->bullPaddock->id,
-        ])->assertStatus(422);
-
-        $this->assertSame([$cows[0]->id], $response->json('pending_female_ids'));
+        ])->assertStatus(200);
+        $this->assertSame('EMPTY', $this->verdictOf($orderId, $cows[0]));
     }
 
     public function test_bulls_that_stay_can_go_on_with_the_empties_in_a_continuation_order(): void

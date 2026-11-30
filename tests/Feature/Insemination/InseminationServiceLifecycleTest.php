@@ -96,9 +96,9 @@ class InseminationServiceLifecycleTest extends InseminationTestCase
             ->assertJsonPath('insemination_summary.repaso_bulls_active', 1);
         $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
 
-        // With repaso every female shared the paddock: B is scanned too, and an empty is provisional.
-        $this->tacto($orderId, $b, false, now()->subDays(2)->toDateString())->assertSuccessful();
-        $this->assertSame(1, $this->order($orderId)['diagnosis_summary']['provisional_empty']);
+        // With repaso every female shares the paddock with the bull: an empty that stays is refused.
+        $this->tacto($orderId, $b, false, now()->subDays(2)->toDateString())->assertStatus(422);
+        $this->assertSame(0, $this->order($orderId)['diagnosis_summary']['provisional_empty']);
         $this->apiAs('POST', "/service-orders/{$orderId}/end-service", ['end_date' => now()->toDateString()])->assertStatus(422);
 
         $this->apiAs('POST', "/service-orders/{$orderId}/close-service", [
@@ -108,7 +108,7 @@ class InseminationServiceLifecycleTest extends InseminationTestCase
         $order = $this->order($orderId);
         $this->assertSame('SERVICE_ENDED', $order['status']);
         $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
-        // The empty scanned with the bull in the batch went back to pending.
+        // Nobody has a verdict yet: both wait for the tacto.
         $this->assertSame(2, $order['diagnosis_summary']['pending']);
     }
 }

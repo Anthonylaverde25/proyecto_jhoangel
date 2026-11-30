@@ -8,14 +8,15 @@ use App\Core\Enums\ServiceClosureBullAction;
 use App\Core\Enums\ServiceClosureRemainingFemalesAction;
 
 /**
- * "Cerrar orden" from an AI client, with the decisions the user stated: vientres declared without
- * diagnosis, the bulls still in the batch, the non-pregnant females that would stay with them and
+ * "Cerrar orden" from an AI client, with the decisions the user stated: vientres stated empty or
+ * declared without diagnosis, the bulls still in the batch, the non-pregnant females that would stay with them and
  * where the final empties go.
  */
 final readonly class CloseServiceOrderByAiDTO
 {
     /**
      * @param list<array{female_caravan_id: int, reason: string, notes: ?string}> $notDiagnosed
+     * @param list<int> $emptyFemaleIds pending vientres stated empty at the closing
      */
     public function __construct(
         public int $serviceOrderId,
@@ -29,7 +30,8 @@ final readonly class CloseServiceOrderByAiDTO
         public ?int $bullDestinationBatchId = null,
         public ?string $scheduledMovementDate = null,
         public ?ServiceClosureRemainingFemalesAction $remainingFemalesAction = null,
-        public ?int $remainingFemalesTargetBatchId = null
+        public ?int $remainingFemalesTargetBatchId = null,
+        public array $emptyFemaleIds = []
     ) {
     }
 }

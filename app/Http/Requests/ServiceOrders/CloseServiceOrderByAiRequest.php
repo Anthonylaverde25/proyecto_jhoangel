@@ -33,6 +33,9 @@ class CloseServiceOrderByAiRequest extends FormRequest
             'not_diagnosed.*.female_caravan_id' => 'required|integer',
             'not_diagnosed.*.reason' => ['required', Rule::enum(NotDiagnosedReason::class)],
             'not_diagnosed.*.notes' => 'nullable|string|max:255',
+            // Pending vientres stated empty at the closing (with the bulls still in, only here).
+            'empties' => 'nullable|array|max:200',
+            'empties.*' => 'integer|distinct',
             'empties_target_batch_id' => 'nullable|integer',
             'bull_action' => ['nullable', Rule::enum(ServiceClosureBullAction::class)],
             'bull_destination_batch_id' => 'nullable|integer',
@@ -71,6 +74,7 @@ class CloseServiceOrderByAiRequest extends FormRequest
             closingDate: $this->closingDate(),
             observations: is_string($observations) && trim($observations) !== '' ? trim($observations) : null,
             notDiagnosed: MarkFemalesNotDiagnosedDTO::rowsFromArray((array) ($this->validated('not_diagnosed') ?? [])),
+            emptyFemaleIds: array_values(array_map('intval', (array) ($this->validated('empties') ?? []))),
             emptiesTargetBatchId: $int('empties_target_batch_id'),
             bullAction: $bullAction !== null ? ServiceClosureBullAction::from((string) $bullAction) : null,
             bullDestinationBatchId: $int('bull_destination_batch_id'),

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\DTOs\ServiceOrders\CloseServiceOrderByAiDTO;
+use App\Application\DTOs\RegisterGestationDiagnosisDTO;
 use App\Application\DTOs\ServiceOrders\CloseServiceOrderDiagnosisDTO;
 use App\Application\Services\AiServiceOrderClosingPolicy;
 use App\Core\Entities\ServiceOrderEntity;
@@ -59,6 +60,14 @@ final class CloseServiceOrderByAiUseCase
                 userId: $dto->userId,
                 closingDate: $dto->closingDate,
                 roundDate: $dto->closingDate,
+                // Stated empty at the closing, as the screen sends them: the closing decides where they go.
+                diagnoses: array_map(static fn (int $femaleId): RegisterGestationDiagnosisDTO => new RegisterGestationDiagnosisDTO(
+                    caravanId: $femaleId,
+                    serviceOrderId: $dto->serviceOrderId,
+                    isPregnant: false,
+                    diagnosisDate: $dto->closingDate,
+                    userId: $dto->userId
+                ), $dto->emptyFemaleIds),
                 notDiagnosed: $dto->notDiagnosed,
                 emptiesTargetBatchId: $dto->emptiesTargetBatchId,
                 bullAction: $dto->bullAction,

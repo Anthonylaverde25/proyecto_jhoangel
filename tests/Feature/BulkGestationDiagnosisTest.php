@@ -152,8 +152,31 @@ class BulkGestationDiagnosisTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_with_the_bull_still_in_an_empty_that_stays_rejects_the_bulk(): void
+    {
+        $response = $this->actingAs($this->user, 'sanctum')
+            ->withHeader('X-Company-ID', (string)$this->company->id)
+            ->postJson('http://test.localhost/api/caravans/bulk-gestation-diagnosis', ['diagnoses' => [[
+                'caravan_id'       => $this->emptyCowToKeep->id,
+                'service_order_id' => $this->serviceOrder->id,
+                'is_pregnant'      => false,
+                'diagnosis_date'   => now()->toDateString(),
+            ]]]);
+
+        $response->assertStatus(422);
+        $this->assertEquals($this->breedingBatch->id, Caravan::find($this->emptyCowToKeep->id)->batch_id);
+    }
+
     public function test_bulk_gestation_diagnosis_with_pregnant_and_empty_relocation(): void
     {
+        // After the bull left, an empty is final where she is; one may still leave the batch.
+        $this->actingAs($this->user, 'sanctum')
+            ->withHeader('X-Company-ID', (string)$this->company->id)
+            ->postJson("http://test.localhost/api/service-orders/{$this->serviceOrder->id}/close-service", [
+                'withdrawal_date'              => now()->subDay()->toDateString(),
+                'default_destination_batch_id' => $this->invernadaBatch->id,
+            ])->assertStatus(200);
+
         $payload = [
             'diagnoses' => [
                 [

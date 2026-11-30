@@ -96,7 +96,8 @@ final class CloseServiceOrderDiagnosisUseCase
         // 1. Verdicts of step 1.
         $conceptionWarnings = [];
         foreach ($dto->diagnoses as $diagnosis) {
-            $warning = ($this->registerDiagnosis)($diagnosis, $dto->companyId)->conceptionWarning();
+            // The closing decides where an empty still with the bulls goes (step 3).
+            $warning = ($this->registerDiagnosis)($diagnosis->atClosing(), $dto->companyId)->conceptionWarning();
             if ($warning !== null) {
                 $conceptionWarnings[] = $warning['message'];
             }

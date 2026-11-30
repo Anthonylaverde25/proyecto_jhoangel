@@ -15,6 +15,7 @@ use App\Core\Enums\GestationStage;
 use App\Core\Enums\ServiceOrderIncidentType;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\DomainException;
+use App\Core\Exceptions\EmptyWhileExposedException;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
@@ -96,6 +97,9 @@ final class RegisterGestationDiagnosisUseCase
         $this->assertKeepsCurrentGestation($serviceOrder, $caravan, $identification);
 
         $diagnosisDate = $this->resolveDiagnosisDate($dto->diagnosisDate, $serviceOrder);
+        if (!$dto->isPregnant) {
+            $this->assertEmptyCanBeFinal($dto, $serviceOrder, $caravan, $identification, $diagnosisDate);
+        }
         $roundId = $this->serviceOrderRepository->findOrCreateDiagnosisRound($dto->serviceOrderId, $companyId, $diagnosisDate);
         $category = $caravan->getReproductiveDetails()?->getArrivalCategory() ?? AnimalCategory::VACA;
 
@@ -307,6 +311,50 @@ final class RegisterGestationDiagnosisUseCase
         }
 
         return $saved;
+    }
+
+    /**
+     * An empty is a verdict only once she can no longer get pregnant in this order: the bulls left
+     * (her exposure ended on or before the round) or she leaves the service batch now, which ends
+     * her exposure that day. While she stays with the bulls it is refused, except when the order is
+     * being closed, which decides where she goes. Under AI without repaso the straws are her only
+     * exposure and EmptyVerdictValidity decides (IA11).
+     *
+     * @throws DomainException
+     */
+    private function assertEmptyCanBeFinal(
+        RegisterGestationDiagnosisDTO $dto,
+        ServiceOrderEntity $serviceOrder,
+        CaravanEntity $caravan,
+        string $identification,
+        string $diagnosisDate
+    ): void {
+        $leaves = $dto->emptyDestinationBatchId !== null && $dto->emptyDestinationBatchId !== $caravan->getBatchId();
+        if ($leaves) {
+            $target = $this->batchRepository->findById($dto->emptyDestinationBatchId);
+            if ($target === null || !$target->isActive() || $target->isSystem()) {
+                throw new DomainException("{$identification}: el lote al que sale no existe o no está activo.");
+            }
+
+            return;
+        }
+
+        // Closing the order decides where the non-pregnant go; under AI without repaso the straws decide (IA11).
+        if ($dto->atClosing || ($serviceOrder->isInsemination() && !$serviceOrder->hadRepasoBulls())) {
+            return;
+        }
+
+        foreach ($serviceOrder->getFemaleExposures() as $exposure) {
+            if ((int) $exposure['female_caravan_id'] !== $dto->caravanId) {
+                continue;
+            }
+            $until = $exposure['exposed_until'] ?? null;
+            if ($until === null || $diagnosisDate < substr((string) $until, 0, 10)) {
+                throw EmptyWhileExposedException::for($identification);
+            }
+
+            return;
+        }
     }
 
     private function wasInseminated(ServiceOrderEntity $serviceOrder, int $femaleId): bool

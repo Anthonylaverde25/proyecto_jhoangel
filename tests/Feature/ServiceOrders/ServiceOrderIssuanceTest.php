@@ -542,7 +542,8 @@ class ServiceOrderIssuanceTest extends VeterinaryTestCase
             'loss_date' => now()->toDateString(),
         ])->assertStatus(200);
 
-        $this->tacto($cow, $second, false)->assertSuccessful();
+        // With the bulls of the other order still in, she is diagnosed pregnant (an empty would have to leave).
+        $this->tacto($cow, $second, true)->assertSuccessful();
     }
 
     public function test_a_female_moved_with_her_tacto_pending_cannot_be_picked_but_a_natural_service_warns(): void

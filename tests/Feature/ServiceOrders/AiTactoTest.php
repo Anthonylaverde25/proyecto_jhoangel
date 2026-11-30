@@ -118,15 +118,17 @@ class AiTactoTest extends McpTestCase
         $this->assertSame('UNCHECKED', $this->verdictOf($orderId, $cows[0]));
     }
 
-    public function test_an_empty_destination_is_not_accepted_from_an_ai_client(): void
+    public function test_after_the_bulls_left_an_empty_stays_unless_the_user_says_where_she_goes(): void
     {
-        [$orderId, $cows] = $this->withdrawnService(1);
+        [$orderId, $cows] = $this->withdrawnService(2);
 
-        $this->dictate($orderId, [[
-            'caravan_id' => $cows[0]->id, 'is_pregnant' => false, 'empty_destination_batch_id' => $this->bullPaddock->id,
-        ]])->assertCreated();
+        $this->dictate($orderId, [
+            ['caravan_id' => $cows[0]->id, 'is_pregnant' => false],
+            ['caravan_id' => $cows[1]->id, 'is_pregnant' => false, 'empty_destination_batch_id' => $this->empties->id],
+        ])->assertCreated()->assertJsonPath('data.results.0.leaves', false);
 
         $this->assertSame($this->rodeo->id, $cows[0]->fresh()->batch_id);
+        $this->assertSame($this->empties->id, $cows[1]->fresh()->batch_id);
     }
 
     public function test_checking_tells_what_recording_would_do_and_writes_nothing(): void
@@ -227,6 +229,52 @@ class AiTactoTest extends McpTestCase
             ->assertJsonPath('data.problems.0.said', $cows[0]->identification);
     }
 
+    public function test_with_the_bulls_in_an_empty_is_recorded_only_if_she_leaves(): void
+    {
+        [$orderId, $cows] = $this->runningService(2, numbered: true);
+
+        // Checking: an empty staying with the bulls is a doubt of its own kind.
+        $this->send(['dry_run' => true, 'diagnoses' => [
+            ['caravan' => $cows[0]->identification, 'is_pregnant' => false],
+        ]])->assertOk()
+            ->assertJsonPath('data.problems.0.kind', 'EMPTY_NEEDS_EXIT')
+            ->assertJsonPath('data.results', []);
+
+        // Leaving to a batch the user named: final, moved, her service over.
+        $response = $this->send(['diagnoses' => [
+            ['caravan' => $cows[0]->identification, 'is_pregnant' => false, 'empty_destination_batch_id' => $this->empties->id],
+            ['caravan' => $cows[1]->identification, 'is_pregnant' => true],
+        ]])->assertCreated();
+
+        $response->assertJsonPath('data.results.0.leaves', true);
+        $response->assertJsonPath('data.results.0.is_provisional_empty', false);
+        $response->assertJsonPath('data.results.0.current_batch_name', 'Vacías Tacto IA');
+        $this->assertSame('EMPTY', $this->verdictOf($orderId, $cows[0]));
+        $this->assertSame($this->empties->id, $cows[0]->fresh()->batch_id);
+        $this->assertNotNull(ServiceOrderFemale::where('service_order_id', $orderId)
+            ->where('female_caravan_id', $cows[0]->id)->value('exposed_until'));
+    }
+
+    public function test_the_screen_follows_the_same_rule_but_the_closing_decides_by_itself(): void
+    {
+        [$orderId, $cows] = $this->runningService(1);
+
+        $this->apiAs('POST', "/caravans/{$cows[0]->id}/gestation-diagnosis", [
+            'service_order_id' => $orderId, 'is_pregnant' => false, 'diagnosis_date' => $this->day(0),
+        ])->assertStatus(422);
+        $this->assertSame('UNCHECKED', $this->verdictOf($orderId, $cows[0]));
+
+        // Closing in service with the bulls staying: the empty goes with the closing decisions.
+        $this->apiAs('POST', "/service-orders/{$orderId}/close-diagnosis", [
+            'closing_date' => $this->day(0),
+            'diagnoses' => [['caravan_id' => $cows[0]->id, 'is_pregnant' => false]],
+            'bull_action' => 'STAY',
+            'remaining_females_action' => 'MOVE_OUT',
+            'remaining_females_target_batch_id' => $this->empties->id,
+        ])->assertSuccessful();
+        $this->assertSame('EMPTY', $this->verdictOf($orderId, $cows[0]));
+    }
+
     public function test_closes_once_nothing_is_pending_and_a_retry_is_recognised(): void
     {
         [$orderId, $cows] = $this->withdrawnService(2);
@@ -257,19 +305,17 @@ class AiTactoTest extends McpTestCase
     public function test_the_preview_names_what_is_pending_and_what_must_be_decided(): void
     {
         [$orderId, $cows, $bull] = $this->runningService(3);
-        $this->dictate($orderId, [
-            ['caravan_id' => $cows[0]->id, 'is_pregnant' => true],
-            ['caravan_id' => $cows[1]->id, 'is_pregnant' => false],
-        ])->assertCreated();
+        // With the bulls in, only the pregnant are dictated: the rest are stated at the closing.
+        $this->dictate($orderId, [['caravan_id' => $cows[0]->id, 'is_pregnant' => true]])->assertCreated();
 
         $preview = $this->callWith($this->mcpToken, 'GET', "/service-orders/{$orderId}/closing-preview")->assertOk();
 
         $preview->assertJsonPath('data.needs_bull_decision', true);
         $preview->assertJsonPath('data.bulls_in_batch.0.identification', $bull->identification);
         $preview->assertJsonPath('data.bull_actions', ['MOVE_NOW', 'SCHEDULE', 'STAY']);
-        $preview->assertJsonPath('data.pending.0.identification', $cows[2]->identification);
-        $preview->assertJsonPath('data.blocker', 'Falta el diagnóstico definitivo de 1 vientre.');
-        $preview->assertJsonPath('data.empties_in_service_batch.0.identification', $cows[1]->identification);
+        $preview->assertJsonPath('data.pending.0.identification', $cows[1]->identification);
+        $preview->assertJsonPath('data.blocker', 'Falta el diagnóstico definitivo de 2 vientres.');
+        $preview->assertJsonPath('data.empties_in_service_batch', []);
         $this->assertCount(2, $preview->json('data.non_pregnant_in_service_batch'));
         $this->assertSame('APPROVED', ServiceOrder::find($orderId)->status);
     }
@@ -290,12 +336,10 @@ class AiTactoTest extends McpTestCase
     public function test_bulls_move_now_and_the_empties_leave_with_a_declared_not_diagnosed(): void
     {
         [$orderId, $cows, $bull] = $this->runningService(3);
-        $this->dictate($orderId, [
-            ['caravan_id' => $cows[0]->id, 'is_pregnant' => true],
-            ['caravan_id' => $cows[1]->id, 'is_pregnant' => false],
-        ])->assertCreated();
+        $this->dictate($orderId, [['caravan_id' => $cows[0]->id, 'is_pregnant' => true]])->assertCreated();
 
         $this->closeByAi($orderId, [
+            'empties' => [$cows[1]->id],
             'not_diagnosed' => [['female_caravan_id' => $cows[2]->id, 'reason' => 'NOT_GATHERED']],
             'bull_action' => 'MOVE_NOW',
             'bull_destination_batch_id' => $this->bullPaddock->id,
@@ -303,6 +347,7 @@ class AiTactoTest extends McpTestCase
         ])->assertCreated()->assertJsonPath('data.status', 'SUCCESS')->assertJsonPath('moved_female_count', 1);
 
         $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
+        $this->assertSame('EMPTY', $this->verdictOf($orderId, $cows[1]));
         $this->assertSame($this->empties->id, $cows[1]->fresh()->batch_id);
         // Without diagnosis is not an empty: she stays where she was.
         $this->assertSame($this->rodeo->id, $cows[2]->fresh()->batch_id);
@@ -312,16 +357,15 @@ class AiTactoTest extends McpTestCase
     public function test_bulls_stay_and_the_non_pregnant_go_on_in_a_continuation_order(): void
     {
         [$orderId, $cows, $bull] = $this->runningService(2);
-        $this->dictate($orderId, [
-            ['caravan_id' => $cows[0]->id, 'is_pregnant' => true],
-            ['caravan_id' => $cows[1]->id, 'is_pregnant' => false],
-        ])->assertCreated();
+        $this->dictate($orderId, [['caravan_id' => $cows[0]->id, 'is_pregnant' => true]])->assertCreated();
 
-        $this->closeByAi($orderId, ['bull_action' => 'STAY'])
+        $this->closeByAi($orderId, ['bull_action' => 'STAY', 'empties' => [$cows[1]->id]])
             ->assertStatus(422)
             ->assertJsonPath('message', '1 vientre(s) no preñado(s) quedarían con los toros: sacalos del lote o seguí el servicio en una orden de continuación.');
 
-        $closed = $this->closeByAi($orderId, ['bull_action' => 'STAY', 'remaining_females_action' => 'CONTINUE_SERVICE'])->assertCreated();
+        $closed = $this->closeByAi($orderId, [
+            'bull_action' => 'STAY', 'empties' => [$cows[1]->id], 'remaining_females_action' => 'CONTINUE_SERVICE',
+        ])->assertCreated();
 
         $this->assertNotNull($closed->json('continuation_order.code'));
         $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
@@ -331,12 +375,10 @@ class AiTactoTest extends McpTestCase
     public function test_scheduled_bulls_issue_a_transfer_order_and_the_non_pregnant_leave(): void
     {
         [$orderId, $cows] = $this->runningService(2);
-        $this->dictate($orderId, [
-            ['caravan_id' => $cows[0]->id, 'is_pregnant' => true],
-            ['caravan_id' => $cows[1]->id, 'is_pregnant' => false],
-        ])->assertCreated();
+        $this->dictate($orderId, [['caravan_id' => $cows[0]->id, 'is_pregnant' => true]])->assertCreated();
 
         $closed = $this->closeByAi($orderId, [
+            'empties' => [$cows[1]->id],
             'bull_action' => 'SCHEDULE',
             'bull_destination_batch_id' => $this->bullPaddock->id,
             'scheduled_movement_date' => $this->day(0),
@@ -350,8 +392,7 @@ class AiTactoTest extends McpTestCase
 
     public function test_decisions_that_make_no_sense_are_refused_before_closing(): void
     {
-        [$orderId, $cows] = $this->runningService(1);
-        $this->dictate($orderId, [['caravan_id' => $cows[0]->id, 'is_pregnant' => false]])->assertCreated();
+        [$orderId] = $this->runningService(1);
 
         $this->closeByAi($orderId, ['bull_action' => 'MOVE_NOW', 'bull_destination_batch_id' => $this->rodeo->id])
             ->assertStatus(422)

@@ -11,7 +11,7 @@ namespace App\Application\DTOs\ServiceOrders;
 final readonly class RecordAiDiagnosesDTO
 {
     /**
-     * @param list<array{tag: string, is_pregnant: bool, gestation_stage: ?string, gestation_months: ?float}> $diagnoses
+     * @param list<array{tag: string, is_pregnant: bool, gestation_stage: ?string, gestation_months: ?float, empty_destination_batch_id: ?int}> $diagnoses
      */
     public function __construct(
         public ?int $serviceOrderId,

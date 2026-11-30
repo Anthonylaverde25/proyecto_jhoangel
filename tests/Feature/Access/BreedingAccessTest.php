@@ -41,7 +41,7 @@ class BreedingAccessTest extends VeterinaryTestCase
         ['GET', '/service-orders/1/diagnosis', 'breeding.diagnosis.view'],
         ['GET', '/service-orders/1/closing-preview', 'breeding.diagnosis.view'],
         ['POST', '/service-orders/1/close-diagnosis', 'breeding.diagnosis.write'],
-        ['POST', '/service-orders/1/ai-diagnoses', 'breeding.diagnosis.write'],
+        ['POST', '/service-orders/ai-diagnoses', 'breeding.diagnosis.write'],
         ['POST', '/caravans/bulk-gestation-diagnosis', 'breeding.diagnosis.write'],
         ['POST', '/caravans/1/abortion', 'breeding.diagnosis.write'],
         ['POST', '/caravans/import-gestation-ocr', 'breeding.diagnosis.write'],

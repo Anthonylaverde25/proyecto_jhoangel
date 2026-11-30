@@ -9,8 +9,8 @@ use Illuminate\Foundation\Http\FormRequest;
 
 /**
  * Verdicts dictated to an AI client, by caravan tag as the user said it. The order is optional
- * (the tag tells it). `dry_run` checks without writing. No destination batch: moving an empty is
- * decided on the screen.
+ * (the tag tells it). `dry_run` checks without writing. An empty may leave the service batch to
+ * the batch the user named, as at the chute; with the bulls still in, that is the only way.
  */
 class RecordAiDiagnosesRequest extends FormRequest
 {
@@ -33,6 +33,7 @@ class RecordAiDiagnosesRequest extends FormRequest
             'diagnoses.*.is_pregnant' => 'required|boolean',
             'diagnoses.*.gestation_stage' => 'nullable|string|in:head,body,tail',
             'diagnoses.*.gestation_months' => 'nullable|numeric|min:0.5|max:9.5',
+            'diagnoses.*.empty_destination_batch_id' => 'nullable|integer|min:1',
         ];
     }
 
@@ -62,6 +63,7 @@ class RecordAiDiagnosesRequest extends FormRequest
                 'is_pregnant' => filter_var($row['is_pregnant'], FILTER_VALIDATE_BOOLEAN),
                 'gestation_stage' => isset($row['gestation_stage']) && $row['gestation_stage'] !== '' ? (string) $row['gestation_stage'] : null,
                 'gestation_months' => isset($row['gestation_months']) && $row['gestation_months'] !== '' ? (float) $row['gestation_months'] : null,
+                'empty_destination_batch_id' => isset($row['empty_destination_batch_id']) ? (int) $row['empty_destination_batch_id'] : null,
             ], array_values((array) $this->validated('diagnoses')))
         );
     }

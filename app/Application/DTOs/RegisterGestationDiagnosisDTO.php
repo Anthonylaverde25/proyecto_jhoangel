@@ -15,8 +15,26 @@ final readonly class RegisterGestationDiagnosisDTO
         /** Day of the diagnosis round; today when not given. */
         public ?string $diagnosisDate = null,
         public ?int $emptyDestinationBatchId = null,
-        public ?int $userId = null
+        public ?int $userId = null,
+        /** Sent with the closing of the order, which decides where the non-pregnant go. */
+        public bool $atClosing = false
     ) {
+    }
+
+    /** The same verdict, recorded as part of closing the order. */
+    public function atClosing(): self
+    {
+        return new self(
+            caravanId: $this->caravanId,
+            serviceOrderId: $this->serviceOrderId,
+            isPregnant: $this->isPregnant,
+            gestationStage: $this->gestationStage,
+            gestationMonths: $this->gestationMonths,
+            diagnosisDate: $this->diagnosisDate,
+            emptyDestinationBatchId: $this->emptyDestinationBatchId,
+            userId: $this->userId,
+            atClosing: true
+        );
     }
 
     /**
