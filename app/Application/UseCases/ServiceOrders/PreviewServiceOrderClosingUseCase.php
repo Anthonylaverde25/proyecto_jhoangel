@@ -56,7 +56,7 @@ final class PreviewServiceOrderClosingUseCase
         }
 
         $figures = $summary->toArray();
-        unset($figures['pending_female_ids'], $figures['provisional_empty_female_ids']);
+        unset($figures['pending_female_ids'], $figures['provisional_empty_female_ids'], $figures['empty_to_confirm_female_ids']);
 
         return [
             'order_id' => $orderId,
@@ -68,6 +68,8 @@ final class PreviewServiceOrderClosingUseCase
             'closing_date' => $closingDate,
             'summary' => $figures,
             'pending' => $named($summary->getPendingFemaleIds()),
+            // Empties scanned before an early pregnancy is detectable: re-check them or close anyway.
+            'empties_to_confirm' => $named($summary->toArray()['empty_to_confirm_female_ids']),
             'blocker' => $this->policy->blocker($order, $summary->pendingCount()),
             'needs_bull_decision' => $needsBullDecision,
             'bulls_in_batch' => $bulls,

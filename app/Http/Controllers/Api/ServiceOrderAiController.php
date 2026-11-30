@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Application\Services\AiClientWriteJournal;
 use App\Application\Services\AiWriteSubjects;
 use App\Application\UseCases\ServiceOrders\CloseServiceOrderByAiUseCase;
+use App\Application\UseCases\ServiceOrders\ListEmptiesToConfirmUseCase;
 use App\Application\UseCases\ServiceOrders\PreviewServiceOrderClosingUseCase;
 use App\Application\UseCases\ServiceOrders\RecordAiDiagnosesUseCase;
 use App\Core\Enums\AiWriteAction;
@@ -31,6 +32,7 @@ class ServiceOrderAiController extends Controller
         private readonly PreviewServiceOrderClosingUseCase $previewClosing,
         private readonly AiClientWriteJournal $journal,
         private readonly AiClientOriginResolver $origins,
+        private readonly ListEmptiesToConfirmUseCase $emptiesToConfirm,
     ) {
     }
 
@@ -66,6 +68,21 @@ class ServiceOrderAiController extends Controller
         }
 
         return response()->json(['data' => $answer], $dto->dryRun ? 200 : 201);
+    }
+
+    /** Suggested re-checks: empties scanned too early, in every open order or in one (?service_order_id=). */
+    public function emptiesToConfirm(Request $request): JsonResponse
+    {
+        $orderId = $request->query('service_order_id');
+
+        try {
+            return response()->json(['data' => ($this->emptiesToConfirm)(
+                (int) $request->header('X-Company-ID'),
+                is_numeric($orderId) ? (int) $orderId : null
+            )]);
+        } catch (ServiceOrderDomainException $e) {
+            return $this->domainError($e);
+        }
     }
 
     /** What closing the order on a day would leave and which decisions it needs; writes nothing. */

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\Services\AiServiceOrderClosingPolicy;
+use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\GestationStage;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
@@ -125,7 +126,7 @@ final class GetServiceOrderDiagnosisUseCase
                 $female['is_provisional_empty'] = $isEmpty && !$final;
                 $female['is_final_if_closed_today'] = $female['is_not_inseminated'] || ($isEmpty ? $final : $female['reproductive_status'] !== 'UNCHECKED');
 
-                return $female;
+                return self::withConfirmation($female, $isEmpty && $final, $last, ServiceOrderEntity::SUGGESTED_AI_DIAGNOSIS_DELAY_DAYS);
             }
 
             // Provisional: scanned empty while still exposed. Closing today would or would not
@@ -136,7 +137,7 @@ final class GetServiceOrderDiagnosisUseCase
                 ? EmptyVerdictValidity::isFinal($female['diagnosed_at'], $female['exposed_until'], $today)
                 : !in_array($female['reproductive_status'], ['UNCHECKED'], true);
 
-            return $female;
+            return self::withConfirmation($female, $isEmpty && !$female['is_provisional_empty'], $female['exposed_until'], ServiceOrderEntity::SUGGESTED_DIAGNOSIS_DELAY_DAYS);
         }, $detail['females']);
 
         $pendingIfClosedToday = $order->getDiagnosisSummary($today)->pendingCount();
@@ -158,5 +159,21 @@ final class GetServiceOrderDiagnosisUseCase
             'females' => $females,
             'incidents' => $this->incidentRepository->listByOrder($orderId),
         ];
+    }
+
+    /**
+     * When her empty can be trusted (her last day with the bull or straw + the detection delay),
+     * and whether a final empty was scanned before it and is suggested for a re-check.
+     *
+     * @param array<string, mixed> $female
+     * @return array<string, mixed>
+     */
+    private static function withConfirmation(array $female, bool $finalEmpty, ?string $lastServedOn, int $days): array
+    {
+        $confirmFrom = EmptyVerdictValidity::confirmFrom($lastServedOn, $days);
+        $female['empty_confirm_from'] = $confirmFrom;
+        $female['is_empty_to_confirm'] = $finalEmpty && EmptyVerdictValidity::isToConfirm($female['diagnosed_at'] ?? null, $confirmFrom);
+
+        return $female;
     }
 }

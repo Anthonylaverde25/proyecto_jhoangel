@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Core\ValueObjects;
 
+use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\FemaleReproductiveVerdict;
 use App\Core\Services\EmptyVerdictValidity;
 
@@ -12,7 +13,9 @@ use App\Core\Services\EmptyVerdictValidity;
  * each female. Nothing here is stored: counters kept on the order would drift.
  *
  * A provisional empty (scanned while still exposed to the bulls) is not final: it counts as
- * pending and stays out of the rate.
+ * pending and stays out of the rate. An empty to confirm is final but was scanned before an early
+ * pregnancy is detectable (her last day with the bull + 45): it counts as empty and is suggested
+ * for a re-check, without holding the closing.
  */
 final class ServiceOrderDiagnosisSummary
 {
@@ -30,7 +33,9 @@ final class ServiceOrderDiagnosisSummary
         private readonly int $exited,
         private readonly array $pendingFemaleIds,
         private readonly array $provisionalEmptyFemaleIds,
-        private readonly int $notInseminated = 0
+        private readonly int $notInseminated = 0,
+        /** @var array<int, string> female id => day from which she can be scanned again */
+        private readonly array $emptiesToConfirm = []
     ) {
     }
 
@@ -42,7 +47,12 @@ final class ServiceOrderDiagnosisSummary
     {
         return self::tally(
             $females,
-            static fn (array $female): bool => EmptyVerdictValidity::isFinal($female['diagnosed_at'] ?? null, $female['exposed_until'] ?? null, $exposureEndsOn)
+            static fn (array $female): bool => EmptyVerdictValidity::isFinal($female['diagnosed_at'] ?? null, $female['exposed_until'] ?? null, $exposureEndsOn),
+            0,
+            static fn (array $female): ?string => EmptyVerdictValidity::confirmFrom(
+                $female['exposed_until'] ?? $exposureEndsOn,
+                ServiceOrderEntity::SUGGESTED_DIAGNOSIS_DELAY_DAYS
+            )
         );
     }
 
@@ -73,16 +83,22 @@ final class ServiceOrderDiagnosisSummary
         return self::tally(
             $served,
             static fn (array $female): bool => EmptyVerdictValidity::isFinalAfterInsemination($female['diagnosed_at'] ?? null, $female['last_insemination_on'] ?? null),
-            $notInseminated
+            $notInseminated,
+            static fn (array $female): ?string => EmptyVerdictValidity::confirmFrom(
+                $female['last_insemination_on'] ?? null,
+                ServiceOrderEntity::SUGGESTED_AI_DIAGNOSIS_DELAY_DAYS
+            )
         );
     }
 
     /**
      * @param array<int, array<string, mixed>> $females
      * @param callable(array<string, mixed>): bool $emptyIsFinal
+     * @param callable(array<string, mixed>): ?string $confirmFromOf
      */
-    private static function tally(array $females, callable $emptyIsFinal, int $notInseminated = 0): self
+    private static function tally(array $females, callable $emptyIsFinal, int $notInseminated, callable $confirmFromOf): self
     {
+        $toConfirm = [];
         $unchecked = $pregnant = $empty = $provisional = $notDiagnosed = $exited = 0;
         $pending = [];
         $provisionalIds = [];
@@ -99,6 +115,10 @@ final class ServiceOrderDiagnosisSummary
                 case FemaleReproductiveVerdict::EMPTY:
                     if ($emptyIsFinal($female)) {
                         $empty++;
+                        $confirmFrom = $confirmFromOf($female);
+                        if (EmptyVerdictValidity::isToConfirm($female['diagnosed_at'] ?? null, $confirmFrom)) {
+                            $toConfirm[$id] = (string) $confirmFrom;
+                        }
                     } else {
                         $provisional++;
                         $provisionalIds[] = $id;
@@ -117,7 +137,7 @@ final class ServiceOrderDiagnosisSummary
             }
         }
 
-        return new self(count($females), $unchecked, $pregnant, $empty, $provisional, $notDiagnosed, $exited, $pending, $provisionalIds, $notInseminated);
+        return new self(count($females), $unchecked, $pregnant, $empty, $provisional, $notDiagnosed, $exited, $pending, $provisionalIds, $notInseminated, $toConfirm);
     }
 
     /** Females of an AI order never inseminated (no repaso): not scanned, not counted. */
@@ -190,6 +210,10 @@ final class ServiceOrderDiagnosisSummary
             'pending_female_ids' => $this->pendingFemaleIds,
             'provisional_empty_female_ids' => $this->provisionalEmptyFemaleIds,
             'partial_rate' => $this->pregnancyRate(),
+            // Final empties scanned too early: suggested for a re-check, never holding the closing.
+            'empty_to_confirm' => count($this->emptiesToConfirm),
+            'empty_to_confirm_female_ids' => array_keys($this->emptiesToConfirm),
+            'empty_to_confirm_ready' => count(array_filter($this->emptiesToConfirm, static fn (string $from): bool => $from <= date('Y-m-d'))),
             // AI without repaso: females never inseminated, out of the total and of the rate (IA12).
             'not_inseminated' => $this->notInseminated,
         ];

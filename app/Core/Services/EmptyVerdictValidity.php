@@ -39,4 +39,23 @@ final class EmptyVerdictValidity
 
         return substr($diagnosedAt, 0, 10) >= substr($lastInseminationOn, 0, 10);
     }
+
+    /**
+     * The day from which an empty of hers can be trusted: a pregnancy conceived on her last day
+     * with the bull (or her last insemination) is detectable by palpation only `$days` later.
+     */
+    public static function confirmFrom(?string $lastServedOn, int $days): ?string
+    {
+        if ($lastServedOn === null) {
+            return null;
+        }
+
+        return (new \DateTimeImmutable(substr($lastServedOn, 0, 10)))->modify("+{$days} days")->format('Y-m-d');
+    }
+
+    /** A final empty scanned before that day: it may be an early pregnancy, to be scanned again. */
+    public static function isToConfirm(?string $diagnosedAt, ?string $confirmFrom): bool
+    {
+        return $diagnosedAt !== null && $confirmFrom !== null && substr($diagnosedAt, 0, 10) < $confirmFrom;
+    }
 }

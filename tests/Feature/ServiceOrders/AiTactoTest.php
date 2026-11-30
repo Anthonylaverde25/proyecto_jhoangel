@@ -275,6 +275,57 @@ class AiTactoTest extends McpTestCase
         $this->assertSame('EMPTY', $this->verdictOf($orderId, $cows[0]));
     }
 
+    public function test_an_empty_scanned_too_early_is_suggested_for_a_recheck(): void
+    {
+        // Bulls out at day -50: an empty is trusted from day -5 (45 days later).
+        [$orderId, $cows] = $this->withdrawnService(3, numbered: true);
+
+        $checked = $this->send(['service_order_id' => $orderId, 'dry_run' => true, 'diagnosis_date' => $this->day(-10), 'diagnoses' => [
+            ['caravan' => $cows[0]->identification, 'is_pregnant' => false],
+        ]])->assertOk();
+        $checked->assertJsonPath('data.results.0.is_empty_to_confirm', true);
+        $checked->assertJsonPath('data.results.0.empty_confirm_from', $this->day(-5));
+
+        $this->dictate($orderId, [['caravan_id' => $cows[0]->id, 'is_pregnant' => false]]); // today: trusted
+        $this->send(['service_order_id' => $orderId, 'diagnosis_date' => $this->day(-10), 'diagnoses' => [
+            ['caravan' => $cows[1]->identification, 'is_pregnant' => false],
+        ]])->assertCreated();
+
+        // Final and in the rate, but suggested for a re-check; the closing is not held.
+        $detail = $this->callWith($this->mcpToken, 'GET', "/service-orders/{$orderId}/diagnosis")->assertOk();
+        $detail->assertJsonPath('summary.empty', 2);
+        $detail->assertJsonPath('summary.empty_to_confirm', 1);
+        $detail->assertJsonPath('summary.empty_to_confirm_ready', 1);
+        $this->assertSame([$cows[1]->id], $detail->json('summary.empty_to_confirm_female_ids'));
+
+        $this->callWith($this->mcpToken, 'GET', '/service-orders/empties-to-confirm')->assertOk()
+            ->assertJsonPath('data.0.identification', $cows[1]->identification)
+            ->assertJsonPath('data.0.code', $this->codeOf($orderId))
+            ->assertJsonPath('data.0.confirm_from', $this->day(-5))
+            ->assertJsonPath('data.0.ready', true);
+
+        $this->callWith($this->mcpToken, 'GET', "/service-orders/{$orderId}/closing-preview")->assertOk()
+            ->assertJsonPath('data.empties_to_confirm.0.identification', $cows[1]->identification);
+
+        // Scanned empty again once it can be trusted: confirmed.
+        $this->dictate($orderId, [['caravan_id' => $cows[1]->id, 'is_pregnant' => false]])->assertCreated();
+        $this->callWith($this->mcpToken, 'GET', '/service-orders/empties-to-confirm')->assertOk()->assertJsonPath('data', []);
+    }
+
+    public function test_an_empty_that_leaves_the_bulls_is_to_confirm_45_days_later(): void
+    {
+        [$orderId, $cows] = $this->runningService(1, numbered: true);
+
+        $this->send(['diagnoses' => [
+            ['caravan' => $cows[0]->identification, 'is_pregnant' => false, 'empty_destination_batch_id' => $this->empties->id],
+        ]])->assertCreated()
+            ->assertJsonPath('data.results.0.is_empty_to_confirm', true)
+            ->assertJsonPath('data.results.0.empty_confirm_from', $this->day(45));
+
+        $this->callWith($this->mcpToken, 'GET', '/service-orders/empties-to-confirm')->assertOk()
+            ->assertJsonPath('data.0.ready', false);
+    }
+
     public function test_closes_once_nothing_is_pending_and_a_retry_is_recognised(): void
     {
         [$orderId, $cows] = $this->withdrawnService(2);

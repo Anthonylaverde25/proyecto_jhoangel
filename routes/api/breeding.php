@@ -38,6 +38,8 @@ Route::get('/service-orders/busy-bulls', [ServiceOrderIssuanceController::class,
 Route::middleware('permission:breeding.services.view,breeding.diagnosis.view')->group(function (): void {
     // The tacto tray lists and opens the same orders.
     Route::get('/service-orders/pending-tacto-females', [ServiceOrderIssuanceController::class, 'pendingTactoFemales']);
+    // Suggested re-checks of the tacto (empties scanned too early), for the screens and the AI clients.
+    Route::get('/service-orders/empties-to-confirm', [ServiceOrderAiController::class, 'emptiesToConfirm']);
     Route::get('/service-orders', [ServiceOrderController::class, 'index']);
     Route::get('/service-orders/{id}', [ServiceOrderController::class, 'show']);
     Route::get('/batches/{id}/service-orders', [BatchController::class, 'serviceOrders'])->whereNumber('id');

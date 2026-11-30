@@ -185,6 +185,8 @@ final class RecordAiDiagnosesUseCase
                 'gestation_months' => $female['gestation_months'] ?? null,
                 'is_provisional_empty' => (bool) ($female['is_provisional_empty'] ?? false),
                 'current_batch_name' => $female['current_batch_name'] ?? null,
+                'is_empty_to_confirm' => (bool) ($female['is_empty_to_confirm'] ?? false),
+                'empty_confirm_from' => $female['empty_confirm_from'] ?? null,
             ];
         }, $results);
 
