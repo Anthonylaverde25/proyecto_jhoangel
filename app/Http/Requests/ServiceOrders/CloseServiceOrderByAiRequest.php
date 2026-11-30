@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\ServiceOrders;
 
-use App\Application\DTOs\ServiceOrders\CloseServiceOrderByAiDTO;
-use App\Application\DTOs\ServiceOrders\MarkFemalesNotDiagnosedDTO;
+use App\Application\DTOs\ServiceOrders\AiClosingDictationDTO;
 use App\Core\Enums\NotDiagnosedReason;
 use App\Core\Enums\ServiceClosureBullAction;
 use App\Core\Enums\ServiceClosureRemainingFemalesAction;
@@ -30,12 +29,16 @@ class CloseServiceOrderByAiRequest extends FormRequest
             'closing_date' => 'nullable|date_format:Y-m-d|before_or_equal:today',
             'observations' => 'nullable|string|max:1000',
             'not_diagnosed' => 'nullable|array|max:200',
-            'not_diagnosed.*.female_caravan_id' => 'required|integer',
+            'dry_run' => 'nullable|boolean',
+            'not_diagnosed.*.caravan' => 'required|string|max:40',
             'not_diagnosed.*.reason' => ['required', Rule::enum(NotDiagnosedReason::class)],
             'not_diagnosed.*.notes' => 'nullable|string|max:255',
             // Pending vientres stated empty at the closing (with the bulls still in, only here).
             'empties' => 'nullable|array|max:200',
-            'empties.*' => 'integer|distinct',
+            'empties.*' => 'string|max:40',
+            'rest_not_diagnosed_reason' => ['nullable', Rule::enum(NotDiagnosedReason::class)],
+            'pregnant' => 'nullable|array|max:200',
+            'pregnant.*' => 'string|max:40',
             'empties_target_batch_id' => 'nullable|integer',
             'bull_action' => ['nullable', Rule::enum(ServiceClosureBullAction::class)],
             'bull_destination_batch_id' => 'nullable|integer',
@@ -60,27 +63,34 @@ class CloseServiceOrderByAiRequest extends FormRequest
         return (string) ($this->validated('closing_date') ?? date('Y-m-d'));
     }
 
-    public function toDto(int $serviceOrderId, int $companyId, ?int $userId): CloseServiceOrderByAiDTO
+    public function toDto(int $serviceOrderId, int $companyId, ?int $userId): AiClosingDictationDTO
     {
         $observations = $this->validated('observations');
         $int = fn (string $key): ?int => $this->validated($key) !== null ? (int) $this->validated($key) : null;
         $bullAction = $this->validated('bull_action');
         $remaining = $this->validated('remaining_females_action');
 
-        return new CloseServiceOrderByAiDTO(
+        return new AiClosingDictationDTO(
             serviceOrderId: $serviceOrderId,
             companyId: $companyId,
             userId: $userId,
             closingDate: $this->closingDate(),
+            dryRun: filter_var($this->validated('dry_run') ?? false, FILTER_VALIDATE_BOOLEAN),
             observations: is_string($observations) && trim($observations) !== '' ? trim($observations) : null,
-            notDiagnosed: MarkFemalesNotDiagnosedDTO::rowsFromArray((array) ($this->validated('not_diagnosed') ?? [])),
-            emptyFemaleIds: array_values(array_map('intval', (array) ($this->validated('empties') ?? []))),
+            emptyTags: array_values(array_map(static fn ($tag): string => trim((string) $tag), (array) ($this->validated('empties') ?? []))),
+            notDiagnosed: array_values(array_map(static fn (array $row): array => [
+                'tag' => trim((string) $row['caravan']),
+                'reason' => (string) $row['reason'],
+                'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null,
+            ], (array) ($this->validated('not_diagnosed') ?? []))),
             emptiesTargetBatchId: $int('empties_target_batch_id'),
             bullAction: $bullAction !== null ? ServiceClosureBullAction::from((string) $bullAction) : null,
             bullDestinationBatchId: $int('bull_destination_batch_id'),
             scheduledMovementDate: $this->validated('scheduled_movement_date'),
             remainingFemalesAction: $remaining !== null ? ServiceClosureRemainingFemalesAction::from((string) $remaining) : null,
-            remainingFemalesTargetBatchId: $int('remaining_females_target_batch_id')
+            remainingFemalesTargetBatchId: $int('remaining_females_target_batch_id'),
+            restNotDiagnosedReason: $this->validated('rest_not_diagnosed_reason'),
+            pregnantTags: array_values(array_map(static fn ($tag): string => trim((string) $tag), (array) ($this->validated('pregnant') ?? [])))
         );
     }
 }

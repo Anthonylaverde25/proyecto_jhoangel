@@ -60,14 +60,23 @@ final class CloseServiceOrderByAiUseCase
                 userId: $dto->userId,
                 closingDate: $dto->closingDate,
                 roundDate: $dto->closingDate,
-                // Stated empty at the closing, as the screen sends them: the closing decides where they go.
-                diagnoses: array_map(static fn (int $femaleId): RegisterGestationDiagnosisDTO => new RegisterGestationDiagnosisDTO(
-                    caravanId: $femaleId,
-                    serviceOrderId: $dto->serviceOrderId,
-                    isPregnant: false,
-                    diagnosisDate: $dto->closingDate,
-                    userId: $dto->userId
-                ), $dto->emptyFemaleIds),
+                // Stated at the closing, as the screen sends them: the closing decides where the empties go.
+                diagnoses: array_merge(
+                    array_map(static fn (int $femaleId): RegisterGestationDiagnosisDTO => new RegisterGestationDiagnosisDTO(
+                        caravanId: $femaleId,
+                        serviceOrderId: $dto->serviceOrderId,
+                        isPregnant: true,
+                        diagnosisDate: $dto->closingDate,
+                        userId: $dto->userId
+                    ), $dto->pregnantFemaleIds),
+                    array_map(static fn (int $femaleId): RegisterGestationDiagnosisDTO => new RegisterGestationDiagnosisDTO(
+                        caravanId: $femaleId,
+                        serviceOrderId: $dto->serviceOrderId,
+                        isPregnant: false,
+                        diagnosisDate: $dto->closingDate,
+                        userId: $dto->userId
+                    ), $dto->emptyFemaleIds)
+                ),
                 notDiagnosed: $dto->notDiagnosed,
                 emptiesTargetBatchId: $dto->emptiesTargetBatchId,
                 bullAction: $dto->bullAction,
@@ -110,7 +119,9 @@ final class CloseServiceOrderByAiUseCase
             throw ServiceOrderDomainException::domainError('Sólo se decide sobre los vientres no preñados cuando los toros quedan en el lote.');
         }
 
-        if ($dto->bullAction !== null && $dto->bullAction !== ServiceClosureBullAction::STAY && $dto->bullDestinationBatchId === null) {
+        // Leaving now without a batch said, each bull goes back to his origin (the withdrawal refuses
+        // a bull whose origin is unknown); a scheduled transfer needs its batch.
+        if ($dto->bullAction === ServiceClosureBullAction::SCHEDULE && $dto->bullDestinationBatchId === null) {
             throw ServiceOrderDomainException::domainError('Indicá el lote al que van los toros.');
         }
 

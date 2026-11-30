@@ -378,8 +378,9 @@ class AiTactoTest extends McpTestCase
         [$orderId, $cows] = $this->withdrawnService(2);
 
         $pending = $this->closeByAi($orderId)->assertStatus(422);
-        $this->assertStringContainsString('falta el diagnóstico de 2 vientres', (string) $pending->json('message'));
+        $this->assertStringContainsString('Faltan pendientes', (string) $pending->json('message'));
         $this->assertStringContainsString($cows[0]->identification, (string) $pending->json('message'));
+        $this->assertSame([$cows[0]->identification, $cows[1]->identification], $pending->json('data.pending_unnamed'));
 
         $this->dictate($orderId, [
             ['caravan_id' => $cows[0]->id, 'is_pregnant' => true],
@@ -388,13 +389,14 @@ class AiTactoTest extends McpTestCase
 
         $this->closeByAi($orderId)
             ->assertCreated()
-            ->assertJsonPath('data.status', 'SUCCESS')
-            ->assertJsonPath('already_closed', false);
+            ->assertJsonPath('data.closed', true)
+            ->assertJsonPath('data.already_closed', false)
+            ->assertJsonPath('data.after.final_rate', 50);
         $this->assertEqualsWithDelta(50.0, (float) ServiceOrder::find($orderId)->final_pregnancy_rate, 0.01);
         // Nothing said about the empties: they stay in the service batch.
         $this->assertSame($this->rodeo->id, $cows[1]->fresh()->batch_id);
 
-        $this->closeByAi($orderId)->assertOk()->assertJsonPath('already_closed', true);
+        $this->closeByAi($orderId)->assertOk()->assertJsonPath('data.already_closed', true);
         $close = DB::table('ai_client_writes')->where('action', 'service_order.close')->get();
         $this->assertCount(1, $close);
         $this->assertSame(['service_order', $orderId, $this->codeOf($orderId)], [$close[0]->subject_type, (int) $close[0]->subject_id, $close[0]->subject_label]);
@@ -427,7 +429,8 @@ class AiTactoTest extends McpTestCase
 
         $this->closeByAi($orderId)
             ->assertStatus(422)
-            ->assertJsonPath('message', 'Los toros siguen en el lote: indicá si se trasladan ahora, si se programa su traslado o si permanecen.');
+            ->assertJsonPath('data.missing', ['BULLS'])
+            ->assertJsonPath('message', 'No se cerró la orden: Los toros siguen en el lote: falta decidir qué pasa con ellos.');
         $this->assertSame('APPROVED', ServiceOrder::find($orderId)->status);
     }
 
@@ -442,7 +445,7 @@ class AiTactoTest extends McpTestCase
             'bull_action' => 'MOVE_NOW',
             'bull_destination_batch_id' => $this->bullPaddock->id,
             'empties_target_batch_id' => $this->empties->id,
-        ])->assertCreated()->assertJsonPath('data.status', 'SUCCESS')->assertJsonPath('moved_female_count', 1);
+        ])->assertCreated()->assertJsonPath('data.closed', true)->assertJsonPath('data.moved_female_count', 1);
 
         $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
         $this->assertSame('EMPTY', $this->verdictOf($orderId, $cows[1]));
@@ -465,7 +468,7 @@ class AiTactoTest extends McpTestCase
             'bull_action' => 'STAY', 'empties' => [$cows[1]->id], 'remaining_females_action' => 'CONTINUE_SERVICE',
         ])->assertCreated();
 
-        $this->assertNotNull($closed->json('continuation_order.code'));
+        $this->assertNotNull($closed->json('data.continuation_order'));
         $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
         $this->assertSame($this->rodeo->id, $cows[1]->fresh()->batch_id);
     }
@@ -484,7 +487,7 @@ class AiTactoTest extends McpTestCase
             'remaining_females_target_batch_id' => $this->empties->id,
         ])->assertCreated();
 
-        $this->assertNotNull($closed->json('transfer_order.code'));
+        $this->assertNotNull($closed->json('data.transfer_order'));
         $this->assertSame($this->empties->id, $cows[1]->fresh()->batch_id);
     }
 
@@ -492,18 +495,79 @@ class AiTactoTest extends McpTestCase
     {
         [$orderId] = $this->runningService(1);
 
-        $this->closeByAi($orderId, ['bull_action' => 'MOVE_NOW', 'bull_destination_batch_id' => $this->rodeo->id])
-            ->assertStatus(422)
-            ->assertJsonPath('message', 'El lote de destino de los toros no puede ser el lote de servicio.');
-        $this->closeByAi($orderId, ['bull_action' => 'MOVE_NOW'])
-            ->assertStatus(422)
-            ->assertJsonPath('message', 'Indicá el lote al que van los toros.');
+        $refused = $this->closeByAi($orderId, ['bull_action' => 'MOVE_NOW', 'bull_destination_batch_id' => $this->rodeo->id])
+            ->assertStatus(422);
+        // Told together with what is still pending.
+        $this->assertStringContainsString('El lote de destino de los toros no puede ser el lote de servicio.', (string) $refused->json('message'));
+        $this->assertStringContainsString('Faltan pendientes', (string) $refused->json('message'));
         $this->closeByAi($orderId, [
             'bull_action' => 'STAY', 'remaining_females_action' => 'MOVE_OUT',
             'remaining_females_target_batch_id' => $this->empties->id, 'empties_target_batch_id' => $this->empties->id,
         ])->assertStatus(422);
 
         $this->assertSame('APPROVED', ServiceOrder::find($orderId)->status);
+    }
+
+    public function test_the_closing_is_checked_first_with_tags_said_by_their_number(): void
+    {
+        [$orderId, $cows, $bull] = $this->runningService(3, numbered: true);
+        $this->dictate($orderId, [['caravan_id' => $cows[0]->id, 'is_pregnant' => true]])->assertCreated();
+
+        // Only one pending named, and nothing said about the bull: the check tells what is missing.
+        $checked = $this->closeByAi($orderId, ['dry_run' => true, 'empties' => [$this->numberOf($cows[1])]])->assertOk();
+        $checked->assertJsonPath('data.closed', false);
+        $checked->assertJsonPath('data.resolved.0.identification', $cows[1]->identification);
+        $checked->assertJsonPath('data.pending_unnamed', [$cows[2]->identification]);
+        $checked->assertJsonPath('data.missing', ['PENDING', 'BULLS']);
+        // The bull would go back to the batch he came from.
+        $checked->assertJsonPath('data.bulls.0.identification', $bull->identification);
+        $checked->assertJsonPath('data.bulls.0.source', 'ORIGIN');
+        $checked->assertJsonPath('data.bulls.0.destination_batch_name', 'Torada Tacto IA');
+
+        // Everything said: the check runs the closing and rolls it back.
+        $ready = $this->closeByAi($orderId, ['dry_run' => true, 'bull_action' => 'MOVE_NOW',
+            'empties' => [$this->numberOf($cows[1])],
+            'not_diagnosed' => [['caravan' => $this->numberOf($cows[2]), 'reason' => 'NOT_FOUND']],
+        ])->assertOk();
+        $ready->assertJsonPath('data.ready', true);
+        $ready->assertJsonPath('data.after.pregnant', 1);
+        $ready->assertJsonPath('data.after.empty', 1);
+        $ready->assertJsonPath('data.after.not_diagnosed', 1);
+        $this->assertSame('APPROVED', ServiceOrder::find($orderId)->status);
+        $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
+
+        // Recording takes the full tags only; with them it closes and the bull goes back to his origin.
+        $this->closeByAi($orderId, ['bull_action' => 'MOVE_NOW', 'empties' => [$this->numberOf($cows[1])],
+            'not_diagnosed' => [['caravan' => $cows[2]->identification, 'reason' => 'NOT_FOUND']],
+        ])->assertStatus(422);
+        $this->closeByAi($orderId, ['bull_action' => 'MOVE_NOW', 'empties' => [$cows[1]->identification],
+            'not_diagnosed' => [['caravan' => $cows[2]->identification, 'reason' => 'NOT_FOUND']],
+        ])->assertCreated()->assertJsonPath('data.closed', true);
+        $this->assertSame('SUCCESS', ServiceOrder::find($orderId)->status);
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
+    }
+
+    public function test_pregnant_vientres_said_at_the_closing_are_recorded_with_it(): void
+    {
+        [$orderId, $cows] = $this->withdrawnService(2, numbered: true);
+
+        $this->closeByAi($orderId, ['dry_run' => true, 'pregnant' => [$this->numberOf($cows[0])], 'empties' => [$this->numberOf($cows[1])]])
+            ->assertOk()->assertJsonPath('data.ready', true)->assertJsonPath('data.after.pregnant', 1);
+        $this->closeByAi($orderId, ['pregnant' => [$cows[0]->identification], 'empties' => [$cows[1]->identification]])
+            ->assertCreated()->assertJsonPath('data.after.final_rate', 50);
+        $this->assertSame('PREGNANT', $this->verdictOf($orderId, $cows[0]));
+    }
+
+    public function test_the_rest_not_found_covers_every_pending_vientre_not_named(): void
+    {
+        [$orderId, $cows] = $this->withdrawnService(3, numbered: true);
+
+        $this->closeByAi($orderId, ['dry_run' => true, 'empties' => [$this->numberOf($cows[0])], 'rest_not_diagnosed_reason' => 'NOT_FOUND'])
+            ->assertOk()
+            ->assertJsonPath('data.ready', true)
+            ->assertJsonPath('data.pending_unnamed', [])
+            ->assertJsonPath('data.after.not_diagnosed', 2)
+            ->assertJsonPath('data.resolved.1.said', 'resto');
     }
 
     public function test_an_order_without_bulls_takes_no_bull_decision(): void
@@ -564,9 +628,24 @@ class AiTactoTest extends McpTestCase
         return $this->callWith($this->mcpToken, 'POST', '/service-orders/ai-diagnoses', $body);
     }
 
-    /** @param array<string, mixed> $decisions */
+    /** @param array<string, mixed> $decisions vientres by id (tests) or tag (as an AI client sends them) */
     private function closeByAi(int $orderId, array $decisions = []): TestResponse
     {
+        $tag = static fn ($value): string => is_int($value) ? (string) Caravan::find($value)->identification : (string) $value;
+        if (isset($decisions['empties'])) {
+            $decisions['empties'] = array_map($tag, $decisions['empties']);
+        }
+        if (isset($decisions['not_diagnosed'])) {
+            $decisions['not_diagnosed'] = array_map(static function (array $row) use ($tag): array {
+                if (isset($row['female_caravan_id'])) {
+                    $row['caravan'] = $tag((int) $row['female_caravan_id']);
+                    unset($row['female_caravan_id']);
+                }
+
+                return $row;
+            }, $decisions['not_diagnosed']);
+        }
+
         return $this->callWith($this->mcpToken, 'POST', "/service-orders/{$orderId}/ai-close", $decisions);
     }
 

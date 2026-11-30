@@ -6,7 +6,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Application\Services\AiClientWriteJournal;
 use App\Application\Services\AiWriteSubjects;
-use App\Application\UseCases\ServiceOrders\CloseServiceOrderByAiUseCase;
+use App\Application\UseCases\ServiceOrders\CloseServiceOrderByDictationUseCase;
 use App\Application\UseCases\ServiceOrders\ListEmptiesToConfirmUseCase;
 use App\Application\UseCases\ServiceOrders\PreviewServiceOrderClosingUseCase;
 use App\Application\UseCases\ServiceOrders\RecordAiDiagnosesUseCase;
@@ -17,7 +17,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\ServiceOrders\CloseServiceOrderByAiRequest;
 use App\Http\Requests\ServiceOrders\RecordAiDiagnosesRequest;
 use App\Http\Requests\ServiceOrders\WithdrawBullsByAiRequest;
-use App\Http\Resources\ServiceOrderResource;
 use App\Http\Support\AiClientOriginResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,7 +29,7 @@ class ServiceOrderAiController extends Controller
 {
     public function __construct(
         private readonly RecordAiDiagnosesUseCase $recordDiagnoses,
-        private readonly CloseServiceOrderByAiUseCase $closeOrder,
+        private readonly CloseServiceOrderByDictationUseCase $closeByDictation,
         private readonly PreviewServiceOrderClosingUseCase $previewClosing,
         private readonly AiClientWriteJournal $journal,
         private readonly AiClientOriginResolver $origins,
@@ -136,31 +135,42 @@ class ServiceOrderAiController extends Controller
         }
     }
 
-    /** Closes the order with the decisions the user stated. */
+    /**
+     * Closes the order with the decisions the user stated, by caravan tag as said. `dry_run`
+     * answers what is missing (pending vientres nobody named, the bulls) or what the closing would
+     * do; recording with something missing or in doubt closes nothing (422).
+     */
     public function close(CloseServiceOrderByAiRequest $request, int $id): JsonResponse
     {
         $userId = $request->user()?->id !== null ? (int) $request->user()->id : null;
 
         try {
-            $result = $this->journal->within(
-                $this->origins->resolve($request),
-                AiWriteAction::SERVICE_ORDER_CLOSE,
-                fn (): array => ($this->closeOrder)($request->toDto($id, (int) $request->header('X-Company-ID'), $userId)),
-                AiWriteSubjects::serviceOrderClose(...),
-            );
+            $dto = $request->toDto($id, (int) $request->header('X-Company-ID'), $userId);
+            $outcome = $dto->dryRun
+                ? ($this->closeByDictation)($dto)
+                : $this->journal->within(
+                    $this->origins->resolve($request),
+                    AiWriteAction::SERVICE_ORDER_CLOSE,
+                    fn (): array => ($this->closeByDictation)($dto),
+                    static fn (array $outcome): array => $outcome['result'] !== null ? AiWriteSubjects::serviceOrderClose($outcome['result']) : [],
+                );
         } catch (ServiceOrderDomainException $e) {
             return $this->domainError($e);
         }
 
-        $reference = static fn ($order): ?array => $order !== null ? ['id' => $order->getId(), 'code' => $order->getCode()] : null;
+        $answer = $outcome['answer'];
+        if (!$dto->dryRun && !$answer['closed']) {
+            $reasons = array_merge(
+                array_column($answer['problems'] ?? [], 'message'),
+                ($answer['pending_unnamed'] ?? []) !== [] ? ['Faltan pendientes: ' . implode(', ', $answer['pending_unnamed']) . '.'] : [],
+                in_array('BULLS', $answer['missing'] ?? [], true) ? ['Los toros siguen en el lote: falta decidir qué pasa con ellos.'] : [],
+                in_array('BULL_DESTINATION', $answer['missing'] ?? [], true) ? ['Falta el lote al que van los toros.'] : [],
+            );
 
-        return response()->json([
-            'data' => new ServiceOrderResource($result['order']),
-            'already_closed' => $result['already_closed'],
-            'continuation_order' => $reference($result['continuation_order']),
-            'transfer_order' => $reference($result['transfer_order']),
-            'moved_female_count' => count($result['moved_female_ids']),
-        ], $result['already_closed'] ? 200 : 201);
+            return response()->json(['message' => 'No se cerró la orden: ' . implode(' ', $reasons), 'data' => $answer], 422);
+        }
+
+        return response()->json(['data' => $answer], !$dto->dryRun && !($answer['already_closed'] ?? false) ? 201 : 200);
     }
 
     private function domainError(ServiceOrderDomainException $e): JsonResponse
