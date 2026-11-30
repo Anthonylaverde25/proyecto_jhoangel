@@ -10,11 +10,13 @@ use App\Application\UseCases\ServiceOrders\CloseServiceOrderByAiUseCase;
 use App\Application\UseCases\ServiceOrders\ListEmptiesToConfirmUseCase;
 use App\Application\UseCases\ServiceOrders\PreviewServiceOrderClosingUseCase;
 use App\Application\UseCases\ServiceOrders\RecordAiDiagnosesUseCase;
+use App\Application\UseCases\ServiceOrders\WithdrawBullsByAiUseCase;
 use App\Core\Enums\AiWriteAction;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ServiceOrders\CloseServiceOrderByAiRequest;
 use App\Http\Requests\ServiceOrders\RecordAiDiagnosesRequest;
+use App\Http\Requests\ServiceOrders\WithdrawBullsByAiRequest;
 use App\Http\Resources\ServiceOrderResource;
 use App\Http\Support\AiClientOriginResolver;
 use Illuminate\Http\JsonResponse;
@@ -33,6 +35,7 @@ class ServiceOrderAiController extends Controller
         private readonly AiClientWriteJournal $journal,
         private readonly AiClientOriginResolver $origins,
         private readonly ListEmptiesToConfirmUseCase $emptiesToConfirm,
+        private readonly WithdrawBullsByAiUseCase $withdrawBulls,
     ) {
     }
 
@@ -63,6 +66,39 @@ class ServiceOrderAiController extends Controller
         if (!$dto->dryRun && !$answer['recorded']) {
             return response()->json([
                 'message' => 'No se registró ningún tacto: ' . implode(' ', array_column($answer['problems'], 'message')),
+                'data' => $answer,
+            ], 422);
+        }
+
+        return response()->json(['data' => $answer], $dto->dryRun ? 200 : 201);
+    }
+
+    /**
+     * "Sacamos los toros": the whole torada leaves, each bull to the batch said or back to his
+     * origin; the order stays open for the tacto. `dry_run` answers what it would do, writing
+     * nothing; a bull without a known destination is a problem (422 when recording).
+     */
+    public function withdrawBulls(WithdrawBullsByAiRequest $request): JsonResponse
+    {
+        $userId = $request->user()?->id !== null ? (int) $request->user()->id : null;
+
+        try {
+            $dto = $request->toDto((int) $request->header('X-Company-ID'), $userId);
+            $answer = $dto->dryRun
+                ? ($this->withdrawBulls)($dto)
+                : $this->journal->within(
+                    $this->origins->resolve($request),
+                    AiWriteAction::BULLS_WITHDRAW,
+                    fn (): array => ($this->withdrawBulls)($dto),
+                    AiWriteSubjects::bullsWithdraw(...),
+                );
+        } catch (ServiceOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        if (!$dto->dryRun && !$answer['recorded']) {
+            return response()->json([
+                'message' => 'No se retiraron los toros: ' . implode(' ', array_column($answer['problems'], 'message')),
                 'data' => $answer,
             ], 422);
         }

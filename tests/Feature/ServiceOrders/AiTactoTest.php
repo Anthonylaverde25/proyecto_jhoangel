@@ -326,6 +326,53 @@ class AiTactoTest extends McpTestCase
             ->assertJsonPath('data.0.ready', false);
     }
 
+    public function test_withdrawing_the_bulls_suggests_their_origin_and_writes_nothing_while_checking(): void
+    {
+        [$orderId, , $bull] = $this->runningService(1);
+
+        // The bull alone tells the order; he came from the bull paddock, so he goes back there.
+        $this->withdraw(['bull' => $bull->identification, 'dry_run' => true])->assertOk()
+            ->assertJsonPath('data.recorded', false)
+            ->assertJsonPath('data.code', $this->codeOf($orderId))
+            ->assertJsonPath('data.problems', [])
+            ->assertJsonPath('data.bulls.0.identification', $bull->identification)
+            ->assertJsonPath('data.bulls.0.source', 'ORIGIN')
+            ->assertJsonPath('data.bulls.0.destination_batch_name', 'Torada Tacto IA')
+            ->assertJsonPath('data.suggested_diagnosis_date', $this->day(45));
+
+        $this->assertSame('APPROVED', ServiceOrder::find($orderId)->status);
+        $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
+        $this->assertSame(0, DB::table('ai_client_writes')->where('action', 'service_order.bulls_withdraw')->count());
+    }
+
+    public function test_withdrawing_the_bulls_to_a_batch_said_keeps_the_order_open_for_the_tacto(): void
+    {
+        [$orderId, , $bull] = $this->runningService(1);
+
+        $this->withdraw(['service_order_id' => $orderId, 'destination_batch_id' => $this->empties->id])->assertCreated()
+            ->assertJsonPath('data.recorded', true)
+            ->assertJsonPath('data.bulls.0.source', 'FOR_ALL');
+
+        $this->assertSame('BULLS_WITHDRAWN', ServiceOrder::find($orderId)->status);
+        $this->assertSame($this->empties->id, $bull->fresh()->batch_id);
+        $this->assertSame(1, DB::table('ai_client_writes')->where('action', 'service_order.bulls_withdraw')->count());
+
+        // A second call finds nothing to withdraw.
+        $this->withdraw(['service_order_id' => $orderId])->assertStatus(422)
+            ->assertJsonPath('message', fn (string $message): bool => str_contains($message, 'ya se retiraron'));
+    }
+
+    public function test_a_bull_cannot_stay_in_the_service_batch(): void
+    {
+        [$orderId, , $bull] = $this->runningService(1);
+
+        $this->withdraw(['service_order_id' => $orderId, 'bull_destinations' => [
+            ['bull' => $bull->identification, 'destination_batch_id' => $this->rodeo->id],
+        ]])->assertStatus(422)->assertJsonPath('data.problems.0.kind', 'NEEDS_DESTINATION');
+
+        $this->assertSame('APPROVED', ServiceOrder::find($orderId)->status);
+    }
+
     public function test_closes_once_nothing_is_pending_and_a_retry_is_recognised(): void
     {
         [$orderId, $cows] = $this->withdrawnService(2);
@@ -503,6 +550,12 @@ class AiTactoTest extends McpTestCase
         }, $diagnoses);
 
         return $this->send(['service_order_id' => $orderId, 'diagnoses' => $byTag]);
+    }
+
+    /** @param array<string, mixed> $body */
+    private function withdraw(array $body): TestResponse
+    {
+        return $this->callWith($this->mcpToken, 'POST', '/service-orders/ai-withdraw-bulls', $body);
     }
 
     /** @param array<string, mixed> $body */

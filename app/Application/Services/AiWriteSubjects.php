@@ -132,6 +132,32 @@ final class AiWriteSubjects
     }
 
     /**
+     * The withdrawn torada, on its service order: the day and where each bull went.
+     *
+     * @param array<string, mixed> $answer
+     * @return list<AiWriteSubject>
+     */
+    public static function bullsWithdraw(array $answer): array
+    {
+        if (!($answer['recorded'] ?? false)) {
+            return [];
+        }
+
+        $moves = array_map(
+            static fn (array $bull): string => "{$bull['identification']} a {$bull['destination_batch_name']}",
+            $answer['bulls']
+        );
+
+        return [new AiWriteSubject(
+            AiWriteSubject::SERVICE_ORDER,
+            (int) $answer['order_id'],
+            (string) $answer['code'],
+            sprintf('Toros retirados el %s · %s', self::day((string) $answer['withdrawal_date']), implode(', ', $moves)),
+            ['withdrawal_date' => $answer['withdrawal_date'], 'bulls' => $answer['bulls']],
+        )];
+    }
+
+    /**
      * @param array{order: ServiceOrderEntity, already_closed: bool, continuation_order: ?ServiceOrderEntity, transfer_order: ?TransferOrderEntity, moved_female_ids: int[]} $result
      *
      * @return list<AiWriteSubject>

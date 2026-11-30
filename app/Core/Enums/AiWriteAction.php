@@ -15,6 +15,7 @@ enum AiWriteAction: string
     case TASK_UPDATE = 'task.update';
     case TACTO_DIAGNOSE = 'tacto.diagnose';
     case SERVICE_ORDER_CLOSE = 'service_order.close';
+    case BULLS_WITHDRAW = 'service_order.bulls_withdraw';
     case ENTRY_DTE_LOAD = 'entry_dte.load';
     case ENTRY_DTE_CORRECT = 'entry_dte.correct';
     case ENTRY_RECEIVE = 'entry.receive';
@@ -31,6 +32,7 @@ enum AiWriteAction: string
             self::TASK_UPDATE => 'Tarea editada',
             self::TACTO_DIAGNOSE => 'Tacto',
             self::SERVICE_ORDER_CLOSE => 'Cierre de orden de servicio',
+            self::BULLS_WITHDRAW => 'Retiro de toros',
             self::ENTRY_DTE_LOAD => 'DTE de ingreso',
             self::ENTRY_DTE_CORRECT => 'Corrección de cabezas del DTE',
             self::ENTRY_RECEIVE => 'Recepción de hacienda',
