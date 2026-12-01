@@ -105,7 +105,7 @@ final class ConfirmPaternitiesUseCase
                     continue;
                 }
 
-                $sire = $this->sireCheck->check($fatherId, $calf['birth_date'], $confirmation->calfId);
+                $sire = $this->sireCheck->check($fatherId, $calf['birth_date'], $confirmation->calfId, $companyId);
                 if ($sire['refusal'] !== null) {
                     $errors[$fatherField] = [$sire['refusal']];
                     continue;

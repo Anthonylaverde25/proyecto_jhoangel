@@ -690,15 +690,28 @@ class PedigreeLineageTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertJsonStructure([
-            'caravan' => ['id', 'identification', 'category', 'sex'],
-            'inbreeding' => ['fx', 'risk', 'risk_label', 'is_exogamous', 'common_ancestors', 'zootechnical_verdict'],
-            'tree' => ['father', 'mother', 'pgs', 'pgd', 'mgs', 'mgd', 'pps', 'ppd', 'pms', 'pmd', 'mps', 'mpd', 'mms', 'mmd'],
-            'offspring',
+            'animal' => [
+                'id', 'identification', 'label', 'is_tagged', 'sex', 'birth_date',
+                'breed', 'category', 'subcategory', 'status', 'in_herd',
+                'death_date', 'exit_date', 'exit_order_code', 'batch_id', 'batch_name', 'farm_name',
+            ],
+            'ancestors',
+            'bloodline' => [
+                'sire_status', 'sire_identification_method', 'has_cross_company_parent',
+                'paternal_line', 'maternal_line', 'founders',
+                'known_blood_pct', 'unknown_origin_pct', 'breed_composition',
+            ],
+            'inbreeding' => ['f', 'risk', 'risk_label', 'field_action', 'is_lower_bound', 'common_ancestors'],
+            'completeness' => ['by_generation', 'known_by_generation', 'possible_by_generation', 'max_depth_known', 'index_5g'],
+            'pending_paternity',
         ]);
 
-        $this->assertEquals('CALF-TEST-01', $response->json('caravan.identification'));
-        $this->assertEquals('SIRE-TEST-01', $response->json('tree.father.identification'));
-        $this->assertEquals('DAM-TEST-01', $response->json('tree.mother.identification'));
+        $this->assertEquals('CALF-TEST-01', $response->json('animal.identification'));
+        $this->assertEquals(0.0, $response->json('inbreeding.f'));
+        $this->assertEquals('NONE', $response->json('inbreeding.risk'));
+        $ancestors = collect($response->json('ancestors'))->keyBy('position');
+        $this->assertEquals('SIRE-TEST-01', $ancestors['S']['identification']);
+        $this->assertEquals('DAM-TEST-01', $ancestors['D']['identification']);
     }
 
     private function wean(\App\Application\DTOs\WeanCaravanDTO $dto): int

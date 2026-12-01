@@ -37,7 +37,16 @@ return new class extends Migration
             $table->unique(['gestation_id', 'semen_sire_id'], 'uq_gs_gestation_semen_sire');
         });
 
-        Schema::table('caravan_lineage', function (Blueprint $table) {
+        if (!$isSqlite) {
+            Schema::table('caravan_lineage', function (Blueprint $table) {
+                $table->dropForeign(['father_id']);
+            });
+        }
+
+        Schema::table('caravan_lineage', function (Blueprint $table) use ($isSqlite) {
+            if (!$isSqlite) {
+                $table->foreign('father_id')->references('id')->on('caravans')->restrictOnDelete();
+            }
             $table->foreignId('semen_sire_id')
                 ->nullable()
                 ->after('father_id')
@@ -65,12 +74,19 @@ return new class extends Migration
             DB::statement('ALTER TABLE caravan_lineage DROP CHECK chk_lineage_at_most_one_sire');
         }
 
-        Schema::table('caravan_lineage', function (Blueprint $table) use ($isSqlite) {
-            if (!$isSqlite) {
+        if (!$isSqlite) {
+            Schema::table('caravan_lineage', function (Blueprint $table) {
+                $table->dropForeign(['father_id']);
                 $table->dropForeign(['semen_sire_id']);
-            }
+            });
+        }
+
+        Schema::table('caravan_lineage', function (Blueprint $table) use ($isSqlite) {
             $table->dropIndex('idx_lineage_semen_sire');
             $table->dropColumn('semen_sire_id');
+            if (!$isSqlite) {
+                $table->foreign('father_id')->references('id')->on('caravans')->nullOnDelete();
+            }
         });
 
         if (!$isSqlite) {

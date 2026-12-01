@@ -21,8 +21,6 @@ use App\Http\Requests\Caravans\UpsertCaravanRequest;
 use App\Http\Requests\Caravans\RecordCaravanWeightRequest;
 use App\Http\Requests\Caravans\BulkStoreCaravanRequest;
 use App\Http\Requests\Caravans\BulkRecordWeightRequest;
-use App\Application\UseCases\Caravans\GetCaravanPedigreeUseCase;
-use App\Http\Resources\CaravanPedigreeResource;
 use App\Application\DTOs\BulkTransferCaravansDTO;
 use App\Http\Requests\Caravans\BulkTransferCaravansRequest;
 use App\Application\UseCases\Caravans\BulkTransferCaravansUseCase;
@@ -39,24 +37,11 @@ class CaravanController extends Controller
         private readonly \App\Application\UseCases\Caravans\RegisterGestationLossUseCase $registerGestationLoss,
         private readonly \App\Application\UseCases\Caravans\RegisterGestationDiagnosisUseCase $registerGestationDiagnosis,
         private readonly \App\Application\UseCases\Caravans\BulkRegisterGestationDiagnosisUseCase $bulkRegisterGestationDiagnosis,
-        private readonly GetCaravanPedigreeUseCase $getCaravanPedigree,
         private readonly BulkTransferCaravansUseCase $bulkTransferCaravans,
         private readonly PaginateCaravansSummaryUseCase $paginateCaravansSummary
     ) {
     }
 
-
-    /**
-     * Devuelve el análisis de pedigree 3G y consanguinidad de una caravana específica.
-     */
-    public function pedigree(int $id): JsonResponse
-    {
-        $data = ($this->getCaravanPedigree)($id);
-
-        return response()->json(
-            new CaravanPedigreeResource($data)
-        );
-    }
 
     /**
      * One animal's record by id. 404 when it does not exist or belongs to another company.

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Application\Services\Paternity;
 
+use App\Core\Interfaces\ICompanyContext;
 use App\Core\Interfaces\IPaternityRepository;
+use App\Core\Interfaces\IPedigreeRepository;
 use App\Core\Services\ConceptionWindow;
 use App\Core\Services\SireEligibility;
 
@@ -17,7 +19,9 @@ final class SireCheck
 {
     public function __construct(
         private readonly IPaternityRepository $repository,
-        private readonly SireEligibility $eligibility
+        private readonly SireEligibility $eligibility,
+        private readonly ?IPedigreeRepository $pedigreeRepository = null,
+        private readonly ?ICompanyContext $companyContext = null,
     ) {
     }
 
@@ -25,10 +29,24 @@ final class SireCheck
      * @return array{refusal: ?string, notice: ?string} why he cannot be the father, or what the
      *         user should know when he can (castrated after the conception)
      */
-    public function check(int $fatherId, string $calfBirthDate, ?int $calfId = null): array
+    public function check(int $fatherId, string $calfBirthDate, ?int $calfId = null, ?int $companyId = null): array
     {
         if ($calfId !== null && $fatherId === $calfId) {
             return ['refusal' => 'La cría no puede ser su propio padre.', 'notice' => null];
+        }
+
+        if ($calfId !== null && $this->pedigreeRepository !== null) {
+            $resolvedCompanyId = $companyId ?? $this->companyContext?->getCompanyId();
+            if ($resolvedCompanyId !== null) {
+                $this->pedigreeRepository->flushCache($resolvedCompanyId);
+                $graph = $this->pedigreeRepository->graphForCompany($resolvedCompanyId);
+                if ($graph->wouldCreateCycle("caravan:{$calfId}", "caravan:{$fatherId}")) {
+                    return [
+                        'refusal' => 'Ciclo genealógico inválido: el padre elegido es descendiente de la cría.',
+                        'notice' => null,
+                    ];
+                }
+            }
         }
 
         $male = $this->repository->findSireFacts([$fatherId])[$fatherId] ?? null;

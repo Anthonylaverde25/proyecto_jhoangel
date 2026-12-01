@@ -351,6 +351,16 @@ class EloquentCaravanRepository implements ICaravanRepository
         if ($criteria->sort === CaravanSummaryCriteria::SORT_RECENT) {
             $query->orderByDesc('batch_assigned_at')->orderByDesc('id');
         } else {
+            if ($term !== '') {
+                $upperTerm = mb_strtoupper($term);
+                $query->orderByRaw('CASE WHEN UPPER(TRIM(identification)) = ? THEN 0 ELSE 1 END', [$upperTerm]);
+                if ($compact !== '') {
+                    $query->orderByRaw(
+                        "CASE WHEN REPLACE(REPLACE(REPLACE(REPLACE(UPPER(identification), '-', ''), '_', ''), ' ', ''), '.', '') = ? THEN 0 ELSE 1 END",
+                        [$compact]
+                    );
+                }
+            }
             // Untagged calves go last (portable across MySQL and SQLite).
             $query->orderByRaw('identification IS NULL')->orderBy('identification');
         }

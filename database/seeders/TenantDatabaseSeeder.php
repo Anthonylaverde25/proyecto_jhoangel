@@ -72,6 +72,8 @@ class TenantDatabaseSeeder extends Seeder
             RodeoDemoServicesSeeder::class,
             // The entry order of the sample ING-03 sheet (image ing03_12), ready to scan.
             EntryOrderSampleSheetSeeder::class,
+            // Genetic traceability scenario (0-3 generations, natural + AI + SG1 + pending paternity + 7 risk levels).
+            GeneticTraceabilityTestSeeder::class,
         ]);
     }
 }
