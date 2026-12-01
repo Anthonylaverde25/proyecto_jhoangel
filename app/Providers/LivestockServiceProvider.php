@@ -10,6 +10,7 @@ use App\Core\Interfaces\IBatchOverviewRepository;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\IBatchTypeRepository;
 use App\Core\Interfaces\IBirthOrderRepository;
+use App\Core\Interfaces\ICalvingProgressRepository;
 use App\Core\Interfaces\IBreedRepository;
 use App\Core\Interfaces\IBreedingEligibilityRepository;
 use App\Core\Interfaces\ICaravanCastrationRepository;
@@ -50,6 +51,7 @@ use App\Infrastructure\Persistence\EloquentBatchOverviewRepository;
 use App\Infrastructure\Persistence\EloquentBatchRepository;
 use App\Infrastructure\Persistence\EloquentBatchTypeRepository;
 use App\Infrastructure\Persistence\EloquentBirthOrderRepository;
+use App\Infrastructure\Persistence\DatabaseCalvingProgressRepository;
 use App\Infrastructure\Persistence\EloquentBreedRepository;
 use App\Infrastructure\Persistence\EloquentBreedingEligibilityRepository;
 use App\Infrastructure\Persistence\EloquentCaravanCastrationRepository;
@@ -100,6 +102,7 @@ final class LivestockServiceProvider extends ServiceProvider
         IBatchRepository::class => EloquentBatchRepository::class,
         IBatchTypeRepository::class => EloquentBatchTypeRepository::class,
         IBirthOrderRepository::class => EloquentBirthOrderRepository::class,
+        ICalvingProgressRepository::class => DatabaseCalvingProgressRepository::class,
         IBreedRepository::class => EloquentBreedRepository::class,
         IBreedingEligibilityRepository::class => EloquentBreedingEligibilityRepository::class,
         ICaravanCastrationRepository::class => EloquentCaravanCastrationRepository::class,

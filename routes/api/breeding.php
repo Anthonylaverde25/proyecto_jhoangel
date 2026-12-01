@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\BatchController;
 use App\Http\Controllers\Api\BirthController;
 use App\Http\Controllers\Api\BirthOrderAiController;
 use App\Http\Controllers\Api\BirthOrderController;
+use App\Http\Controllers\Api\CalvingProgressController;
 use App\Http\Controllers\Api\CaravanController;
 use App\Http\Controllers\Api\ImportOCRGestationController;
 use App\Http\Controllers\Api\ObtainPar01OrderController;
@@ -117,6 +118,7 @@ Route::middleware('permission:breeding.births.view')->group(function (): void {
     Route::get('/birth-orders/mothers-in-open-service', [BirthOrderController::class, 'mothersInOpenService']);
     Route::get('/birth-orders/{id}', [BirthOrderController::class, 'show'])->whereNumber('id');
     Route::get('/caravans/births-history', [BirthController::class, 'index']);
+    Route::get('/calving-progress', CalvingProgressController::class);
     Route::get('/paternity/pending', [PaternityController::class, 'pending']);
     Route::get('/batches/{id}/gestating-caravans', [CaravanController::class, 'gestatingByBatch']);
 });
