@@ -563,7 +563,8 @@ final class WhatsAppChannelTest extends McpTestCase
                 int $companyId,
                 string $companyName,
                 array $messages,
-                string $appBaseUrl
+                string $appBaseUrl,
+                ?array $confirmedAction = null
             ): array {
                 $this->calls[] = [
                     'token' => $token,
@@ -572,6 +573,7 @@ final class WhatsAppChannelTest extends McpTestCase
                     'company_name' => $companyName,
                     'messages' => $messages,
                     'app_base_url' => $appBaseUrl,
+                    'confirmed_action' => $confirmedAction,
                 ];
 
                 if ($this->responder !== null) {
@@ -673,6 +675,81 @@ final class WhatsAppChannelTest extends McpTestCase
         }
 
         return $response;
+    }
+
+    public function test_confirmar_sends_back_exactly_the_write_the_buttons_stood_for(): void
+    {
+        $action = ['tool' => 'registrar_aborto', 'arguments' => ['modo' => 'registrar', 'abortos' => [['caravana' => '1056']]]];
+        $this->assistantResponder = static fn (): array => [
+            'text' => '',
+            'confirmation' => 'Voy a registrar el aborto de RX-1056.',
+            'pending_action' => $action,
+            'tools_used' => ['registrar_aborto', 'pedir_confirmacion'],
+            'grounded' => true,
+        ];
+        $this->postSignedWebhook($this->textWebhookPayload('wamid.pa.1', 'la 1056 abortó'))->assertOk();
+        $this->assertSame($action, WhatsAppMessage::query()->where('direction', 'out')->latest('id')->value('pending_action'));
+
+        $this->assistantResponder = null;
+        $this->postSignedWebhook($this->buttonReplyWebhookPayload('wamid.pa.2', 'confirm', 'Confirmar'))->assertOk();
+
+        // The stored write went back as is, and it is consumed: nothing pending remains.
+        $this->assertSame($action, end($this->assistantCalls)['confirmed_action']);
+        $this->assertSame(0, WhatsAppMessage::query()->whereNotNull('pending_action')->count());
+    }
+
+    public function test_any_other_answer_drops_the_pending_write(): void
+    {
+        $this->assistantResponder = static fn (): array => [
+            'text' => '',
+            'confirmation' => 'Voy a registrar el aborto de RX-1056.',
+            'pending_action' => ['tool' => 'registrar_aborto', 'arguments' => ['modo' => 'registrar']],
+            'tools_used' => ['pedir_confirmacion'],
+            'grounded' => true,
+        ];
+        $this->postSignedWebhook($this->textWebhookPayload('wamid.pb.1', 'la 1056 abortó'))->assertOk();
+
+        $this->assistantResponder = null;
+        $this->postSignedWebhook($this->textWebhookPayload('wamid.pb.2', 'esperá, la 1056 no'))->assertOk();
+        $this->assertNull(end($this->assistantCalls)['confirmed_action']);
+
+        // A late tap on the old button finds nothing to run.
+        $this->postSignedWebhook($this->buttonReplyWebhookPayload('wamid.pb.3', 'confirm', 'Confirmar'))->assertOk();
+        $this->assertNull(end($this->assistantCalls)['confirmed_action']);
+    }
+
+    public function test_a_plain_yes_right_after_the_buttons_confirms_too(): void
+    {
+        $action = ['actions' => [['tool' => 'registrar_aborto', 'arguments' => ['modo' => 'registrar']]]];
+        $this->assistantResponder = static fn (): array => [
+            'text' => '',
+            'confirmation' => 'Voy a registrar el aborto de RX-1056.',
+            'pending_action' => $action,
+            'tools_used' => ['pedir_confirmacion'],
+            'grounded' => true,
+        ];
+        $this->postSignedWebhook($this->textWebhookPayload('wamid.pc.1', 'la 1056 abortó'))->assertOk();
+
+        $this->assistantResponder = null;
+        $this->postSignedWebhook($this->textWebhookPayload('wamid.pc.2', 'Sí, dale'))->assertOk();
+        $this->assertSame($action, end($this->assistantCalls)['confirmed_action']);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buttonReplyWebhookPayload(string $wamid, string $id, string $title): array
+    {
+        $payload = $this->textWebhookPayload($wamid, $title);
+        $payload['entry'][0]['changes'][0]['value']['messages'][0] = [
+            'from' => self::ADMIN_WA_ID,
+            'id' => $wamid,
+            'timestamp' => (string) time(),
+            'type' => 'interactive',
+            'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => $id, 'title' => $title]],
+        ];
+
+        return $payload;
     }
 
     /**

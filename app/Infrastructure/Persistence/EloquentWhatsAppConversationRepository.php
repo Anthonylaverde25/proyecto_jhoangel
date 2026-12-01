@@ -82,7 +82,8 @@ final class EloquentWhatsAppConversationRepository implements IWhatsAppConversat
         ?int $companyId,
         string $kind,
         string $body,
-        ?string $wamid
+        ?string $wamid,
+        ?array $pendingAction = null
     ): void {
         WhatsAppMessage::query()->create([
             'whatsapp_conversation_id' => $conversationId,
@@ -92,7 +93,28 @@ final class EloquentWhatsAppConversationRepository implements IWhatsAppConversat
             'kind' => $kind,
             'body' => $body,
             'status' => WhatsAppMessageRecord::STATUS_SENT,
+            'pending_action' => $pendingAction,
         ]);
+    }
+
+    public function takePendingAction(int $conversationId): ?array
+    {
+        $last = WhatsAppMessage::query()
+            ->where('whatsapp_conversation_id', $conversationId)
+            ->where('direction', WhatsAppMessageRecord::DIRECTION_OUT)
+            ->orderByDesc('id')
+            ->first();
+
+        $action = $last !== null && $last->kind === InboundWhatsAppMessage::KIND_BUTTON && is_array($last->pending_action)
+            ? $last->pending_action
+            : null;
+
+        WhatsAppMessage::query()
+            ->where('whatsapp_conversation_id', $conversationId)
+            ->whereNotNull('pending_action')
+            ->update(['pending_action' => null]);
+
+        return $action !== null && $action !== [] ? $action : null;
     }
 
     public function findMessage(int $messageId): ?WhatsAppMessageRecord

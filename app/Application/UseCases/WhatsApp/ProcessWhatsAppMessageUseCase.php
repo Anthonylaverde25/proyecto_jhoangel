@@ -23,6 +23,7 @@ use App\Core\Interfaces\IWhatsAppGateway;
 use App\Core\ValueObjects\CaravanTagRead;
 use App\Core\ValueObjects\InboundWhatsAppMessage;
 use App\Core\ValueObjects\WhatsAppMessageRecord;
+use App\Core\Services\WhatsAppConfirmationReply;
 use DateTimeImmutable;
 
 /**
@@ -198,7 +199,12 @@ final class ProcessWhatsAppMessageUseCase
             ['role' => 'user', 'content' => $userContent],
         ];
 
-        $turnReply = $this->runTurnWithCompanyToken($conversation, $company, $messages, $now);
+        // A confirmation's write is consumed by whatever comes next: run as stored on the Confirmar
+        // button or a plain yes, dropped on anything else, so it is never rebuilt nor recorded later.
+        $pendingAction = $this->conversations->takePendingAction($conversation->getId());
+        $confirmedAction = WhatsAppConfirmationReply::confirms($targetMessage->kind, $targetMessage->body) ? $pendingAction : null;
+
+        $turnReply = $this->runTurnWithCompanyToken($conversation, $company, $messages, $now, $confirmedAction);
 
         $this->deliverAssistantReply(
             $conversation,
@@ -297,7 +303,8 @@ final class ProcessWhatsAppMessageUseCase
         WhatsAppConversationEntity $conversation,
         CompanyEntity $company,
         array $messages,
-        DateTimeImmutable $now
+        DateTimeImmutable $now,
+        ?array $confirmedAction = null
     ): array {
         $companyId = (int) $company->getId();
         $connectionDays = (int) config('whatsapp.tokens.connection_days', 180);
@@ -334,7 +341,8 @@ final class ProcessWhatsAppMessageUseCase
                 companyId: $companyId,
                 companyName: $company->getName(),
                 messages: $messages,
-                appBaseUrl: (string) config('whatsapp.app_base_url', 'http://localhost:3000')
+                appBaseUrl: (string) config('whatsapp.app_base_url', 'http://localhost:3000'),
+                confirmedAction: $confirmedAction
             );
         } finally {
             $this->mcpConnections->swapAccessToken($connectionId, null, $connectionExpiresAt);
@@ -415,7 +423,8 @@ final class ProcessWhatsAppMessageUseCase
                 $companyId,
                 InboundWhatsAppMessage::KIND_BUTTON,
                 $buttonBody,
-                $outWamid
+                $outWamid,
+                is_array($turnReply['pending_action'] ?? null) ? $turnReply['pending_action'] : null
             );
         } else {
             $headerBlock = $transcriptionLine !== null ? "{$header}\n{$transcriptionLine}" : $header;

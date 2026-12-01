@@ -30,6 +30,7 @@ class WhatsAppMessage extends Model
         'tools_used',
         'grounded',
         'meta_timestamp',
+        'pending_action',
     ];
 
     protected function casts(): array
@@ -39,6 +40,7 @@ class WhatsAppMessage extends Model
             'tools_used' => 'array',
             'grounded' => 'boolean',
             'meta_timestamp' => 'datetime',
+            'pending_action' => 'array',
         ];
     }
 

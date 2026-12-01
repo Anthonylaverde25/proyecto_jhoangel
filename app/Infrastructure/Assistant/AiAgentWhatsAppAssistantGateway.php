@@ -21,7 +21,8 @@ final class AiAgentWhatsAppAssistantGateway implements IWhatsAppAssistantGateway
         int $companyId,
         string $companyName,
         array $messages,
-        string $appBaseUrl
+        string $appBaseUrl,
+        ?array $confirmedAction = null
     ): array {
         $baseUrl = rtrim((string) config('services.ai_agent.url'), '/');
         $timeout = (int) config('services.ai_agent.assistant_timeout', 120);
@@ -39,6 +40,7 @@ final class AiAgentWhatsAppAssistantGateway implements IWhatsAppAssistantGateway
                     'company_name' => $companyName,
                     'messages' => $messages,
                     'app_base_url' => $appBaseUrl,
+                    'confirmed_action' => $confirmedAction,
                 ]);
         } catch (ConnectionException $e) {
             Log::error('[AiAgentWhatsAppAssistantGateway] ai-agent unreachable', [
@@ -74,6 +76,8 @@ final class AiAgentWhatsAppAssistantGateway implements IWhatsAppAssistantGateway
             'confirmation' => isset($data['confirmation']) && is_string($data['confirmation']) && $data['confirmation'] !== ''
                 ? $data['confirmation']
                 : null,
+            // Opaque to api-laravel: kept with the button message and sent back on Confirmar as it came.
+            'pending_action' => is_array($data['pending_action'] ?? null) && $data['pending_action'] !== [] ? $data['pending_action'] : null,
             'tools_used' => $toolsUsed,
             'grounded' => (bool) ($data['grounded'] ?? false),
         ];

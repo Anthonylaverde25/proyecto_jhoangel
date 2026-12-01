@@ -19,7 +19,17 @@ interface IWhatsAppConversationRepository
     /** @return int|null the new message id, or null when Meta already delivered this wamid */
     public function recordInbound(int $conversationId, InboundWhatsAppMessage $message): ?int;
 
-    public function recordOutbound(int $conversationId, ?int $companyId, string $kind, string $body, ?string $wamid): void;
+    /** @param array<string, mixed>|null $pendingAction the write(s) behind a confirmation, as the ai-agent stored them */
+    public function recordOutbound(int $conversationId, ?int $companyId, string $kind, string $body, ?string $wamid, ?array $pendingAction = null): void;
+
+    /**
+     * The write a confirmation is waiting for: that of the conversation's last outbound message, only if it
+     * is the button message that asked for it. Every pending write of the conversation is cleared, so an old
+     * button never records anything later.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function takePendingAction(int $conversationId): ?array;
 
     public function findMessage(int $messageId): ?WhatsAppMessageRecord;
 

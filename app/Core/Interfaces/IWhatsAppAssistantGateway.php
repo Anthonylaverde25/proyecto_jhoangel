@@ -11,7 +11,8 @@ interface IWhatsAppAssistantGateway
 {
     /**
      * @param list<array{role: string, content: string}> $messages history plus the current message
-     * @return array{text: string, confirmation: ?string, tools_used: list<string>, grounded: bool}
+     * @param array<string, mixed>|null $confirmedAction the write(s) the user confirmed: run as stored
+     * @return array{text: string, confirmation: ?string, pending_action: ?array<string, mixed>, tools_used: list<string>, grounded: bool}
      *
      * @throws AssistantUnavailableException
      */
@@ -21,6 +22,7 @@ interface IWhatsAppAssistantGateway
         int $companyId,
         string $companyName,
         array $messages,
-        string $appBaseUrl
+        string $appBaseUrl,
+        ?array $confirmedAction = null
     ): array;
 }
