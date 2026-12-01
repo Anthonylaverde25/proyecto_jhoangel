@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\ServiceOrderAiController;
 use App\Http\Controllers\Api\ServiceOrderController;
 use App\Http\Controllers\Api\ServiceOrderInseminationController;
 use App\Http\Controllers\Api\ServiceOrderIssuanceController;
+use App\Http\Controllers\Api\ServiceOrderWhatsAppShareController;
 use App\Http\Controllers\Api\VoidServiceOrderController;
 use App\Http\Controllers\Api\WeaningDeviationController;
 use App\Http\Controllers\Api\WeaningOrderController;
@@ -42,6 +43,7 @@ Route::middleware('permission:breeding.services.view,breeding.diagnosis.view')->
     Route::get('/service-orders/empties-to-confirm', [ServiceOrderAiController::class, 'emptiesToConfirm']);
     Route::get('/service-orders', [ServiceOrderController::class, 'index']);
     Route::get('/service-orders/{id}', [ServiceOrderController::class, 'show']);
+    Route::get('/service-orders/{id}/whatsapp-share', ServiceOrderWhatsAppShareController::class)->whereNumber('id');
     Route::get('/batches/{id}/service-orders', [BatchController::class, 'serviceOrders'])->whereNumber('id');
 });
 

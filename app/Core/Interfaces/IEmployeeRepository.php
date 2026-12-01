@@ -18,4 +18,7 @@ interface IEmployeeRepository
      * @return list<EmployeeEntity>
      */
     public function listForCompany(int $companyId): array;
+
+    /** Finds one staff member scoped strictly to the given company. */
+    public function findForCompany(int $employeeId, int $companyId): ?EmployeeEntity;
 }

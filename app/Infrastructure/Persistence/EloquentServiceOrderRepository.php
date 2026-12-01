@@ -1136,19 +1136,22 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
                 'caravan_gestations.gestation_months',
             ]);
 
-        $confirmedSires = DB::table('gestation_sires as gs')
-            ->leftJoin('caravans as c', 'c.id', '=', 'gs.sire_id')
-            ->leftJoin('semen_sires as ss', 'ss.id', '=', 'gs.semen_sire_id')
-            ->whereIn('gs.gestation_id', $rows->pluck('gestation_id')->filter()->all())
-            ->where('gs.is_confirmed', true)
-            ->get([
-                'gs.gestation_id',
-                'gs.sire_id',
-                'gs.semen_sire_id',
-                'c.identification as caravan_identification',
-                'ss.name as semen_sire_name',
-            ])
-            ->keyBy('gestation_id');
+        $gestationIds = $rows->pluck('gestation_id')->filter()->all();
+        $confirmedSires = $gestationIds === []
+            ? collect()
+            : DB::table('gestation_sires as gs')
+                ->leftJoin('caravans as c', 'c.id', '=', 'gs.sire_id')
+                ->leftJoin('semen_sires as ss', 'ss.id', '=', 'gs.semen_sire_id')
+                ->whereIn('gs.gestation_id', $gestationIds)
+                ->where('gs.is_confirmed', true)
+                ->get([
+                    'gs.gestation_id',
+                    'gs.sire_id',
+                    'gs.semen_sire_id',
+                    'c.identification as caravan_identification',
+                    'ss.name as semen_sire_name',
+                ])
+                ->keyBy('gestation_id');
 
         $females = [];
         foreach ($rows as $row) {
@@ -1192,5 +1195,65 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         }
 
         return ['rounds' => $roundsOut, 'females' => $females];
+    }
+
+    public function findWhatsAppShareContext(int $orderId, int $companyId): ?array
+    {
+        $order = ServiceOrder::withoutGlobalScopes()
+            ->with([
+                'batch.farm',
+                'males' => fn ($q) => $q->withoutGlobalScopes()->with('breedRelation')->orderBy('caravans.identification'),
+                'females' => fn ($q) => $q->withoutGlobalScopes()->orderBy('caravans.identification'),
+            ])
+            ->where('id', $orderId)
+            ->where('company_id', $companyId)
+            ->first();
+
+        if ($order === null) {
+            return null;
+        }
+
+        $bulls = $order->males->map(static fn (Caravan $male): array => [
+            'id' => (int) $male->id,
+            'identification' => (string) ($male->identification ?? "#{$male->id}"),
+            'breed' => $male->breedRelation?->name,
+            'status' => (string) ($male->pivot->status ?? 'ACTIVE'),
+        ])->values()->all();
+
+        $females = $order->females->map(static fn (Caravan $female): array => [
+            'id' => (int) $female->id,
+            'identification' => (string) ($female->identification ?? "#{$female->id}"),
+            'assigned_male_caravan_id' => $female->pivot->assigned_male_caravan_id !== null
+                ? (int) $female->pivot->assigned_male_caravan_id
+                : null,
+            'exposed_from' => $female->pivot->exposed_from !== null
+                ? substr((string) $female->pivot->exposed_from, 0, 10)
+                : null,
+            'exposed_until' => $female->pivot->exposed_until !== null
+                ? substr((string) $female->pivot->exposed_until, 0, 10)
+                : null,
+        ])->values()->all();
+
+        $dateStr = static fn (mixed $value): ?string => $value instanceof \DateTimeInterface
+            ? $value->format('Y-m-d')
+            : ($value !== null && $value !== '' ? substr((string) $value, 0, 10) : null);
+
+        return [
+            'id' => (int) $order->id,
+            'code' => (string) $order->code,
+            'status' => (string) $order->status,
+            'service_method' => (string) ($order->service_method ?? 'NATURAL'),
+            'service_type' => (string) ($order->service_type ?? 'single'),
+            'is_controlled_service' => (bool) ($order->is_controlled_service ?? false),
+            'batch_name' => (string) ($order->batch?->name ?? "Lote #{$order->batch_id}"),
+            'farm_name' => $order->batch?->farm?->name,
+            'planned_start_date' => $dateStr($order->planned_start_date) ?? '',
+            'planned_end_date' => $dateStr($order->planned_end_date),
+            'actual_start_date' => $dateStr($order->actual_start_date),
+            'actual_end_date' => $dateStr($order->actual_end_date),
+            'observations' => $order->observations !== null ? (string) $order->observations : null,
+            'bulls' => $bulls,
+            'females' => $females,
+        ];
     }
 }

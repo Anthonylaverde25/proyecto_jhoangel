@@ -342,4 +342,28 @@ interface IServiceOrderRepository
      * @return array{rounds: list<array<string, mixed>>, females: list<array<string, mixed>>}
      */
     public function getDiagnosisDetail(int $orderId, int $companyId): array;
+
+    /**
+     * Flat read model of one service order (batch, farm, bulls with breed/status, females and
+     * controlled sire assignments) for building an outbound WhatsApp summary.
+     *
+     * @return array{
+     *   id: int,
+     *   code: string,
+     *   status: string,
+     *   service_method: string,
+     *   service_type: string,
+     *   is_controlled_service: bool,
+     *   batch_name: string,
+     *   farm_name: ?string,
+     *   planned_start_date: string,
+     *   planned_end_date: ?string,
+     *   actual_start_date: ?string,
+     *   actual_end_date: ?string,
+     *   observations: ?string,
+     *   bulls: list<array{id: int, identification: string, breed: ?string, status: string}>,
+     *   females: list<array{id: int, identification: string, assigned_male_caravan_id: ?int, exposed_from: ?string, exposed_until: ?string}>
+     * }|null
+     */
+    public function findWhatsAppShareContext(int $orderId, int $companyId): ?array;
 }

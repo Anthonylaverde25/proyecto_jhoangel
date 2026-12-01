@@ -56,4 +56,37 @@ final class DatabaseEmployeeRepository implements IEmployeeRepository
             ->values()
             ->all();
     }
+
+    public function findForCompany(int $employeeId, int $companyId): ?EmployeeEntity
+    {
+        $row = DB::table('employees')
+            ->leftJoin('company_user', 'company_user.employee_id', '=', 'employees.id')
+            ->leftJoin('users', 'users.id', '=', 'company_user.user_id')
+            ->leftJoin('roles', 'roles.id', '=', 'company_user.role_id')
+            ->where('employees.id', $employeeId)
+            ->where('employees.company_id', $companyId)
+            ->first([
+                'employees.id',
+                'employees.company_id',
+                'employees.first_name',
+                'employees.last_name',
+                'employees.phone',
+                'users.email as access_email',
+                'roles.code as access_role',
+            ]);
+
+        if ($row === null) {
+            return null;
+        }
+
+        return new EmployeeEntity(
+            id: (int) $row->id,
+            companyId: (int) $row->company_id,
+            firstName: (string) $row->first_name,
+            lastName: (string) $row->last_name,
+            phone: (string) $row->phone,
+            accessEmail: $row->access_email !== null ? (string) $row->access_email : null,
+            accessRole: $row->access_role !== null ? SystemRole::from((string) $row->access_role) : null,
+        );
+    }
 }
