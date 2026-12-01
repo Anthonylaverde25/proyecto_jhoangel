@@ -223,7 +223,7 @@ interface ICaravanRepository
      * Every female of the company in possession with a current gestation, as the candidates a
      * dictated tag is matched against (AI births).
      *
-     * @return list<array{identification: string, caravan_id: int, batch_name: ?string, due_date: ?string}>
+     * @return list<array{identification: string, caravan_id: int, batch_name: ?string, due_date: ?string, category_code: ?string, category_name: ?string}>
      */
     public function findGestatingTagCandidates(int $companyId): array;
 

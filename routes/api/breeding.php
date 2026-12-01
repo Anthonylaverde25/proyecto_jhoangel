@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\AbortionAiController;
 use App\Http\Controllers\Api\BatchController;
 use App\Http\Controllers\Api\BirthController;
 use App\Http\Controllers\Api\BirthOrderAiController;
@@ -107,6 +108,8 @@ Route::middleware('permission:breeding.diagnosis.write')->group(function (): voi
     Route::post('/caravans/{id}/gestation-diagnosis', [CaravanController::class, 'registerGestationDiagnosis']);
     Route::post('/caravans/{id}/gestation-loss', [CaravanController::class, 'gestationLoss']);
     Route::post('/caravans/{id}/abortion', [CaravanController::class, 'abortion']);
+    // Abortions from an AI client (see RestrictMcpTokenScope), each female by her tag as said.
+    Route::post('/caravans/ai-abortions', AbortionAiController::class);
     Route::post('/caravans/import-gestation-ocr', ImportOCRGestationController::class);
 });
 

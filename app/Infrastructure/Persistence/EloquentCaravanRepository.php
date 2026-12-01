@@ -813,17 +813,19 @@ class EloquentCaravanRepository implements ICaravanRepository
     public function findGestatingTagCandidates(int $companyId): array
     {
         return Caravan::inPossession()
-            ->with(['batch:id,name', 'gestations' => fn ($q) => $q->where('is_current', true)])
+            ->with(['batch:id,name', 'categoryRelation:id,code,name', 'gestations' => fn ($q) => $q->where('is_current', true)])
             ->where('caravans.company_id', $companyId)
             ->where('caravans.sex', AnimalSex::FEMALE->value)
             ->whereNotNull('caravans.identification')
             ->whereHas('gestations', fn ($q) => $q->where('is_current', true))
-            ->get(['caravans.id', 'caravans.identification', 'caravans.batch_id'])
+            ->get(['caravans.id', 'caravans.identification', 'caravans.batch_id', 'caravans.category_id'])
             ->map(static fn (Caravan $c): array => [
                 'identification' => (string) $c->identification,
                 'caravan_id' => (int) $c->id,
                 'batch_name' => $c->batch?->name,
                 'due_date' => $c->gestations->first()?->estimated_due_date?->format('Y-m-d'),
+                'category_code' => $c->categoryRelation?->code,
+                'category_name' => $c->categoryRelation?->name,
             ])
             ->values()
             ->all();

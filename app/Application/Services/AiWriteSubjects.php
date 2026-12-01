@@ -301,6 +301,27 @@ final class AiWriteSubjects
         ), $answer['results']);
     }
 
+    /**
+     * One subject per female whose abortion was registered now, with the "pasa a vaca" decision.
+     *
+     * @param array{recorded: bool, results: list<array<string, mixed>>} $answer
+     * @return list<AiWriteSubject>
+     */
+    public static function abortions(array $answer): array
+    {
+        if (!$answer['recorded']) {
+            return [];
+        }
+
+        return array_map(static fn (array $result): AiWriteSubject => new AiWriteSubject(
+            AiWriteSubject::CARAVAN,
+            (int) $result['caravan_id'],
+            (string) $result['identification'],
+            sprintf('Aborto el %s%s', self::day((string) $result['aborted_on']), $result['becomes_cow'] === true ? ' · pasa a vaca' : ''),
+            $result,
+        ), $answer['results']);
+    }
+
     private static function kg(float $weight): string
     {
         return rtrim(rtrim(number_format($weight, 2, ',', '.'), '0'), ',');
