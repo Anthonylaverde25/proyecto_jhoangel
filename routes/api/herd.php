@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\ProcessIng01Controller;
 use App\Http\Controllers\Api\RecordAiWeighingController;
 use App\Http\Controllers\Api\RegisterNewCaravansController;
 use App\Http\Controllers\Api\ResolveCact01SourceBatchController;
+use App\Http\Controllers\Api\TagCalvesAiController;
 use App\Http\Controllers\Api\TagCalvesController;
 use App\Http\Controllers\Api\WeighingOrderController;
 use App\Http\Controllers\Api\WeighingTypeController;
@@ -80,6 +81,8 @@ Route::middleware('permission:herd.animals.write')->group(function (): void {
     Route::post('/caravans/import', ImportCaravansController::class);
     Route::post('/caravans/register-new', RegisterNewCaravansController::class);
     Route::post('/caravans/tag', [TagCalvesController::class, 'store']);
+    // The calves an AI client tags, each told by its mother (see RestrictMcpTokenScope).
+    Route::post('/caravans/ai-tag-calves', TagCalvesAiController::class);
     Route::post('/caravans/deaths', [DeathController::class, 'store']);
     // The only death registration open to an AI client (see RestrictMcpTokenScope): one caravan.
     Route::post('/caravans/{id}/ai-death', [DeathController::class, 'storeFromAi'])->whereNumber('id');

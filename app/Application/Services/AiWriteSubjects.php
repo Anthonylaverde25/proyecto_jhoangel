@@ -280,6 +280,27 @@ final class AiWriteSubjects
         }, $answer['results']);
     }
 
+    /**
+     * One subject per calf tagged now: the calf, by its new tag.
+     *
+     * @param array{recorded: bool, tagged_at: string, results: list<array<string, mixed>>} $answer
+     * @return list<AiWriteSubject>
+     */
+    public static function calfTags(array $answer): array
+    {
+        if (!$answer['recorded']) {
+            return [];
+        }
+
+        return array_map(static fn (array $result): AiWriteSubject => new AiWriteSubject(
+            AiWriteSubject::CARAVAN,
+            (int) $result['calf_id'],
+            (string) $result['tag'],
+            sprintf('Caravaneada %s · %s el %s', $result['tag'], $result['calf_label'], self::day($answer['tagged_at'])),
+            $result + ['tagged_at' => $answer['tagged_at']],
+        ), $answer['results']);
+    }
+
     private static function kg(float $weight): string
     {
         return rtrim(rtrim(number_format($weight, 2, ',', '.'), '0'), ',');
