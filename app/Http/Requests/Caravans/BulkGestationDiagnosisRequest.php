@@ -29,7 +29,7 @@ class BulkGestationDiagnosisRequest extends FormRequest
             'diagnoses.*.service_order_id'    => 'required|integer|exists:service_orders,id',
             'diagnoses.*.is_pregnant'         => 'required|boolean',
             'diagnoses.*.gestation_stage'     => 'nullable|string|in:head,body,tail',
-            'diagnoses.*.gestation_months'    => 'nullable|numeric|min:0|max:9.5',
+            'diagnoses.*.gestation_months'    => 'nullable|numeric|min:0.5|max:9.5',
             'diagnoses.*.diagnosis_date'             => 'required|date_format:Y-m-d',
             'diagnoses.*.empty_destination_batch_id' => 'nullable|integer|exists:batches,id',
         ];

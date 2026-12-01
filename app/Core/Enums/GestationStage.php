@@ -10,6 +10,15 @@ enum GestationStage: string
     case BODY = 'body';
     case TAIL = 'tail';
 
+    /** Months of gestation a tacto can tell: from half a month to just before calving. */
+    public const MIN_MONTHS = 0.5;
+    public const MAX_MONTHS = 9.5;
+
+    public static function monthsInRange(float $months): bool
+    {
+        return $months >= self::MIN_MONTHS && $months <= self::MAX_MONTHS;
+    }
+
     /**
      * Determine the gestation stage from the approximate months.
      */

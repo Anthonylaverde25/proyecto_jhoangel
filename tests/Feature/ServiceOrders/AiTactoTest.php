@@ -218,6 +218,68 @@ class AiTactoTest extends McpTestCase
         $response->assertJsonPath('data.results.0.identification', $cows[2]->identification);
     }
 
+    public function test_the_rest_pregnant_covers_every_vientre_still_unchecked(): void
+    {
+        [$orderId, $cows] = $this->withdrawnService(4, numbered: true);
+        $this->dictate($orderId, [['caravan_id' => $cows[0]->id, 'is_pregnant' => false]])->assertCreated();
+
+        // "La 2 vacía, el resto preñadas": checked first, the order told by the tag.
+        $body = ['rest_pregnant' => true, 'diagnoses' => [['caravan' => $cows[1]->identification, 'is_pregnant' => false]]];
+        $this->send(['dry_run' => true] + $body)->assertOk()
+            ->assertJsonPath('data.problems', [])
+            ->assertJsonPath('data.orders.0.dictated', 3)
+            ->assertJsonPath('data.orders.0.rest', 2)
+            ->assertJsonPath('data.orders.0.pregnant', 2)
+            ->assertJsonPath('data.results.1.match', 'REST');
+        $this->assertSame('UNCHECKED', $this->verdictOf($orderId, $cows[2]));
+
+        $this->send($body)->assertCreated()->assertJsonPath('data.orders.0.summary.unchecked', 0);
+
+        // The empty recorded before is not swept in: only the vientres still sin tactar.
+        $this->assertSame('EMPTY', $this->verdictOf($orderId, $cows[0]));
+        $this->assertSame('EMPTY', $this->verdictOf($orderId, $cows[1]));
+        $this->assertSame('PREGNANT', $this->verdictOf($orderId, $cows[2]));
+        $this->assertSame('PREGNANT', $this->verdictOf($orderId, $cows[3]));
+    }
+
+    public function test_the_rest_pregnant_alone_asks_the_batch_when_several_tactos_are_open(): void
+    {
+        [$orderId, $cows] = $this->withdrawnService(3);
+
+        // The seeded tenant has other open tactos: "el resto" alone could be any of them.
+        $this->send(['dry_run' => true, 'rest_pregnant' => true])->assertOk()
+            ->assertJsonPath('data.problems.0.kind', 'REST_NEEDS_ORDER')
+            ->assertJsonPath('data.results', []);
+
+        $this->send(['service_order_id' => $orderId, 'rest_pregnant' => true])->assertCreated()
+            ->assertJsonPath('data.orders.0.code', $this->codeOf($orderId))
+            ->assertJsonPath('data.orders.0.rest', 3);
+
+        $this->assertSame('PREGNANT', $this->verdictOf($orderId, $cows[2]));
+    }
+
+    public function test_months_a_tacto_cannot_tell_are_asked_back_not_rounded(): void
+    {
+        [$orderId, $cows] = $this->withdrawnService(2);
+        $body = ['service_order_id' => $orderId, 'diagnoses' => [
+            ['caravan' => $cows[0]->identification, 'is_pregnant' => true, 'gestation_months' => 0.3],
+            ['caravan' => $cows[1]->identification, 'is_pregnant' => true, 'gestation_months' => 3],
+        ]];
+
+        $this->send(['dry_run' => true] + $body)->assertOk()
+            ->assertJsonPath('data.problems.0.kind', 'MONTHS_OUT_OF_RANGE')
+            ->assertJsonPath('data.problems.0.said', $cows[0]->identification)
+            ->assertJsonPath('data.results.0.identification', $cows[1]->identification);
+
+        $this->send($body)->assertStatus(422)->assertJsonPath('data.problems.0.kind', 'MONTHS_OUT_OF_RANGE');
+        $this->assertSame('UNCHECKED', $this->verdictOf($orderId, $cows[1]));
+    }
+
+    public function test_a_dictation_needs_a_vientre_or_the_rest(): void
+    {
+        $this->send(['diagnoses' => []])->assertStatus(422)->assertJsonValidationErrors('diagnoses');
+    }
+
     public function test_a_rule_refused_while_checking_is_a_problem_of_that_row(): void
     {
         [$orderId, $cows] = $this->withdrawnService(2, numbered: true);

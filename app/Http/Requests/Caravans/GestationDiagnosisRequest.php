@@ -27,7 +27,7 @@ class GestationDiagnosisRequest extends FormRequest
             'service_order_id'  => 'required|integer|exists:service_orders,id',
             'is_pregnant'       => 'required|boolean',
             'gestation_stage'   => 'nullable|string|in:head,body,tail',
-            'gestation_months'  => 'nullable|numeric|min:0|max:9.5',
+            'gestation_months'  => 'nullable|numeric|min:0.5|max:9.5',
             'diagnosis_date'    => 'required|date_format:Y-m-d',
             'empty_destination_batch_id' => 'nullable|integer|exists:batches,id',
         ];

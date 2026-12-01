@@ -7,6 +7,7 @@ namespace App\Application\DTOs\ServiceOrders;
 /**
  * Tacto verdicts dictated to an AI client, all on the same round day. The order is optional: each
  * tag tells it. `dryRun` checks everything the recording would do and writes nothing.
+ * `restPregnant` adds every vientre of the order still sin tactar as pregnant ("el resto preñadas").
  */
 final readonly class RecordAiDiagnosesDTO
 {
@@ -19,7 +20,8 @@ final readonly class RecordAiDiagnosesDTO
         public ?int $userId,
         public string $diagnosisDate,
         public bool $dryRun,
-        public array $diagnoses
+        public array $diagnoses,
+        public bool $restPregnant = false
     ) {
     }
 }

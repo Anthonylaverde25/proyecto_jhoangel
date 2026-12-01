@@ -27,6 +27,10 @@ use Throwable;
  *
  * An empty may leave the service batch to the batch the user named; with the bulls still in, that
  * is the only way to record her (she ends her service there). A verdict already recorded that day is not recorded again, so a retried call adds no re-check.
+ *
+ * "El resto preñadas" (`restPregnant`) adds as pregnant every vientre of the order still sin tactar
+ * that the dictation did not name: the order is the one named, or the only one the dictated tags
+ * (or the open tactos) belong to. It is worked out again when recording, from what is pending then.
  */
 final class RecordAiDiagnosesUseCase
 {
@@ -42,6 +46,12 @@ final class RecordAiDiagnosesUseCase
     public const REJECTED = 'REJECTED';
     /** An empty still with the bulls: recorded only if she leaves the batch. */
     public const EMPTY_NEEDS_EXIT = 'EMPTY_NEEDS_EXIT';
+    /** "El resto preñadas" over dictated tags of several orders, or several open tactos. */
+    public const REST_NEEDS_ORDER = 'REST_NEEDS_ORDER';
+    /** Months a tacto cannot tell (outside 0.5–9.5): asked back, never rounded into the range. */
+    public const MONTHS_OUT_OF_RANGE = 'MONTHS_OUT_OF_RANGE';
+    /** How a vientre covered by "el resto" was matched. */
+    public const MATCH_REST = 'REST';
 
     public function __construct(
         private readonly TactoTagResolver $tags,
@@ -60,6 +70,13 @@ final class RecordAiDiagnosesUseCase
     {
         $scope = $this->tags->scope($dto->companyId, $dto->serviceOrderId);
         ['resolved' => $resolved, 'problems' => $problems] = $this->tags->resolve($dto->diagnoses, $scope, $dto->dryRun);
+        if ($dto->restPregnant) {
+            [$rest, $restProblem] = $this->rest($dto, $scope['in_scope'], $resolved, $problems);
+            array_push($resolved, ...$rest);
+            if ($restProblem !== null) {
+                $problems[] = $restProblem;
+            }
+        }
 
         // Recording takes only a list the user already confirmed: a tag in doubt stops it before any write.
         if (!$dto->dryRun && $problems !== []) {
@@ -70,6 +87,22 @@ final class RecordAiDiagnosesUseCase
         try {
             $results = [];
             foreach ($resolved as $item) {
+                $months = $item['row']['gestation_months'];
+                if ($item['row']['is_pregnant'] && $months !== null && !GestationStage::monthsInRange($months)) {
+                    $problems[] = [
+                        'said' => $item['row']['tag'],
+                        'kind' => self::MONTHS_OUT_OF_RANGE,
+                        'message' => sprintf(
+                            '%s: %s meses no es una gestación que mida el tacto (va de %s a %s). ¿Cuántos meses tiene?',
+                            $item['candidate']['identification'],
+                            str_replace('.', ',', (string) $months),
+                            str_replace('.', ',', (string) GestationStage::MIN_MONTHS),
+                            str_replace('.', ',', (string) GestationStage::MAX_MONTHS)
+                        ),
+                        'options' => [],
+                    ];
+                    continue;
+                }
                 try {
                     $results[] = DB::transaction(fn (): array => $this->recordOne($dto, $item));
                 } catch (DomainException $e) {
@@ -143,6 +176,68 @@ final class RecordAiDiagnosesUseCase
         return $warning !== null ? $result + ['conception_warning' => $warning['message']] : $result;
     }
 
+    /**
+     * Every vientre still sin tactar of the order "el resto" refers to, not named in the dictation
+     * (nor offered as an option to a tag in doubt), as a pregnant row. Provisional empties are not
+     * sin tactar: they are re-checked one by one.
+     *
+     * @param list<array<string, mixed>> $inScope
+     * @param list<array{row: array<string, mixed>, candidate: array<string, mixed>, match: string}> $resolved
+     * @param list<array<string, mixed>> $problems
+     * @return array{0: list<array{row: array<string, mixed>, candidate: array<string, mixed>, match: string}>, 1: ?array<string, mixed>}
+     */
+    private function rest(RecordAiDiagnosesDTO $dto, array $inScope, array $resolved, array $problems): array
+    {
+        $orderIds = $dto->serviceOrderId !== null
+            ? [$dto->serviceOrderId]
+            : array_values(array_unique(array_map(static fn (array $i): int => (int) $i['candidate']['order_id'], $resolved)));
+        if ($orderIds === []) {
+            $orderIds = array_values(array_unique(array_map(static fn (array $c): int => (int) $c['order_id'], $inScope)));
+        }
+
+        if (count($orderIds) !== 1) {
+            $codes = array_values(array_unique(array_map(
+                static fn (array $c): string => $c['order_code'] . ' · ' . ($c['batch_name'] ?? 'sin lote'),
+                array_filter($inScope, static fn (array $c): bool => in_array((int) $c['order_id'], $orderIds, true))
+            )));
+
+            return [[], [
+                'said' => 'el resto',
+                'kind' => self::REST_NEEDS_ORDER,
+                'message' => '«El resto» puede ser de más de una orden (' . implode(', ', $codes) . '): ¿de qué lote?',
+                'options' => [],
+            ]];
+        }
+
+        $named = array_map(static fn (array $i): int => (int) $i['candidate']['caravan_id'], $resolved);
+        $offered = array_map(static fn (array $o): string => (string) $o['identification'], array_merge(...array_column($problems, 'options')));
+
+        $rest = [];
+        foreach ($inScope as $candidate) {
+            if ((int) $candidate['order_id'] !== $orderIds[0]
+                || $candidate['female']['reproductive_status'] !== FemaleReproductiveVerdict::UNCHECKED->value
+                // Not inseminated in an AI order: never served, so never swept in as pregnant.
+                || ($candidate['female']['is_not_inseminated'] ?? false) === true
+                || in_array((int) $candidate['caravan_id'], $named, true)
+                || in_array($candidate['identification'], $offered, true)) {
+                continue;
+            }
+            $rest[] = [
+                'row' => [
+                    'tag' => $candidate['identification'],
+                    'is_pregnant' => true,
+                    'gestation_stage' => null,
+                    'gestation_months' => null,
+                    'empty_destination_batch_id' => null,
+                ],
+                'candidate' => $candidate,
+                'match' => self::MATCH_REST,
+            ];
+        }
+
+        return [$rest, null];
+    }
+
     /** @param array<string, mixed> $before */
     private function effectOf(array $before): string
     {
@@ -199,6 +294,7 @@ final class RecordAiDiagnosesUseCase
                 'batch_name' => $detail['batch_name'],
                 'status' => $detail['status'],
                 'dictated' => count($rows),
+                'rest' => count(array_filter($rows, static fn (array $r): bool => $r['match'] === self::MATCH_REST)),
                 'pregnant' => count(array_filter($rows, static fn (array $r): bool => $r['verdict'] === FemaleReproductiveVerdict::PREGNANT->value)),
                 'empty' => count(array_filter($rows, static fn (array $r): bool => $r['verdict'] === FemaleReproductiveVerdict::EMPTY->value)),
                 'summary' => $detail['summary'],
