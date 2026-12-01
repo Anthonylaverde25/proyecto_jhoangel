@@ -45,6 +45,7 @@ final class RestrictMcpTokenScope
             'api/entry-orders/*/ai-dtes',
             'api/entry-orders/*/ai-receive',
             'api/entry-orders/*/ai-identify',
+            'api/birth-orders/ai-births',
         ],
         'PUT' => ['api/entry-orders/*/dtes/*/ai-document'],
         'PATCH' => ['api/tasks/*/ai', 'api/entry-orders/*/dtes/*/ai-head-count'],

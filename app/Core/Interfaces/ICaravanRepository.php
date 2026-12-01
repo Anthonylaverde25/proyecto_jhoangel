@@ -220,6 +220,14 @@ interface ICaravanRepository
     public function findGestatingByBatch(int $batchId): array;
 
     /**
+     * Every female of the company in possession with a current gestation, as the candidates a
+     * dictated tag is matched against (AI births).
+     *
+     * @return list<array{identification: string, caravan_id: int, batch_name: ?string, due_date: ?string}>
+     */
+    public function findGestatingTagCandidates(int $companyId): array;
+
+    /**
      * IDs of the females physically in a batch right now that can be serviced: those
      * already carrying an active gestation, and those of a category that does not breed (a
      * calf at foot), are left out. With $onlyBreedingEligible the

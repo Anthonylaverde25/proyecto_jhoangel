@@ -26,7 +26,10 @@ final readonly class BirthFieldData
         public ?string $birthDate = null,
         public ?string $observations = null,
         /** "No parió en fecha" (N): she passed her due date without calving. */
-        public bool $overdue = false
+        public bool $overdue = false,
+        /** Breed and coat as said (an AI dictation), resolved against the catalog like a sheet's. */
+        public ?string $calfBreedName = null,
+        public ?string $calfColorName = null
     ) {
     }
 

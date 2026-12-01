@@ -810,6 +810,25 @@ class EloquentCaravanRepository implements ICaravanRepository
         return $models->map(fn($model) => CaravanMapper::toEntity($model))->toArray();
     }
 
+    public function findGestatingTagCandidates(int $companyId): array
+    {
+        return Caravan::inPossession()
+            ->with(['batch:id,name', 'gestations' => fn ($q) => $q->where('is_current', true)])
+            ->where('caravans.company_id', $companyId)
+            ->where('caravans.sex', AnimalSex::FEMALE->value)
+            ->whereNotNull('caravans.identification')
+            ->whereHas('gestations', fn ($q) => $q->where('is_current', true))
+            ->get(['caravans.id', 'caravans.identification', 'caravans.batch_id'])
+            ->map(static fn (Caravan $c): array => [
+                'identification' => (string) $c->identification,
+                'caravan_id' => (int) $c->id,
+                'batch_name' => $c->batch?->name,
+                'due_date' => $c->gestations->first()?->estimated_due_date?->format('Y-m-d'),
+            ])
+            ->values()
+            ->all();
+    }
+
     public function findServiceableFemaleIdsInBatch(int $batchId, bool $onlyBreedingEligible = false): array
     {
         return Caravan::inPossession()

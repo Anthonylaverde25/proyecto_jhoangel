@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\BatchController;
 use App\Http\Controllers\Api\BirthController;
+use App\Http\Controllers\Api\BirthOrderAiController;
 use App\Http\Controllers\Api\BirthOrderController;
 use App\Http\Controllers\Api\CaravanController;
 use App\Http\Controllers\Api\ImportOCRGestationController;
@@ -123,6 +124,7 @@ Route::middleware('permission:breeding.births.view')->group(function (): void {
 Route::middleware('permission:breeding.births.write')->group(function (): void {
     Route::post('/birth-orders', [BirthOrderController::class, 'store']);
     Route::post('/birth-orders/register', [BirthOrderController::class, 'register']);
+    Route::post('/birth-orders/ai-births', [BirthOrderAiController::class, 'births']);
     Route::put('/birth-orders/{id}', [BirthOrderController::class, 'update'])->whereNumber('id');
     Route::post('/birth-orders/{id}/issue', [BirthOrderController::class, 'issue'])->whereNumber('id');
     Route::post('/birth-orders/{id}/printed', [BirthOrderController::class, 'printed'])->whereNumber('id');

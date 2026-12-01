@@ -249,6 +249,37 @@ final class AiWriteSubjects
         return $subcategory !== null && $subcategory !== '' ? "{$name} ({$subcategory})" : $name;
     }
 
+    /**
+     * One subject per mother whose calving was registered now, on its birth order.
+     *
+     * @param array{recorded: bool, results: list<array<string, mixed>>, orders: list<array<string, mixed>>} $answer
+     * @return list<AiWriteSubject>
+     */
+    public static function births(array $answer): array
+    {
+        if (!$answer['recorded']) {
+            return [];
+        }
+
+        $outcomes = ['LIVE' => 'Parió', 'STILLBORN' => 'Nació muerto', 'PERINATAL_DEATH' => 'Murió al pie'];
+        $sexes = ['M' => 'macho', 'H' => 'hembra'];
+        $codes = implode(', ', array_column($answer['orders'], 'code'));
+
+        return array_map(static function (array $result) use ($outcomes, $sexes, $codes): AiWriteSubject {
+            $calf = $result['outcome'] === 'LIVE' && isset($sexes[$result['calf_sex'] ?? ''])
+                ? ' ' . $sexes[$result['calf_sex']] . ($result['calf_weight'] !== null ? ' de ' . self::kg((float) $result['calf_weight']) . ' kg' : '')
+                : '';
+
+            return new AiWriteSubject(
+                AiWriteSubject::CARAVAN,
+                (int) $result['caravan_id'],
+                (string) $result['identification'],
+                sprintf('%s%s el %s · orden %s', $outcomes[$result['outcome']] ?? $result['outcome'], $calf, self::day((string) $result['birth_date']), $codes),
+                $result,
+            );
+        }, $answer['results']);
+    }
+
     private static function kg(float $weight): string
     {
         return rtrim(rtrim(number_format($weight, 2, ',', '.'), '0'), ',');
