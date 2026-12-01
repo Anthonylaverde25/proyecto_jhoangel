@@ -37,6 +37,7 @@ final class IdentifyEntryOrderCaravansByAiRequest extends FormRequest
             'animals.*.color_text' => 'nullable|string|max:40',
             'animals.*.category_text' => 'nullable|string|max:40',
             'animals.*.weight' => 'nullable|numeric|gt:0|max:2000',
+            'animals.*.weight_is_average' => 'nullable|boolean',
             'animals.*.body_condition' => 'nullable|numeric',
             'animals.*.arrival_findings' => 'nullable|array|max:3',
             'animals.*.arrival_findings.*' => 'string|in:EYE,EAR,LIMB',
