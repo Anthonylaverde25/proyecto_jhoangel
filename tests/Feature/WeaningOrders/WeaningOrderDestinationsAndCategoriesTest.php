@@ -337,6 +337,51 @@ class WeaningOrderDestinationsAndCategoriesTest extends WeaningOrderTestCase
         $this->assertSame($before, \App\Models\WeaningOrder::count());
     }
 
+    public function test_a_registration_with_a_destination_no_calf_went_to_is_refused(): void
+    {
+        $calf = $this->nursingCalf('WO-W4A', 'M');
+        $batchesBefore = Batch::count();
+        $ordersBefore = \App\Models\WeaningOrder::count();
+
+        // Declared two batches, one existing and one to create; every calf went to the first.
+        $response = $this->apiAs('POST', '/weaning-orders/register', [
+            'destination_mode' => 'per_animal',
+            'weaning_date' => now()->toDateString(),
+            'destinations' => [
+                ['key' => 'used', 'label' => '', 'target_batch_id' => $this->weaningBatch->id],
+                ['key' => 'empty', 'label' => 'Destete Vacío W4', 'new_batch_name' => 'Destete Vacío W4', 'is_confined' => false],
+            ],
+            'animals' => [['caravan_id' => $calf->id, 'destination_key' => 'used']],
+        ]);
+
+        $response->assertStatus(422)
+            ->assertJsonPath('code', 'UNUSED_DESTINATION')
+            ->assertJsonPath('message', fn (string $message) => str_contains($message, "'Destete Vacío W4'") && !str_contains($message, 'Destete Existente WO'));
+
+        // Nothing happened: no order, and the batch nobody went to was not created.
+        $this->assertSame($ordersBefore, \App\Models\WeaningOrder::count());
+        $this->assertSame($batchesBefore, Batch::count());
+        $this->assertSame((int) $calf->batch_id, (int) $calf->fresh()->batch_id);
+    }
+
+    public function test_an_existing_batch_no_calf_went_to_is_named_when_refused(): void
+    {
+        $calf = $this->nursingCalf('WO-W4B', 'H');
+        $other = $this->recriaBatch('Recría Novillitos W4', 'GROWING_STEERS');
+
+        $this->apiAs('POST', '/weaning-orders/register', [
+            'destination_mode' => 'per_animal',
+            'weaning_date' => now()->toDateString(),
+            'destinations' => [
+                ['key' => 'used', 'label' => '', 'target_batch_id' => $this->weaningBatch->id],
+                ['key' => 'empty', 'label' => '', 'target_batch_id' => $other->id],
+            ],
+            'animals' => [['caravan_id' => $calf->id, 'destination_key' => 'used']],
+        ])->assertStatus(422)
+            ->assertJsonPath('code', 'UNUSED_DESTINATION')
+            ->assertJsonPath('message', fn (string $message) => str_contains($message, "'Recría Novillitos W4'"));
+    }
+
     public function test_a_batch_that_does_not_take_the_category_chosen_at_execution_is_a_row_error(): void
     {
         $steers = $this->recriaBatch('Novillitos WO2', 'GROWING_STEERS');

@@ -101,6 +101,22 @@ final class RegisterWeaningUseCase
                     'DESTINATION_MISSING'
                 );
             }
+
+            // A registered weaning is what happened: a batch no calf went to did not happen, and a new
+            // one would be created empty. The operator removes it; it is never dropped silently.
+            $usedKeys = array_flip(array_map(fn (array $animal) => (string) $animal['destination_key'], $dto->animals));
+            $unused = array_values(array_filter($dto->destinations, fn (array $destination) => !isset($usedKeys[(string) $destination['key']])));
+
+            if ($unused !== []) {
+                $names = implode(', ', array_map(fn (array $d) => "'".$this->roster->destinationName($d)."'", $unused));
+
+                throw WeaningOrderDomainException::domainError(
+                    count($unused) === 1
+                        ? "El destino {$names} no recibe ninguna cría: quitalo de los destinos o asignale crías."
+                        : "Los destinos {$names} no reciben ninguna cría: quitalos de los destinos o asignales crías.",
+                    'UNUSED_DESTINATION'
+                );
+            }
         }
 
         foreach ($dto->destinations as $destination) {

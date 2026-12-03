@@ -237,6 +237,28 @@ final class WeaningOrderRosterBuilder
     }
 
     /**
+     * How a declared destination is named to the operator: its batch, the new one's name, or «Quedan en su lote».
+     *
+     * @param array{target_batch_id?: ?int, new_batch_name?: ?string, label?: ?string, stays_in_place?: bool} $destination
+     */
+    public function destinationName(array $destination): string
+    {
+        if ($destination['stays_in_place'] ?? false) {
+            return WeaningOrderDestinationEntity::STAY_LABEL;
+        }
+
+        if (($destination['target_batch_id'] ?? null) !== null) {
+            $batch = $this->batchRepository->findById((int) $destination['target_batch_id']);
+
+            if ($batch !== null) {
+                return $batch->getName();
+            }
+        }
+
+        return (string) ($destination['new_batch_name'] ?? $destination['label'] ?? 'lote de destete nuevo');
+    }
+
+    /**
      * The activity one destination lives in: an existing batch says its own (a weaning batch from
      * before batch types had one has none: it is Cría); a new weaning batch, or calves weaned where
      * they stand, are in Cría. A batch that does not exist is reported by destinations().
