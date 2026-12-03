@@ -98,9 +98,9 @@ final class BirthOrderController extends Controller
     }
 
     /**
-     * "Registrar partos", for calvings that already happened: a new order born executed with the
-     * free females, and the ones held by an open order registered in it. `order` and `data` are the
-     * first order touched (the new one, when there is one); `orders` lists every one.
+     * "Registrar partos", for calvings that already happened: each one goes to the birth order of
+     * its calving season, opened by the season's first calving. `order` and `data` are the first
+     * order touched (one opened now, when there is one); `orders` lists every one.
      */
     public function register(RegisterBirthsRequest $request): JsonResponse
     {

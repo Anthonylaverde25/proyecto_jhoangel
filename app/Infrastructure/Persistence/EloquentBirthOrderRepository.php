@@ -165,6 +165,63 @@ class EloquentBirthOrderRepository implements IBirthOrderRepository
             ->all();
     }
 
+    public function findOpenSeasonOrderCode(?int $serviceOrderId, ?int $batchId, int $companyId): ?string
+    {
+        $code = DB::table('birth_order_animals')
+            ->join('birth_orders', 'birth_order_animals.birth_order_id', '=', 'birth_orders.id')
+            ->join('caravan_gestations', 'caravan_gestations.id', '=', 'birth_order_animals.gestation_id')
+            ->where('birth_orders.company_id', $companyId)
+            ->whereIn('birth_orders.status', [TransferOrderStatus::ISSUED->value, TransferOrderStatus::PARTIAL->value])
+            ->when(
+                $serviceOrderId !== null,
+                fn ($query) => $query->where('caravan_gestations.service_order_id', $serviceOrderId),
+                fn ($query) => $query
+                    ->whereNull('caravan_gestations.service_order_id')
+                    ->when(
+                        $batchId !== null,
+                        fn ($q) => $q->where('birth_order_animals.source_batch_id', $batchId),
+                        fn ($q) => $q->whereNull('birth_order_animals.source_batch_id')
+                    )
+            )
+            ->orderByDesc('birth_orders.id')
+            ->value('birth_orders.code');
+
+        return $code !== null ? (string) $code : null;
+    }
+
+    public function freeSeasonMothers(?int $serviceOrderId, ?int $batchId, int $companyId): array
+    {
+        return DB::table('caravans')
+            ->join('caravan_gestations', 'caravan_gestations.caravan_id', '=', 'caravans.id')
+            ->where('caravans.company_id', $companyId)
+            ->where('caravans.sex', 'H')
+            ->where('caravan_gestations.is_current', true)
+            ->when(
+                $serviceOrderId !== null,
+                fn ($query) => $query->where('caravan_gestations.service_order_id', $serviceOrderId),
+                fn ($query) => $query
+                    ->whereNull('caravan_gestations.service_order_id')
+                    ->when(
+                        $batchId !== null,
+                        fn ($q) => $q->where('caravans.batch_id', $batchId),
+                        fn ($q) => $q->whereNull('caravans.batch_id')
+                    )
+            )
+            ->whereNotExists(fn ($query) => $query
+                ->select(DB::raw(1))
+                ->from('birth_order_animals')
+                ->join('birth_orders', 'birth_order_animals.birth_order_id', '=', 'birth_orders.id')
+                ->whereColumn('birth_order_animals.mother_caravan_id', 'caravans.id')
+                ->whereIn('birth_orders.status', [TransferOrderStatus::ISSUED->value, TransferOrderStatus::PARTIAL->value])
+                ->whereIn('birth_order_animals.status', BirthOrderAnimalStatus::openValues()))
+            ->orderBy('caravans.identification')
+            ->pluck('caravans.id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     public function mothersInOpenServiceOrder(?array $motherIds, int $companyId): array
     {
         if ($motherIds === []) {
@@ -206,12 +263,17 @@ class EloquentBirthOrderRepository implements IBirthOrderRepository
         }
 
         $gestationByMother = DB::table('caravan_gestations')
-            ->whereIn('caravan_id', $motherIds)
-            ->where('is_current', true)
-            ->orderByDesc('id')
-            ->get(['id', 'caravan_id'])
+            ->leftJoin('service_orders', 'service_orders.id', '=', 'caravan_gestations.service_order_id')
+            ->whereIn('caravan_gestations.caravan_id', $motherIds)
+            ->where('caravan_gestations.is_current', true)
+            ->orderByDesc('caravan_gestations.id')
+            ->get(['caravan_gestations.id', 'caravan_gestations.caravan_id', 'caravan_gestations.service_order_id', 'service_orders.code as service_order_code'])
             ->reduce(function (array $carry, $row): array {
-                $carry[(int) $row->caravan_id] ??= (int) $row->id;
+                $carry[(int) $row->caravan_id] ??= [
+                    'id' => (int) $row->id,
+                    'service_order_id' => $row->service_order_id !== null ? (int) $row->service_order_id : null,
+                    'service_order_code' => $row->service_order_code !== null ? (string) $row->service_order_code : null,
+                ];
 
                 return $carry;
             }, []);
@@ -223,11 +285,14 @@ class EloquentBirthOrderRepository implements IBirthOrderRepository
             ->whereIn('id', $motherIds)
             ->get(['id', 'identification', 'sex', 'batch_id'])
             ->each(function ($row) use (&$facts, $gestationByMother): void {
+                $gestation = $gestationByMother[(int) $row->id] ?? null;
                 $facts[(int) $row->id] = [
                     'identification' => (string) $row->identification,
                     'sex' => (string) $row->sex,
                     'batch_id' => $row->batch_id !== null ? (int) $row->batch_id : null,
-                    'gestation_id' => $gestationByMother[(int) $row->id] ?? null,
+                    'gestation_id' => $gestation['id'] ?? null,
+                    'service_order_id' => $gestation['service_order_id'] ?? null,
+                    'service_order_code' => $gestation['service_order_code'] ?? null,
                 ];
             });
 

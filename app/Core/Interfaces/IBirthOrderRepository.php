@@ -66,11 +66,27 @@ interface IBirthOrderRepository
     public function mothersInOpenServiceOrder(?array $motherIds, int $companyId): array;
 
     /**
-     * Each female of the list that belongs to the company: where she is, her sex and her current
-     * gestation. What an order is checked against before it takes a female.
+     * The open birth order of a calving season, or null. A season is the pregnancies of one service
+     * order, wherever its females were moved since; a pregnancy that came from no service order
+     * (bought pregnant, declared) belongs to the season of the batch it was registered from.
+     */
+    public function findOpenSeasonOrderCode(?int $serviceOrderId, ?int $batchId, int $companyId): ?string;
+
+    /**
+     * Every female of the company still pregnant in this season (see findOpenSeasonOrderCode) and
+     * not waiting in any open birth order: the roll of the season's order when it opens.
+     *
+     * @return list<int> caravan ids
+     */
+    public function freeSeasonMothers(?int $serviceOrderId, ?int $batchId, int $companyId): array;
+
+    /**
+     * Each female of the list that belongs to the company: where she is, her sex, her current
+     * gestation and the service order it came from. What an order is checked against before it
+     * takes a female.
      *
      * @param int[] $motherIds
-     * @return array<int, array{identification: string, sex: string, batch_id: ?int, gestation_id: ?int}> caravan id => facts
+     * @return array<int, array{identification: string, sex: string, batch_id: ?int, gestation_id: ?int, service_order_id: ?int, service_order_code: ?string}> caravan id => facts
      */
     public function motherFacts(array $motherIds, int $companyId): array;
 

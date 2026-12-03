@@ -13,10 +13,11 @@ use App\Models\Caravan;
  */
 class RegisterBirthsTest extends BirthOrderTestCase
 {
-    public function test_registered_births_are_born_executed(): void
+    public function test_registered_births_close_a_season_with_nothing_left(): void
     {
+        // Two pregnancies of no service order in one batch: one season, both calved.
         $a = $this->pregnantFemale('BO-M1');
-        $b = $this->pregnantFemale('BO-M2', $this->breedingB);
+        $b = $this->pregnantFemale('BO-M2');
 
         $response = $this->apiAs('POST', '/birth-orders/register', [
             'animals' => [
@@ -78,7 +79,7 @@ class RegisterBirthsTest extends BirthOrderTestCase
     {
         $held = $this->pregnantFemale('BO-H1');
         $other = $this->pregnantFemale('BO-H2');
-        $free = $this->pregnantFemale('BO-H3');
+        $free = $this->pregnantFemale('BO-H3', $this->breedingB);
         $openId = (int) $this->emit([$held, $other])->json('id');
         $before = BirthOrder::count();
 
@@ -89,7 +90,8 @@ class RegisterBirthsTest extends BirthOrderTestCase
             ],
         ])->assertStatus(201);
 
-        // One new order, with only the free female; the held one advanced her own order.
+        // The free female's season (another batch, no service order) had no order: it opens one.
+        // The held one advanced her own order.
         $this->assertSame($before + 1, BirthOrder::count());
         $this->assertCount(2, $response->json('orders'));
         $this->assertTrue($response->json('orders.0.created'));
@@ -98,6 +100,24 @@ class RegisterBirthsTest extends BirthOrderTestCase
         $this->assertFalse($response->json('orders.1.created'));
         $this->assertSame('PARTIAL', $response->json('orders.1.status'));
         $this->assertSame($this->breedingA->id, (int) Caravan::where('identification', 'BO-HC1')->value('batch_id'));
+    }
+
+    public function test_a_free_female_joins_the_open_order_of_her_season(): void
+    {
+        $held = $this->pregnantFemale('BO-L1');
+        $free = $this->pregnantFemale('BO-L2');
+        $openId = (int) $this->emit([$held])->json('id');
+        $before = BirthOrder::count();
+
+        $response = $this->apiAs('POST', '/birth-orders/register', [
+            'animals' => [['caravan_id' => $free->id, 'outcome' => 'LIVE', 'calf_identification' => 'BO-LC2', 'calf_sex' => 'M', 'birth_date' => now()->toDateString()]],
+        ])->assertStatus(201);
+
+        $this->assertSame($before, BirthOrder::count());
+        $this->assertSame($openId, $response->json('order.id'));
+        $line = collect($response->json('order.animals'))->firstWhere('caravan_id', $free->id);
+        $this->assertTrue($line['unplanned']);
+        $this->assertSame('BORN', $line['status']);
     }
 
     public function test_only_held_females_create_no_order(): void

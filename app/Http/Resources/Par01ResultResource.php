@@ -76,6 +76,14 @@ class Par01ResultResource extends JsonResource
         $sentence = 'Parición registrada: ' . implode(', ', $parts) . '.';
         $order = $result['birth_order'] ?? null;
 
-        return $order !== null ? "{$sentence} Orden {$order['code']}: {$order['status_label']}." : $sentence;
+        if ($order === null) {
+            return $sentence;
+        }
+
+        $progress = isset($order['resolved_head_count'], $order['head_count'])
+            ? " · {$order['resolved_head_count']} de {$order['head_count']} resueltas"
+            : '';
+
+        return "{$sentence} Orden {$order['code']}: {$order['status_label']}{$progress}.";
     }
 }

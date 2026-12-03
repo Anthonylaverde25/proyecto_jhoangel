@@ -23,8 +23,8 @@ use Throwable;
  *
  * Each mother is told by her tag as the user said it (the number alone is enough) among the
  * pregnant females; then the calvings run through "Registrar partos", the same path as the screen
- * and the PAR-01 sheet: one held by an open birth order is registered there, the rest in a new
- * executed order. Checking (`dryRun`) runs all of it inside a transaction that is rolled back, so
+ * and the PAR-01 sheet: each one goes to the birth order of its calving season (its service order),
+ * which the season's first calving opens with every female still pregnant in it. Checking (`dryRun`) runs all of it inside a transaction that is rolled back, so
  * the user sees the warnings (a calving far from the due date, a calf without tag) before saying
  * yes. Recording commits only when nothing is in doubt: all or nothing.
  */
@@ -105,6 +105,8 @@ final class RegisterBirthsByAiUseCase
             'code' => $entry['order']->getCode(),
             'created' => $entry['created'],
             'status' => $entry['order']->getStatus()->value,
+            'resolved' => $entry['order']->resolvedCount(),
+            'head_count' => count($entry['order']->getAnimals()),
         ], $registered);
         $warnings = $this->warnings($registered, $resolved);
 

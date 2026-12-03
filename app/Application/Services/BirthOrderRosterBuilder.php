@@ -151,7 +151,8 @@ final class BirthOrderRosterBuilder
         }
 
         throw BirthOrderDomainException::domainError(
-            'Ya están en otra orden de parición abierta: ' . implode('; ', $parts) . '. Ejecutala, cerrala o anulala primero.',
+            'Ya están en una orden de parición abierta: ' . implode('; ', $parts)
+                . '. Cada servicio tiene una sola parición: registrá sus partos en esa orden o reimprimí sus pendientes desde el listado.',
             'ANIMAL_IN_OPEN_ORDER'
         );
     }
