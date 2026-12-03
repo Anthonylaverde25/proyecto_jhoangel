@@ -7,12 +7,11 @@ namespace App\Application\UseCases\BirthOrders;
 use App\Application\DTOs\BirthOrders\BirthFieldData;
 use App\Application\DTOs\BirthOrders\EmitBirthOrderDTO;
 use App\Application\DTOs\Par01\Par01SubmissionDTO;
-use App\Application\Services\BirthOrderFactory;
 use App\Application\Services\BirthOrderRosterBuilder;
 use App\Application\Services\BirthOrderSubmissionBuilder;
+use App\Application\Services\BirthSeasonOrders;
 use App\Application\UseCases\WorkTemplates\ProcessPar01SubmissionUseCase;
 use App\Core\Entities\BirthOrderEntity;
-use App\Core\Enums\TransferOrderKind;
 use App\Core\Exceptions\BirthOrderDomainException;
 use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\Par01ValidationException;
@@ -37,7 +36,7 @@ final class RegisterBirthsUseCase
 {
     public function __construct(
         private readonly IBirthOrderRepository $repository,
-        private readonly BirthOrderFactory $factory,
+        private readonly BirthSeasonOrders $seasons,
         private readonly BirthOrderRosterBuilder $roster,
         private readonly BirthOrderSubmissionBuilder $submissions,
         private readonly ProcessPar01SubmissionUseCase $processPar01
@@ -71,13 +70,18 @@ final class RegisterBirthsUseCase
             $opened = [];
 
             foreach ($freeBySeason as $season) {
-                $code = $this->repository->findOpenSeasonOrderCode($season['service_order_id'], $season['batch_id'], $dto->companyId);
+                ['order' => $order, 'created' => $created] = $this->seasons->orderFor(
+                    $season,
+                    $dto->companyId,
+                    $dto->requestedByUserId,
+                    $dto->periodStart,
+                    $dto->responsable,
+                    $dto->observations
+                );
+                $code = $order->getCode();
 
-                if ($code === null) {
-                    $code = $this->openSeason($dto, $season)->getCode();
+                if ($created) {
                     $opened[$code] = true;
-                } else {
-                    $this->joinSeason($code, $season, $dto);
                 }
 
                 $heldByCode[$code] = [...($heldByCode[$code] ?? []), ...$season['mother_ids']];
@@ -122,81 +126,8 @@ final class RegisterBirthsUseCase
 
         // Pregnant females of the company whose service is closed: before any order is touched.
         $facts = $this->roster->assertPregnantFemales($free, $dto->companyId);
-        $freeBySeason = [];
 
-        foreach ($free as $motherId) {
-            $fact = $facts[$motherId];
-            $serviceOrderId = $fact['service_order_id'];
-            $batchId = $serviceOrderId === null ? $fact['batch_id'] : null;
-            $key = $serviceOrderId !== null ? "service:{$serviceOrderId}" : 'batch:' . ($batchId ?? 'none');
-
-            $freeBySeason[$key] ??= [
-                'service_order_id' => $serviceOrderId,
-                'service_order_code' => $fact['service_order_code'],
-                'batch_id' => $batchId,
-                'mother_ids' => [],
-                'tags' => [],
-            ];
-            $freeBySeason[$key]['mother_ids'][] = $motherId;
-            $freeBySeason[$key]['tags'][] = $fact['identification'];
-        }
-
-        return [$heldByCode, $freeBySeason];
-    }
-
-    /**
-     * The season's first calvings open its order, with every female still pregnant in it.
-     *
-     * @param array{service_order_id: ?int, service_order_code: ?string, batch_id: ?int, mother_ids: list<int>, tags: list<string>} $season
-     *
-     * @throws BirthOrderDomainException
-     */
-    private function openSeason(EmitBirthOrderDTO $dto, array $season): BirthOrderEntity
-    {
-        $roll = array_values(array_unique([
-            ...$season['mother_ids'],
-            ...$this->repository->freeSeasonMothers($season['service_order_id'], $season['batch_id'], $dto->companyId),
-        ]));
-
-        return $this->factory->create(
-            new EmitBirthOrderDTO(
-                companyId: $dto->companyId,
-                requestedByUserId: $dto->requestedByUserId,
-                periodStart: $dto->periodStart,
-                periodEnd: null,
-                responsable: $dto->responsable,
-                observations: $dto->observations,
-                motherIds: $roll,
-                issue: true
-            ),
-            TransferOrderKind::REGISTERED,
-            $season['service_order_code'] !== null
-                ? "Parición del servicio {$season['service_order_code']}: abierta al registrar sus primeros partos"
-                : 'Parición de preñadas sin orden de servicio: abierta al registrar sus primeros partos'
-        );
-    }
-
-    /**
-     * A free female of a season whose order is already open: she joins its roll as unplanned.
-     *
-     * @param array{service_order_id: ?int, service_order_code: ?string, batch_id: ?int, mother_ids: list<int>, tags: list<string>} $season
-     *
-     * @throws BirthOrderDomainException
-     */
-    private function joinSeason(string $code, array $season, EmitBirthOrderDTO $dto): void
-    {
-        $order = $this->repository->findByCode($code, $dto->companyId) ?? throw BirthOrderDomainException::notFound();
-        $facts = $this->repository->motherFacts($season['mother_ids'], $dto->companyId);
-
-        foreach ($season['mother_ids'] as $motherId) {
-            $order->addUnplanned($motherId, $facts[$motherId]['gestation_id'], $facts[$motherId]['batch_id']);
-        }
-
-        $this->repository->save(
-            $order,
-            $dto->requestedByUserId,
-            'Sumada(s) a la parición de su servicio al registrar el parto: ' . implode(', ', $season['tags'])
-        );
+        return [$heldByCode, $this->seasons->group(array_intersect_key($facts, array_flip($free)))];
     }
 
     /**

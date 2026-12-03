@@ -52,6 +52,34 @@ final readonly class Par01SubmissionDTO
     }
 
     /**
+     * Whether the sheet came printed blank: scanned, without an order code. Its order is the one of
+     * its calving season, resolved by the server.
+     */
+    public function isBlankSheet(): bool
+    {
+        return $this->origin === self::ORIGIN_SHEET && $this->birthOrderId === null && $this->paperOrderCode === null;
+    }
+
+    /**
+     * The same sheet, executed against the order the server resolved for it.
+     */
+    public function withBirthOrder(int $birthOrderId): self
+    {
+        return new self(
+            companyId: $this->companyId,
+            rows: $this->rows,
+            fechaRecorrida: $this->fechaRecorrida,
+            lote: $this->lote,
+            responsable: $this->responsable,
+            observaciones: $this->observaciones,
+            origin: $this->origin,
+            birthOrderId: $birthOrderId,
+            actionUserId: $this->actionUserId,
+            paperOrderCode: $this->paperOrderCode
+        );
+    }
+
+    /**
      * @param array<string, mixed> $data
      */
     public static function fromArray(array $data, int $companyId, ?int $actionUserId = null): self

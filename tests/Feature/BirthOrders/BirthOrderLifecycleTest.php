@@ -125,17 +125,18 @@ class BirthOrderLifecycleTest extends BirthOrderTestCase
         $this->assertNotNull($this->currentGestation($b));
     }
 
-    public function test_a_blank_sheet_creates_a_registered_order(): void
+    public function test_a_blank_sheet_opens_the_order_of_its_season(): void
     {
         $a = $this->pregnantFemale('BO-E1');
         $before = BirthOrder::count();
 
         $response = $this->scan(null, [$this->liveRow($a, 'BO-EC1', 'H')])->assertStatus(201);
 
+        // The only pregnancy of its season (no service order, batch A): the order is done.
         $this->assertSame($before + 1, BirthOrder::count());
         $this->assertSame('EXECUTED', $response->json('data.birth_order.status'));
         $this->assertSame('REGISTERED', $response->json('data.birth_order.kind'));
-        $this->assertTrue($response->json('data.birth_order.created_from_sheet'));
+        $this->assertSame('opened', $response->json('data.birth_order.season_order'));
     }
 
     public function test_a_code_that_does_not_resolve_is_refused(): void

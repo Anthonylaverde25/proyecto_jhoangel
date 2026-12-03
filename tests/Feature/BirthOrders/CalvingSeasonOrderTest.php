@@ -137,6 +137,59 @@ class CalvingSeasonOrderTest extends BirthOrderTestCase
         $this->assertSame($orders + 1, BirthOrder::count());
     }
 
+    public function test_a_blank_sheet_opens_the_season_order_and_the_next_one_loads_into_it(): void
+    {
+        $service = $this->closedService();
+        $a = $this->pregnantOf('CS-G1', $service);
+        $b = $this->pregnantOf('CS-G2', $service, $this->breedingB);
+        $this->pregnantOf('CS-G3', $service);
+        $orders = BirthOrder::count();
+
+        $first = $this->scan(null, [$this->liveRow($a, 'CS-G1C')])->assertStatus(201);
+        $first->assertJsonPath('data.birth_order.season_order', 'opened');
+        $first->assertJsonPath('data.birth_order.status', 'PARTIAL');
+        $first->assertJsonPath('data.birth_order.head_count', 3);
+
+        // The next round, again on a blank sheet: no code to write, no second order.
+        $second = $this->scan(null, [$this->liveRow($b, 'CS-G2C')])->assertStatus(201);
+        $second->assertJsonPath('data.birth_order.season_order', 'joined');
+        $second->assertJsonPath('data.birth_order.code', $first->json('data.birth_order.code'));
+        $second->assertJsonPath('data.birth_order.resolved_head_count', 2);
+        $this->assertSame($orders + 1, BirthOrder::count());
+    }
+
+    public function test_a_blank_sheet_of_two_services_is_refused_and_writes_nothing(): void
+    {
+        $a = $this->pregnantOf('CS-H1', $this->closedService());
+        $b = $this->pregnantOf('CS-H2', $this->closedService());
+        $orders = BirthOrder::count();
+
+        $this->scan(null, [$this->liveRow($a, 'CS-H1C'), $this->liveRow($b, 'CS-H2C')])
+            ->assertStatus(422)
+            ->assertJsonPath('header_errors.0.code', 'MIXED_CALVING_SEASONS');
+
+        $this->assertSame($orders, BirthOrder::count());
+        $this->assertFalse(Caravan::where('identification', 'CS-H1C')->exists());
+
+        // The row problems come with it, so the paper is corrected once.
+        $this->scan(null, [$this->liveRow($a, 'CS-H1'), $this->liveRow($b, 'CS-H2C')])
+            ->assertStatus(422)
+            ->assertJsonPath('header_errors.0.code', 'MIXED_CALVING_SEASONS')
+            ->assertJsonPath('row_errors.0.row_index', 0)
+            ->assertJsonCount(1, 'row_errors');
+    }
+
+    public function test_a_blank_sheet_that_fails_leaves_no_season_order(): void
+    {
+        $a = $this->pregnantOf('CS-I1', $this->closedService());
+        $orders = BirthOrder::count();
+
+        // The calf tag is the mother's own: the sheet is refused, and the order it opened with it.
+        $this->scan(null, [$this->liveRow($a, 'CS-I1')])->assertStatus(422);
+
+        $this->assertSame($orders, BirthOrder::count());
+    }
+
     /** @param list<array<string, mixed>> $animals */
     private function register(array $animals)
     {

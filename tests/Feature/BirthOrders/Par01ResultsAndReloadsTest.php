@@ -195,11 +195,10 @@ class Par01ResultsAndReloadsTest extends BirthOrderTestCase
         $this->assertSame('NO_ACTIVE_GESTATION', $response->json('row_errors.0.errors.0.code'));
         $this->assertSame('OUTCOME_MISSING_WITH_OVERDUE', $response->json('row_errors.1.errors.0.code'));
 
-        // A sheet printed blank serves one load: the alert has no order to stay in.
+        // A sheet printed blank loads into its season's order: the alert stays there.
         $c = $this->pregnantFemale('BO-Z3', dueInDays: -5);
-        $this->scan(null, [$this->row($c, 'N')])
-            ->assertStatus(422)
-            ->assertJsonPath('row_errors.0.errors.0.code', 'OVERDUE_NEEDS_ORDER');
+        $this->scan(null, [$this->row($c, 'N')])->assertStatus(201);
+        $this->assertSame('OVERDUE', BirthOrderAnimal::where('birth_order_id', $orderId)->where('mother_caravan_id', $c->id)->value('status'));
     }
 
     public function test_an_overdue_female_that_calves_later_closes_the_alert(): void

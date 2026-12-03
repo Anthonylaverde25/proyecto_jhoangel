@@ -8,6 +8,7 @@ use App\Application\Services\Paternity\SireCheck;
 use App\Application\DTOs\Par01\Par01SubmissionDTO;
 use App\Application\DTOs\RegisterBirthDTO;
 use App\Application\Services\BirthOrderExecutionService;
+use App\Application\Services\BirthSeasonOrders;
 use App\Application\Services\BreedCoatCatalog;
 use App\Application\UseCases\Caravans\RegisterBirthUseCase;
 use App\Application\UseCases\Caravans\RegisterGestationLossUseCase;
@@ -73,7 +74,8 @@ final class ProcessPar01SubmissionUseCase
         private readonly RegisterPerinatalDeathUseCase $registerPerinatalDeath,
         private readonly BatchWeightService $batchWeightService,
         private readonly BirthOrderExecutionService $orderExecution,
-        private readonly SireCheck $sireCheck
+        private readonly SireCheck $sireCheck,
+        private readonly BirthSeasonOrders $seasons
     ) {
     }
 
@@ -85,7 +87,24 @@ final class ProcessPar01SubmissionUseCase
      */
     public function __invoke(Par01SubmissionDTO $dto): array
     {
-        return $this->persist($this->validate($dto));
+        if (!$dto->isBlankSheet()) {
+            return $this->persist($this->validate($dto));
+        }
+
+        // A sheet printed blank loads into the order of its calving season, as if it carried its
+        // code. Resolving it may open or extend that order: a sheet that fails undoes it too.
+        return DB::transaction(function () use ($dto): array {
+            $season = $this->seasonOrderOfBlankSheet($dto, allRows: false);
+
+            if ($season === null) {
+                return $this->persist($this->validate($dto));
+            }
+
+            $result = $this->persist($this->validate($dto->withBirthOrder((int) $season['order']->getId())));
+            $result['birth_order']['season_order'] = $season['created'] ? 'opened' : 'joined';
+
+            return $result;
+        });
     }
 
     /**
@@ -103,18 +122,175 @@ final class ProcessPar01SubmissionUseCase
             throw new DomainException('La planilla ya trae una orden de parición: no hace falta obtener otra.');
         }
 
-        $checked = $this->validate($dto, forOrder: true);
-        $females = array_map(fn (array $item) => [
-            'mother_id' => (int) $item['mother']->getId(),
-            'gestation_id' => $item['gestation_id'],
-            'batch_id' => $item['mother']->getBatchId(),
-        ], $checked['items']);
+        return DB::transaction(function () use ($dto): BirthOrderEntity {
+            // The order of the sheet's calving season: the one already open, or opened now.
+            $season = $this->seasonOrderOfBlankSheet($dto, allRows: true);
 
-        return DB::transaction(fn (): BirthOrderEntity => $this->orderExecution->createFromSheet(
-            $dto,
-            $females,
-            'Orden obtenida desde la revisión de una planilla PAR-01 escaneada que no traía orden'
+            if ($season !== null) {
+                $orderId = (int) $season['order']->getId();
+                $this->validate($dto->withBirthOrder($orderId), forOrder: true);
+
+                return $this->orderRepository->findById($orderId, $dto->companyId) ?? throw new DomainException('La orden de parición no existe.');
+            }
+
+            $checked = $this->validate($dto, forOrder: true);
+            $females = array_map(fn (array $item) => [
+                'mother_id' => (int) $item['mother']->getId(),
+                'gestation_id' => $item['gestation_id'],
+                'batch_id' => $item['mother']->getBatchId(),
+            ], $checked['items']);
+
+            return $this->orderExecution->createFromSheet(
+                $dto,
+                $females,
+                'Orden obtenida desde la revisión de una planilla PAR-01 escaneada que no traía orden'
+            );
+        });
+    }
+
+    /**
+     * The order of the calving season of a sheet printed blank, with the sheet's females in its
+     * roll: the season's open order (they join it as unplanned when it did not list them), or one
+     * opened now with every female still pregnant in the season. Only the rows with something
+     * marked count (every row when obtaining the order). Null when no row names a pregnant female
+     * whose season can start — the row checks then say why. A sheet that mixes seasons is refused:
+     * a round walks one herd, and each season keeps its own order.
+     *
+     * @return array{order: BirthOrderEntity, created: bool}|null
+     *
+     * @throws Par01ValidationException
+     * @throws DomainException
+     */
+    private function seasonOrderOfBlankSheet(Par01SubmissionDTO $dto, bool $allRows): ?array
+    {
+        $tags = [];
+        foreach ($dto->rows as $row) {
+            $marked = !BirthSheetMark::parse($row['resultado'])->isEmpty() || $this->hasCalfData($row);
+
+            if ($row['caravana_madre'] !== '' && ($allRows || $marked)) {
+                $tags[] = $row['caravana_madre'];
+            }
+        }
+
+        $motherIds = array_values(array_map(
+            fn (CaravanEntity $c) => (int) $c->getId(),
+            $this->caravanRepository->findByIdentifications($tags)
         ));
+        $facts = array_filter(
+            $this->orderRepository->motherFacts($motherIds, $dto->companyId),
+            fn (array $fact) => $fact['sex'] === AnimalSex::FEMALE->value && $fact['gestation_id'] !== null
+        );
+
+        if ($facts === []) {
+            return null;
+        }
+
+        // A pregnancy whose service is still open has no season yet: its row says so.
+        $facts = array_diff_key($facts, $this->orderRepository->mothersInOpenServiceOrder(array_keys($facts), $dto->companyId));
+        $held = $this->orderRepository->openMothers($dto->companyId);
+        /** @var array<string, array{label: string, tags: list<string>}> $targets the orders the rows would go to */
+        $targets = [];
+        $free = [];
+
+        foreach ($facts as $motherId => $fact) {
+            if (isset($held[$motherId])) {
+                $targets["order:{$held[$motherId]}"] ??= ['label' => "orden {$held[$motherId]}", 'tags' => []];
+                $targets["order:{$held[$motherId]}"]['tags'][] = $fact['identification'];
+            } else {
+                $free[$motherId] = $fact;
+            }
+        }
+
+        $seasons = $this->seasons->group($free);
+        foreach ($seasons as $key => $season) {
+            $code = $this->seasons->openOrderCode($season, $dto->companyId);
+            [$target, $label] = match (true) {
+                $code !== null => ["order:{$code}", "orden {$code}"],
+                $season['service_order_code'] !== null => [$key, "servicio {$season['service_order_code']}"],
+                default => [$key, 'sin servicio, lote ' . ($season['batch_id'] !== null ? ($this->batchRepository->findById($season['batch_id'])?->getName() ?? '—') : '—')],
+            };
+            $targets[$target] ??= ['label' => $label, 'tags' => []];
+            $targets[$target]['tags'] = [...$targets[$target]['tags'], ...$season['tags']];
+        }
+
+        if ($targets === []) {
+            return null;
+        }
+
+        if (count($targets) > 1) {
+            $parts = array_map(
+                static fn (array $target): string => implode(', ', $target['tags']) . " ({$target['label']})",
+                array_values($targets)
+            );
+
+            $this->refuseMixedSeasons($dto, $allRows, $this->headerError(
+                'orden_paricion',
+                'MIXED_CALVING_SEASONS',
+                'La planilla mezcla vacas de pariciones distintas: ' . implode('; ', $parts)
+                    . '. Cada servicio tiene su orden de parición: cargá una planilla por servicio.'
+            ));
+        }
+
+        if ($seasons === []) {
+            $code = substr((string) array_key_first($targets), strlen('order:'));
+            $order = $this->orderRepository->findByCode($code, $dto->companyId) ?? throw new DomainException('La orden de parición no existe.');
+
+            return ['order' => $order, 'created' => false];
+        }
+
+        $created = false;
+        $order = null;
+        foreach ($seasons as $season) {
+            ['order' => $order, 'created' => $opened] = $this->seasons->orderFor(
+                $season,
+                $dto->companyId,
+                $dto->actionUserId,
+                $dto->roundDate(),
+                $dto->responsable,
+                $dto->observaciones
+            );
+            $created = $created || $opened;
+        }
+
+        return ['order' => $order, 'created' => $created];
+    }
+
+    /**
+     * A sheet that mixes seasons is refused together with every row problem it has, so the paper is
+     * corrected once. What only the missing order causes (an N with nowhere to stay) is left out:
+     * it goes away when each season is loaded on its own sheet.
+     *
+     * @param array{field: string, code: string, message: string} $mixed
+     *
+     * @throws Par01ValidationException
+     */
+    private function refuseMixedSeasons(Par01SubmissionDTO $dto, bool $forOrder, array $mixed): never
+    {
+        $headerErrors = [$mixed];
+        $rowErrors = [];
+
+        try {
+            $this->validate($dto, $forOrder);
+        } catch (Par01ValidationException $e) {
+            foreach ($e->getHeaderErrors() as $error) {
+                if ($error['code'] !== 'NOTHING_RESOLVED') {
+                    $headerErrors[] = $error;
+                }
+            }
+
+            foreach ($e->getRowErrors() as $row) {
+                $errors = array_values(array_filter(
+                    $row['errors'],
+                    static fn (array $error): bool => !in_array($error['code'], ['OVERDUE_NEEDS_ORDER', 'ANIMAL_IN_OPEN_ORDER'], true)
+                ));
+
+                if ($errors !== []) {
+                    $rowErrors[] = [...$row, 'errors' => $errors];
+                }
+            }
+        }
+
+        throw new Par01ValidationException($headerErrors, $rowErrors);
     }
 
     /**
