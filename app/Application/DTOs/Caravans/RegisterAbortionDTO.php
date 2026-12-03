@@ -12,7 +12,9 @@ final readonly class RegisterAbortionDTO
         public ?int $userId,
         public string $abortedOn,
         public ?string $notes,
-        public bool $becomesCow
+        public bool $becomesCow,
+        /** Months of pregnancy as declared: asked only when her due date does not tell them. */
+        public ?float $gestationMonths = null
     ) {
     }
 }

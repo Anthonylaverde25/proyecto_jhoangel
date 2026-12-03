@@ -47,11 +47,14 @@ final class RegisterPerinatalDeathUseCase
             }
 
             $gestationId = $mother->getActiveGestation()?->getId();
-            $mother->getActiveGestation()?->closeGestation(
+            $gestation = $mother->getActiveGestation();
+            $gestation?->closeGestation(
                 success: true,
                 endDate: $birthDate,
                 notes: self::GESTATION_NOTE
             );
+            // She is left without her calf: milk and no calf, a possible nurse cow.
+            $gestation?->markCalfDiedAtFoot();
 
             $arrivalCategory = $mother->getReproductiveDetails()?->getArrivalCategory() ?? AnimalCategory::VACA;
             $mother->recordFemaleDetails(new FemaleReproductiveDetails(true, $arrivalCategory));

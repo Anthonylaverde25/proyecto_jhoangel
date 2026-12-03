@@ -40,6 +40,8 @@ final class RegisterGestationLossUseCase
      * @param bool $promoteToCow true for a full-term calving whose calf was born dead: the female
      *        calved, so she is a cow from now on, as she would be with a live calf.
      * @param bool $fromBirthOrder true when the PAR-01 registers it: the order line is its business.
+     * @param float|null $declaredMonths months of pregnancy someone declared; deduced from the due
+     *        date when not given.
      */
     public function __invoke(
         int $caravanId,
@@ -49,9 +51,10 @@ final class RegisterGestationLossUseCase
         bool $promoteToCow = false,
         bool $fromBirthOrder = false,
         ?int $actionUserId = null,
-        ?CategoryChangeCause $promotionCause = null
+        ?CategoryChangeCause $promotionCause = null,
+        ?float $declaredMonths = null
     ): CaravanEntity {
-        return DB::transaction(function () use ($caravanId, $lossReasonId, $lossNotes, $lossDate, $promoteToCow, $fromBirthOrder, $actionUserId, $promotionCause) {
+        return DB::transaction(function () use ($caravanId, $lossReasonId, $lossNotes, $lossDate, $promoteToCow, $fromBirthOrder, $actionUserId, $promotionCause, $declaredMonths) {
             $caravan = $this->caravanRepository->findById($caravanId);
             if ($caravan === null) {
                 throw new DomainException("La caravana con ID {$caravanId} no existe.");
@@ -64,13 +67,15 @@ final class RegisterGestationLossUseCase
 
             $gestationId = $activeGestation->getId();
 
-            // Close the gestation as unsuccessful (success = false)
+            // Close the gestation as unsuccessful (success = false), with the months it had: what
+            // someone saw wins over what its due date says.
             $activeGestation->closeGestation(
                 success: false,
                 endDate: $lossDate,
                 notes: "Gestation ended with loss.",
                 lossReasonId: $lossReasonId,
-                lossNotes: $lossNotes
+                lossNotes: $lossNotes,
+                lossGestationMonths: $declaredMonths ?? $activeGestation->monthsAt($lossDate)
             );
 
             // Update female details to empty

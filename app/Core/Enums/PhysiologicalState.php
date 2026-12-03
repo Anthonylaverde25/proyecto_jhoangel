@@ -13,6 +13,10 @@ enum PhysiologicalState: string
     case PREGNANT_DRY = 'pregnant_dry';
     case EMPTY_LACTATING = 'empty_lactating';
     case EMPTY_DRY = 'empty_dry';
+    /** She lost her calf at calving or by a late abortion: milk without a calf, a possible nurse cow. */
+    case CALF_LOST_LACTATING = 'calf_lost_lactating';
+    /** She lost her calf and has not been in service since: fertile, not a service failure. */
+    case CALF_LOST = 'calf_lost';
     case CALVED = 'calved';
     case UNKNOWN = 'unknown';
 
@@ -28,6 +32,8 @@ enum PhysiologicalState: string
             self::PREGNANT_DRY        => 'Preñada y Seca',
             self::EMPTY_LACTATING     => 'Vacía y Lactando',
             self::EMPTY_DRY           => 'Vacía y Seca',
+            self::CALF_LOST_LACTATING => 'Recién parida sin cría',
+            self::CALF_LOST           => 'Vacía · cría perdida',
             self::CALVED              => 'Parida Reciente',
             // Only animals the state does not apply to: males, calves at foot, non-breeding categories.
             self::UNKNOWN             => 'No aplica',

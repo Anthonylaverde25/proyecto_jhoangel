@@ -57,6 +57,8 @@ Route::get('/paternity/sire-options', [PaternityController::class, 'sireOptions'
 Route::middleware('permission:herd.animals.view')->group(function (): void {
     Route::get('/caravans/{id}', [CaravanController::class, 'show'])->whereNumber('id');
     Route::get('/caravans/{id}/datasheet', [CaravanController::class, 'datasheet'])->whereNumber('id');
+    // The events are shown only with a breeding permission (checked by the use case).
+    Route::get('/caravans/{id}/reproductive-history', [CaravanController::class, 'reproductiveHistory'])->whereNumber('id');
     Route::get('/caravans/movements', [CaravanController::class, 'allMovements']);
     Route::get('/caravans/{id}/movements', [CaravanController::class, 'movements']);
     Route::get('/caravans/{id}/pedigree', [GeneticsController::class, 'pedigree'])->whereNumber('id');

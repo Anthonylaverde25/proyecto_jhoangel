@@ -11,7 +11,7 @@ namespace App\Application\DTOs\Caravans;
 final readonly class RegisterAbortionsByAiDTO
 {
     /**
-     * @param list<array{tag: string, aborted_on: ?string, becomes_cow: ?bool, notes: ?string}> $abortions
+     * @param list<array{tag: string, aborted_on: ?string, becomes_cow: ?bool, notes: ?string, gestation_months: ?float}> $abortions
      */
     public function __construct(
         public int $companyId,

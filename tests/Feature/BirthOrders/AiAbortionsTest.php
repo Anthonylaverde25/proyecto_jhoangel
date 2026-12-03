@@ -32,6 +32,25 @@ class AiAbortionsTest extends BirthOrderTestCase
         $this->assertSame(0, DB::table('ai_client_writes')->count());
     }
 
+    public function test_the_months_are_asked_only_when_her_due_date_does_not_tell_them_and_never_block(): void
+    {
+        $known = $this->pregnantFemale('ZA-MK', dueInDays: 40, category: 'VACA');
+        $unknown = $this->pregnantFemale('ZA-MU', category: 'VACA');
+        \App\Models\CaravanGestation::where('caravan_id', $unknown->id)->update(['estimated_due_date' => null, 'gestation_months' => null, 'gestation_stage' => null]);
+
+        $check = $this->send(['dry_run' => true, 'abortions' => [['caravan' => 'ZA-MK'], ['caravan' => 'ZA-MU']]])->assertOk();
+        $check->assertJsonCount(1, 'data.problems');
+        $check->assertJsonPath('data.problems.0.kind', 'MONTHS_UNKNOWN');
+        $check->assertJsonPath('data.results.0.state', 'Recién parida sin cría');
+
+        // The user does not know: recorded anyway, and not taken as a late abortion.
+        $this->send(['abortions' => [['caravan' => 'ZA-MK'], ['caravan' => 'ZA-MU']]])
+            ->assertCreated()
+            ->assertJsonPath('data.results.1.state', 'Vacía · cría perdida');
+
+        $this->assertNull($this->currentGestation($known));
+    }
+
     public function test_registering_a_heifer_that_becomes_a_cow_is_traced(): void
     {
         $heifer = $this->pregnantFemale('ZA-AI1', dueInDays: 150);

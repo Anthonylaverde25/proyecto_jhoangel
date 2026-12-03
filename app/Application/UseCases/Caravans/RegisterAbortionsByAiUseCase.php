@@ -20,6 +20,9 @@ use Throwable;
  * runs through the same use case as the screen. A vaquillona's "¿pasa a vaca?" is a decision the
  * user makes (it counts as her first calving): while it is not said it is asked, never assumed.
  * Checking (`dryRun`) runs everything inside a transaction that is rolled back.
+ *
+ * The months of pregnancy come from her due date. When it does not tell them, the check asks for
+ * them (a late abortion leaves her with milk); if the user does not know, it is recorded anyway.
  */
 final class RegisterAbortionsByAiUseCase
 {
@@ -28,6 +31,8 @@ final class RegisterAbortionsByAiUseCase
     public const NUMBER_TO_CONFIRM = 'NUMBER_TO_CONFIRM';
     public const DUPLICATE = 'DUPLICATE';
     public const BECOMES_COW_MISSING = 'BECOMES_COW_MISSING';
+    /** Only while checking: her due date does not tell how many months she had. Never blocks. */
+    public const MONTHS_UNKNOWN = 'MONTHS_UNKNOWN';
     public const REJECTED = 'REJECTED';
 
     private const HEIFER = 'VAQUILLONA';
@@ -49,18 +54,25 @@ final class RegisterAbortionsByAiUseCase
             return $this->answer($dto, $dto->dryRun ? $resolved : [], $problems, false);
         }
 
+        $states = [];
         DB::beginTransaction();
         try {
             foreach ($resolved as $item) {
                 try {
-                    DB::transaction(fn () => ($this->registerAbortion)(new RegisterAbortionDTO(
+                    $saved = DB::transaction(fn () => ($this->registerAbortion)(new RegisterAbortionDTO(
                         caravanId: (int) $item['candidate']['caravan_id'],
                         companyId: $dto->companyId,
                         userId: $dto->userId,
                         abortedOn: $item['row']['aborted_on'] ?? $dto->abortedOn,
                         notes: $item['row']['notes'],
-                        becomesCow: $item['row']['becomes_cow'] === true
+                        becomesCow: $item['row']['becomes_cow'] === true,
+                        gestationMonths: $item['row']['gestation_months'] ?? null
                     )));
+                    $states[(int) $item['candidate']['caravan_id']] = [
+                        'state' => $saved->getPhysiologicalState()->label(),
+                        'milk_until' => $saved->calfLossMilkUntil(),
+                        'gestation_months' => $saved->latestCalfLoss()?->getLossGestationMonths(),
+                    ];
                 } catch (DomainException $e) {
                     $problems[] = $this->problem($item['row']['tag'], self::REJECTED, $e->getMessage());
                 }
@@ -73,7 +85,7 @@ final class RegisterAbortionsByAiUseCase
             throw $e;
         }
 
-        return $this->answer($dto, $dto->dryRun || $commit ? $resolved : [], $problems, $commit);
+        return $this->answer($dto, $dto->dryRun || $commit ? $resolved : [], $problems, $commit, $states);
     }
 
     /**
@@ -113,6 +125,10 @@ final class RegisterAbortionsByAiUseCase
                 $problems[] = $this->problem($said, self::BECOMES_COW_MISSING, "{$candidate['identification']} es vaquillona: ¿pasa a vaca con este aborto o sigue vaquillona? Lo decide el usuario.");
             }
 
+            if ($dto->dryRun && ($row['gestation_months'] ?? null) === null && $candidate['due_date'] === null) {
+                $problems[] = $this->problem($said, self::MONTHS_UNKNOWN, "No sé de cuántos meses estaba {$candidate['identification']}: preguntáselo al usuario (desde los 7 meses queda con leche, posible nodriza). Si no lo sabe, se registra igual.");
+            }
+
             $resolved[] = ['row' => $row, 'candidate' => $candidate, 'match' => $match->kind];
         }
 
@@ -122,9 +138,10 @@ final class RegisterAbortionsByAiUseCase
     /**
      * @param list<array{row: array<string, mixed>, candidate: array<string, mixed>, match: string}> $resolved
      * @param list<array<string, mixed>> $problems
+     * @param array<int, array{state: string, milk_until: ?string, gestation_months: ?float}> $states
      * @return array{dry_run: bool, recorded: bool, aborted_on: string, results: list<array<string, mixed>>, problems: list<array<string, mixed>>}
      */
-    private function answer(RegisterAbortionsByAiDTO $dto, array $resolved, array $problems, bool $recorded): array
+    private function answer(RegisterAbortionsByAiDTO $dto, array $resolved, array $problems, bool $recorded, array $states = []): array
     {
         return [
             'dry_run' => $dto->dryRun,
@@ -142,6 +159,10 @@ final class RegisterAbortionsByAiUseCase
                 'aborted_on' => $item['row']['aborted_on'] ?? $dto->abortedOn,
                 'becomes_cow' => $item['row']['becomes_cow'],
                 'notes' => $item['row']['notes'],
+                // How she is left: "Recién parida sin cría" until milk_until after a late abortion.
+                'gestation_months' => $states[(int) $item['candidate']['caravan_id']]['gestation_months'] ?? null,
+                'state' => $states[(int) $item['candidate']['caravan_id']]['state'] ?? null,
+                'milk_until' => $states[(int) $item['candidate']['caravan_id']]['milk_until'] ?? null,
             ], $resolved),
             'problems' => $problems,
         ];

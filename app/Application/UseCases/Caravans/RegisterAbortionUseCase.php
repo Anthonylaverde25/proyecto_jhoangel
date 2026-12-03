@@ -86,7 +86,8 @@ final class RegisterAbortionUseCase
             promoteToCow: $dto->becomesCow,
             fromBirthOrder: false,
             actionUserId: $dto->userId,
-            promotionCause: CategoryChangeCause::ABORTION_AS_CALVING
+            promotionCause: CategoryChangeCause::ABORTION_AS_CALVING,
+            declaredMonths: $dto->gestationMonths
         );
     }
 }

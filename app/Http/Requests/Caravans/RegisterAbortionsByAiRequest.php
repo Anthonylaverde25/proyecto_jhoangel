@@ -31,6 +31,7 @@ class RegisterAbortionsByAiRequest extends FormRequest
             'abortions.*.aborted_on' => 'nullable|date_format:Y-m-d|before_or_equal:today',
             'abortions.*.becomes_cow' => 'nullable|boolean',
             'abortions.*.notes' => 'nullable|string|max:500',
+            'abortions.*.gestation_months' => 'nullable|numeric|min:1|max:10',
         ];
     }
 
@@ -58,6 +59,7 @@ class RegisterAbortionsByAiRequest extends FormRequest
                     ? filter_var($row['becomes_cow'], FILTER_VALIDATE_BOOLEAN)
                     : null,
                 'notes' => isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null,
+                'gestation_months' => isset($row['gestation_months']) && $row['gestation_months'] !== '' ? (float) $row['gestation_months'] : null,
             ], array_values((array) $this->validated('abortions')))
         );
     }

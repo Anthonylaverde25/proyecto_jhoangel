@@ -22,6 +22,7 @@ class RegisterAbortionRequest extends FormRequest
             'aborted_on'  => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'notes'       => ['nullable', 'string', 'max:500'],
             'becomes_cow' => ['nullable', 'boolean'],
+            'gestation_months' => ['nullable', 'numeric', 'min:1', 'max:10'],
         ];
     }
 }

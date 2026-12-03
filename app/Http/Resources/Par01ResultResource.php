@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Core\Services\CalfLossPolicy;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -74,6 +75,14 @@ class Par01ResultResource extends JsonResource
         }
 
         $sentence = 'Parición registrada: ' . implode(', ', $parts) . '.';
+
+        // A cow whose calf was born dead or died at foot has milk and no calf for a while.
+        $calfLost = $result['stillborn_count'] + $result['perinatal_death_count'];
+        if ($calfLost > 0) {
+            $sentence .= ' ' . ($calfLost === 1 ? 'Su madre queda' : 'Sus madres quedan')
+                . ' «Recién parida sin cría» por ' . CalfLossPolicy::MILK_WINDOW_DAYS . ' días: '
+                . ($calfLost === 1 ? 'posible nodriza.' : 'posibles nodrizas.');
+        }
         $order = $result['birth_order'] ?? null;
 
         if ($order === null) {

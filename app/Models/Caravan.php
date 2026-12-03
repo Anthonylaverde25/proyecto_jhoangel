@@ -144,6 +144,14 @@ class Caravan extends Model
             ->whereHas('serviceOrder', fn (Builder $q) => $q->where('status', 'APPROVED'));
     }
 
+    /**
+     * Every service order she was in, whatever its status.
+     */
+    public function serviceExposures(): HasMany
+    {
+        return $this->hasMany(ServiceOrderFemale::class, 'female_caravan_id');
+    }
+
     public function femaleDetail(): HasOne
     {
         return $this->hasOne(FemaleCaravanDetail::class);

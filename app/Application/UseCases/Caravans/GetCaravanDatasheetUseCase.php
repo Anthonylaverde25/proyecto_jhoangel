@@ -14,6 +14,7 @@ use App\Core\Interfaces\ICaravanDatasheetReader;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\ICompanyContext;
 use App\Core\Interfaces\ICompanyRepository;
+use App\Core\Interfaces\IReproductiveHistoryReader;
 use DateTimeImmutable;
 
 /**
@@ -27,6 +28,7 @@ final class GetCaravanDatasheetUseCase
         private readonly ICaravanRepository $caravanRepository,
         private readonly IAccessControl $accessControl,
         private readonly ICaravanDatasheetReader $datasheetReader,
+        private readonly IReproductiveHistoryReader $reproductiveHistory,
     ) {}
 
     public function __invoke(int $caravanId): ?CaravanDatasheetDTO
@@ -85,7 +87,8 @@ final class GetCaravanDatasheetUseCase
                 $caravan,
                 $canViewBreeding,
                 $sections['gestations_history'],
-                $sections['bull_evaluations']
+                $sections['bull_evaluations'],
+                $canViewBreeding && $caravan->getSex() === AnimalSex::FEMALE ? $this->reproductiveHistory->forCaravan($caravanId, $companyId) : []
             ),
             health: [
                 'allowed' => $canViewHealth,
@@ -247,7 +250,8 @@ final class GetCaravanDatasheetUseCase
         CaravanEntity $caravan,
         bool $allowed,
         array $gestationsHistory,
-        array $bullEvaluations
+        array $bullEvaluations,
+        array $reproductiveHistory = []
     ): array {
         if (! $allowed) {
             return [
@@ -260,6 +264,7 @@ final class GetCaravanDatasheetUseCase
                 'last_stillborn_date' => null,
                 'active_gestation' => null,
                 'gestations_history' => [],
+                'reproductive_history' => [],
                 'bull_evaluations' => [],
             ];
         }
@@ -282,6 +287,9 @@ final class GetCaravanDatasheetUseCase
                 'nursing_calves_count' => $caravan->getNursingCalvesCount() ?? 0,
                 'gestation_stage' => $caravan->getGestationStage()?->value,
                 'gestation_months' => $caravan->getGestationMonths(),
+                // She lost her calf: the day her milk is taken to last (possible nurse cow).
+                'milk_until' => $caravan->calfLossMilkUntil(),
+                'calf_lost_on' => $caravan->latestCalfLoss()?->getEndDate(),
             ] : null,
             'stillborn_count' => count($stillbirths),
             'last_stillborn_date' => ($stillbirths[0] ?? null)?->getEndDate(),
@@ -299,6 +307,8 @@ final class GetCaravanDatasheetUseCase
                 ], $activeGestation->getSires()),
             ] : null,
             'gestations_history' => $gestationsHistory,
+            // Services with their verdict and pregnancies with how they ended, newest first.
+            'reproductive_history' => $reproductiveHistory,
             'bull_evaluations' => $bullEvaluations,
         ];
     }

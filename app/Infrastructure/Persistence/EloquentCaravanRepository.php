@@ -57,6 +57,8 @@ class EloquentCaravanRepository implements ICaravanRepository
                     'success' => $gestation->getSuccess(),
                     'loss_reason_id' => $gestation->getLossReasonId(),
                     'loss_notes' => $gestation->getLossNotes(),
+                    'loss_gestation_months' => $gestation->getLossGestationMonths(),
+                    'calf_died_at_foot' => $gestation->isCalfDiedAtFoot(),
                     'end_date' => $gestation->getEndDate(),
                     'notes' => $gestation->getNotes(),
                     'service_order_id' => $gestation->getServiceOrderId(),
@@ -94,6 +96,8 @@ class EloquentCaravanRepository implements ICaravanRepository
         $models = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.semenSires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'lineage.semenSire', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
             ->whereIn('identification', $values)
             ->withCount(['offspringAsMother as nursing_calves_count' => fn ($q) => $q->where('is_nursing', true)])
+            ->withMax('serviceExposures as last_exposed_from', 'exposed_from')
+            ->withMax('serviceExposures as last_diagnosed_at', 'diagnosed_at')
             ->get();
 
         $resolved = [];
@@ -171,6 +175,8 @@ class EloquentCaravanRepository implements ICaravanRepository
         $model = Caravan::with(['categoryRelation', 'subcategoryRelation', 'breedRelation', 'colorRelation', 'batch.farm.provider', 'provider', 'currentWeight', 'femaleDetail', 'gestations.sires', 'gestations.semenSires', 'gestations.lossReason', 'lineage.mother', 'lineage.father', 'lineage.semenSire', 'death.cause', 'exitLine.exitOrder', 'activeCastration.fromCategory', 'activeDehorning.category'])
             ->withExists('openServiceExposures as is_in_service')
             ->withCount(['offspringAsMother as nursing_calves_count' => fn ($q) => $q->where('is_nursing', true)])
+            ->withMax('serviceExposures as last_exposed_from', 'exposed_from')
+            ->withMax('serviceExposures as last_diagnosed_at', 'diagnosed_at')
             ->find($id);
         
         return $model ? CaravanMapper::toEntity($model) : null;
@@ -467,7 +473,9 @@ class EloquentCaravanRepository implements ICaravanRepository
             'activeCastration.fromCategory',
             'activeDehorning.category',
         ])->withExists('openServiceExposures as is_in_service')
-            ->withCount(['offspringAsMother as nursing_calves_count' => fn ($q) => $q->where('is_nursing', true)]);
+            ->withCount(['offspringAsMother as nursing_calves_count' => fn ($q) => $q->where('is_nursing', true)])
+            ->withMax('serviceExposures as last_exposed_from', 'exposed_from')
+            ->withMax('serviceExposures as last_diagnosed_at', 'diagnosed_at');
 
         if ($scope === 'own') {
             $this->applyOwnScope($query);

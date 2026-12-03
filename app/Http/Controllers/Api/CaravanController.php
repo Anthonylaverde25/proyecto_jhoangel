@@ -72,6 +72,23 @@ class CaravanController extends Controller
     }
 
     /**
+     * A female's reproductive history (services with their verdict, pregnancies with how they
+     * ended) next to her state today.
+     */
+    public function reproductiveHistory(
+        int $id,
+        \App\Application\UseCases\Caravans\GetReproductiveHistoryUseCase $useCase
+    ): JsonResponse {
+        $history = $useCase($id);
+
+        if ($history === null) {
+            return response()->json(['message' => 'Caravana no encontrada.'], 404);
+        }
+
+        return response()->json(['data' => $history]);
+    }
+
+    /**
      * Lista todas las caravanas registradas según su alcance (own | external | all).
      */
     public function index(\Illuminate\Http\Request $request): JsonResponse
@@ -313,7 +330,8 @@ class CaravanController extends Controller
             userId: $request->user()?->id ? (int) $request->user()->id : null,
             abortedOn: (string) $request->validated('aborted_on'),
             notes: $request->validated('notes'),
-            becomesCow: (bool) $request->validated('becomes_cow', false)
+            becomesCow: (bool) $request->validated('becomes_cow', false),
+            gestationMonths: $request->validated('gestation_months') !== null ? (float) $request->validated('gestation_months') : null
         );
 
         $entity = $useCase($dto);

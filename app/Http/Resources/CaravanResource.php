@@ -145,6 +145,9 @@ class CaravanResource extends JsonResource
                 'nursing_calves_count' => $this->resource->getNursingCalvesCount() ?? 0,
                 'gestation_stage' => $this->resource->getGestationStage()?->value,
                 'gestation_months' => $this->resource->getGestationMonths(),
+                // She lost her calf: the day her milk is taken to last (possible nurse cow).
+                'milk_until' => $this->resource->calfLossMilkUntil(),
+                'calf_lost_on' => $this->resource->latestCalfLoss()?->getEndDate(),
             ] : null,
         ];
     }

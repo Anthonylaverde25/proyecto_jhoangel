@@ -28,6 +28,7 @@ class CaravanMapper
     public static function toEntity(Caravan $model): CaravanEntity
     {
         $entity = self::buildEntity($model);
+        $entity->setLastServiceFactOn(self::lastServiceFactOn($model, $entity));
         if ($model->relationLoaded('categoryRelation') && $model->categoryRelation !== null) {
             $entity->setReproductiveCategory((bool) $model->categoryRelation->is_reproductive);
         }
@@ -113,7 +114,9 @@ class CaravanMapper
                     $sires,
                     $g->service_order_id ? (int) $g->service_order_id : null,
                     $g->calving_overdue_reported_at ? (is_string($g->calving_overdue_reported_at) ? substr($g->calving_overdue_reported_at, 0, 10) : $g->calving_overdue_reported_at->format('Y-m-d')) : null,
-                    $g->relationLoaded('lossReason') ? $g->lossReason?->code : null
+                    $g->relationLoaded('lossReason') ? $g->lossReason?->code : null,
+                    $g->loss_gestation_months !== null ? (float) $g->loss_gestation_months : null,
+                    (bool) ($g->calf_died_at_foot ?? false)
                 );
             })->toArray() : [],
             $model->relationLoaded('lineage') && $model->lineage ? LineageMapper::toEntity($model->lineage) : null,
@@ -201,6 +204,35 @@ class CaravanMapper
             (string) ($line->exitOrder?->code ?? ''),
             $line->exit_order_id
         );
+    }
+
+    /**
+     * The day of her last service fact (exposure or tacto), which ends what a calf loss says of her.
+     * Read with withMax when the query brought it; otherwise asked only when she has a loss to judge.
+     */
+    private static function lastServiceFactOn(Caravan $model, CaravanEntity $entity): ?string
+    {
+        $attributes = $model->getAttributes();
+
+        if (array_key_exists('last_exposed_from', $attributes) || array_key_exists('last_diagnosed_at', $attributes)) {
+            $dates = array_filter([
+                $attributes['last_exposed_from'] ?? null,
+                $attributes['last_diagnosed_at'] ?? null,
+            ]);
+
+            return $dates === [] ? null : substr((string) max($dates), 0, 10);
+        }
+
+        if (!$model->exists || $entity->latestCalfLoss() === null) {
+            return null;
+        }
+
+        $dates = array_filter([
+            $model->serviceExposures()->max('exposed_from'),
+            $model->serviceExposures()->max('diagnosed_at'),
+        ]);
+
+        return $dates === [] ? null : substr((string) max($dates), 0, 10);
     }
 
     /**

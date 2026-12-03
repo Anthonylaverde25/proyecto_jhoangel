@@ -14,6 +14,7 @@ use App\Core\Exceptions\AnimalDeathException;
 use App\Core\Exceptions\CaravanExitException;
 use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\UntaggedAnimalException;
+use App\Core\Services\CalfLossPolicy;
 use App\Core\Services\CastrationPolicy;
 use App\Core\Services\DehorningPolicy;
 use App\Core\ValueObjects\AnimalLabel;
@@ -791,8 +792,73 @@ final class CaravanEntity
             return PhysiologicalState::EMPTY_LACTATING;
         }
 
+        // She lost her calf and was not in service since: not a service failure.
+        $loss = $this->latestCalfLoss();
+        if ($loss !== null) {
+            $milkUntil = CalfLossPolicy::milkUntil($loss);
+
+            return $milkUntil !== null && date('Y-m-d') <= $milkUntil
+                ? PhysiologicalState::CALF_LOST_LACTATING
+                : PhysiologicalState::CALF_LOST;
+        }
+
         // Female not pregnant and not nursing
         return PhysiologicalState::EMPTY_DRY;
+    }
+
+    /**
+     * The day of her last service fact (exposure to bulls or a tacto), when it was read.
+     */
+    private ?string $lastServiceFactOn = null;
+
+    public function setLastServiceFactOn(?string $date): void
+    {
+        $this->lastServiceFactOn = $date !== null ? substr($date, 0, 10) : null;
+    }
+
+    /**
+     * The gestation whose calf she lost, when it is her last reproductive fact: her last closed
+     * gestation ended with the calf lost, and no service exposure or tacto came after it (a later
+     * service speaks for her now).
+     */
+    public function latestCalfLoss(): ?GestationEntity
+    {
+        if ($this->sex !== AnimalSex::FEMALE || $this->hasActiveGestation()) {
+            return null;
+        }
+
+        $last = null;
+        foreach ($this->gestations as $gestation) {
+            if ($gestation->isCurrent() || $gestation->getEndDate() === null) {
+                continue;
+            }
+            if ($last === null
+                || $gestation->getEndDate() > $last->getEndDate()
+                || ($gestation->getEndDate() === $last->getEndDate() && (int) $gestation->getId() > (int) $last->getId())) {
+                $last = $gestation;
+            }
+        }
+
+        if ($last === null || !CalfLossPolicy::isCalfLoss($last)) {
+            return null;
+        }
+
+        if ($this->lastServiceFactOn !== null && $this->lastServiceFactOn > (string) $last->getEndDate()) {
+            return null;
+        }
+
+        return $last;
+    }
+
+    /**
+     * The last day she is taken as a cow with milk and no calf, while it lasts; null otherwise.
+     */
+    public function calfLossMilkUntil(): ?string
+    {
+        $loss = $this->latestCalfLoss();
+        $until = $loss !== null ? CalfLossPolicy::milkUntil($loss) : null;
+
+        return $until !== null && date('Y-m-d') <= $until ? $until : null;
     }
 
     public function isPregnant(): ?bool

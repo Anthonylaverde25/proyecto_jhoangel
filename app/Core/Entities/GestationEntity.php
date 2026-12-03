@@ -35,7 +35,11 @@ class GestationEntity
         /** The day an N reported she passed her due date without calving. The alert is open while the gestation is current. */
         private ?string $calvingOverdueReportedAt = null,
         /** The code of the loss reason it was closed with (STILLBORN, ABORTION…), when known. Read-only. */
-        private readonly ?string $lossReasonCode = null
+        private readonly ?string $lossReasonCode = null,
+        /** Months of pregnancy when it was lost: deduced from its due date, or declared. */
+        private ?float $lossGestationMonths = null,
+        /** A full-term calving whose calf was born alive and died at foot (M): closed successful. */
+        private bool $calfDiedAtFoot = false
     ) {
     }
 
@@ -102,6 +106,46 @@ class GestationEntity
     public function isStillbirth(): bool
     {
         return $this->success === false && $this->lossReasonCode === 'STILLBORN';
+    }
+
+    public function getLossGestationMonths(): ?float
+    {
+        return $this->lossGestationMonths;
+    }
+
+    public function isCalfDiedAtFoot(): bool
+    {
+        return $this->calfDiedAtFoot;
+    }
+
+    /**
+     * M: she calved a live calf that died at foot. The gestation stays successful.
+     */
+    public function markCalfDiedAtFoot(): void
+    {
+        $this->calfDiedAtFoot = true;
+    }
+
+    /**
+     * Months of pregnancy on a day, counted back from the due date; null without one.
+     */
+    public function monthsAt(string $date): ?float
+    {
+        $due = $this->getEstimatedDueDate();
+
+        if ($due === null) {
+            return null;
+        }
+
+        try {
+            $daysToDue = (int) (new \DateTimeImmutable(substr($date, 0, 10)))->diff(new \DateTimeImmutable($due))->format('%r%a');
+        } catch (\Exception) {
+            return null;
+        }
+
+        $months = (self::GESTATION_DAYS - $daysToDue) / DiagnosedConceptionCheck::DAYS_PER_MONTH;
+
+        return round(max(0.0, min($months, 10.0)), 1);
     }
 
     public function getCalvingOverdueReportedAt(): ?string
@@ -254,7 +298,8 @@ class GestationEntity
         string $endDate,
         ?string $notes = null,
         ?int $lossReasonId = null,
-        ?string $lossNotes = null
+        ?string $lossNotes = null,
+        ?float $lossGestationMonths = null
     ): void {
         $this->isCurrent = false;
         $this->success = $success;
@@ -266,6 +311,7 @@ class GestationEntity
         if (!$success) {
             $this->lossReasonId = $lossReasonId;
             $this->lossNotes = $lossNotes;
+            $this->lossGestationMonths = $lossGestationMonths;
         }
     }
 }
