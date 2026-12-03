@@ -9,6 +9,7 @@ use App\Core\ValueObjects\AnimalLabel;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\ValueObjects\CaravanNumber;
 use App\Core\ValueObjects\CaravanSummaryCriteria;
+use App\Core\Enums\PhysiologicalState;
 use App\Core\ValueObjects\CaravanSummaryRow;
 use App\Core\ValueObjects\PaginatedResult;
 use App\Models\Caravan;
@@ -373,15 +374,71 @@ class EloquentCaravanRepository implements ICaravanRepository
 
         $paginator = $query->paginate($criteria->perPage, ['*'], 'page', $criteria->page);
 
+        // Females without a pregnancy: the ones that may have lost their calf.
+        $losses = $this->calfLossStates(array_values(array_map(
+            static fn (Caravan $model): int => (int) $model->id,
+            array_filter($paginator->items(), static fn (Caravan $model): bool => !$model->has_current_gestation
+                && ($model->sex instanceof \BackedEnum ? $model->sex->value : $model->sex) === AnimalSex::FEMALE->value),
+        )));
+
         return new PaginatedResult(
-            items: array_map(fn (Caravan $model) => $this->toSummaryRow($model), $paginator->items()),
+            items: array_map(fn (Caravan $model) => $this->toSummaryRow($model, $losses[(int) $model->id] ?? null), $paginator->items()),
             total: $paginator->total(),
             page: $paginator->currentPage(),
             perPage: $paginator->perPage(),
         );
     }
 
-    private function toSummaryRow(Caravan $model): CaravanSummaryRow
+    /**
+     * The calf-loss state of the listed females without a pregnancy, derived by the full entity
+     * (same rule as the datasheet): only those whose last closed gestation was lost are loaded.
+     *
+     * @param list<int> $femaleIds
+     * @return array<int, array{code: string, label: string, milk_until: ?string}>
+     */
+    private function calfLossStates(array $femaleIds): array
+    {
+        if ($femaleIds === []) {
+            return [];
+        }
+
+        $candidates = DB::table('caravan_gestations')
+            ->whereIn('caravan_id', $femaleIds)
+            ->where('is_current', false)
+            ->where(fn ($q) => $q->where('calf_died_at_foot', true)->orWhereNotNull('loss_reason_id'))
+            ->distinct()
+            ->pluck('caravan_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        if ($candidates === []) {
+            return [];
+        }
+
+        $states = [];
+        $models = Caravan::with(['categoryRelation', 'gestations.lossReason'])
+            ->withExists('openServiceExposures as is_in_service')
+            ->withCount(['offspringAsMother as nursing_calves_count' => fn ($q) => $q->where('is_nursing', true)])
+            ->withMax('serviceExposures as last_exposed_from', 'exposed_from')
+            ->withMax('serviceExposures as last_diagnosed_at', 'diagnosed_at')
+            ->whereIn('id', $candidates)
+            ->get();
+        foreach ($models as $model) {
+            $entity = CaravanMapper::toEntity($model);
+            $state = $entity->getPhysiologicalState();
+            if (in_array($state, [PhysiologicalState::CALF_LOST_LACTATING, PhysiologicalState::CALF_LOST], true)) {
+                $states[(int) $model->id] = [
+                    'code' => $state->value,
+                    'label' => $state->label(),
+                    'milk_until' => $entity->calfLossMilkUntil(),
+                ];
+            }
+        }
+
+        return $states;
+    }
+
+    /** @param array{code: string, label: string, milk_until: ?string}|null $calfLoss */
+    private function toSummaryRow(Caravan $model, ?array $calfLoss = null): CaravanSummaryRow
     {
         $currentWeight = $model->currentWeight?->weight ?? $model->entry_weight;
         $sex = $model->sex instanceof \BackedEnum ? (string) $model->sex->value : (string) $model->sex;
@@ -451,6 +508,7 @@ class EloquentCaravanRepository implements ICaravanRepository
             dehorningStatusLabel: $dehorningStatus?->label(),
             dehorning: $dehorningData,
             isPrimiparous: $model->categoryRelation?->code === 'VACA' && (bool) $model->is_primiparous,
+            calfLoss: $calfLoss,
         );
     }
 

@@ -42,6 +42,11 @@ class AiBirthsTest extends BirthOrderTestCase
         $this->assertContains('CALF_UNTAGGED', $codes);
         $this->assertSame($b->identification, collect($response->json('data.warnings'))->firstWhere('code', 'DATE_FAR_FROM_DUE')['identification']);
 
+        // How the mother of the calf born dead would be left, read before the rollback.
+        $response->assertJsonPath('data.results.1.state', 'Recién parida sin cría');
+        $response->assertJsonPath('data.results.1.milk_until', now()->addDays(20)->toDateString());
+        $response->assertJsonPath('data.results.0.state', null);
+
         // Nothing changed and nothing was traced.
         $this->assertSame($orders, BirthOrder::count());
         $this->assertNotNull($this->currentGestation($a));
@@ -72,6 +77,18 @@ class AiBirthsTest extends BirthOrderTestCase
         $this->assertNotNull($trace);
         $this->assertSame(['caravan', $a->id], [$trace->subject_type, (int) $trace->subject_id]);
         $this->assertStringStartsWith('Parió macho de 34 kg el ', $trace->summary);
+    }
+
+    public function test_a_calf_that_died_at_foot_leaves_its_mother_with_milk(): void
+    {
+        $this->pregnantFemale('ZB-AIM');
+
+        $response = $this->send(['births' => [
+            ['caravan' => 'ZB-AIM', 'outcome' => 'PERINATAL_DEATH', 'calf_sex' => 'M'],
+        ]])->assertCreated();
+
+        $response->assertJsonPath('data.results.0.state', 'Recién parida sin cría');
+        $response->assertJsonPath('data.results.0.milk_until', now()->addDays(20)->toDateString());
     }
 
     public function test_a_tag_said_by_its_number_is_refused_when_registering(): void

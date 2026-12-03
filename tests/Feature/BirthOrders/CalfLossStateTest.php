@@ -181,6 +181,21 @@ class CalfLossStateTest extends BirthOrderTestCase
             ->assertJsonPath('data.reproduction.reproductive_history.1.kind', 'STILLBORN');
     }
 
+    public function test_the_herd_list_tells_the_cow_that_lost_her_calf_from_the_empty_one(): void
+    {
+        $lost = $this->pregnantFemale('CL-LIST1', dueInDays: 30, category: 'VACA');
+        $empty = $this->pregnantFemale('CL-LIST2', category: 'VACA');
+        $this->abort($lost)->assertOk();
+        CaravanGestation::where('caravan_id', $empty->id)->update(['is_current' => false, 'success' => false, 'end_date' => now()->subDay()->toDateString()]);
+
+        $rows = collect($this->apiAs('GET', '/caravans/summary?search=CL-LIST&per_page=50')->assertOk()->json('data'))->keyBy('identification');
+
+        $this->assertSame('NONE', $rows['CL-LIST1']['gestation_status']);
+        $this->assertSame('calf_lost_lactating', $rows['CL-LIST1']['calf_loss']['code']);
+        $this->assertSame('Recién parida sin cría', $rows['CL-LIST1']['calf_loss']['label']);
+        $this->assertNull($rows['CL-LIST2']['calf_loss']);
+    }
+
     /** @param array<string, mixed> $payload */
     private function abort(Caravan $cow, array $payload = [])
     {

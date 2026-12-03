@@ -83,10 +83,12 @@ final class RegisterBirthsByAiUseCase
         );
 
         $registered = [];
+        $states = [];
         DB::beginTransaction();
         try {
             try {
                 $registered = ($this->register)($emit, $fieldData);
+                $states = $this->motherStates($resolved);
             } catch (Par01ValidationException $e) {
                 array_push($problems, ...$this->sheetProblems($e, $resolved));
             } catch (BirthOrderDomainException | DomainException $e) {
@@ -110,7 +112,34 @@ final class RegisterBirthsByAiUseCase
         ], $registered);
         $warnings = $this->warnings($registered, $resolved);
 
-        return $this->answer($dto, $dto->dryRun || $commit ? $resolved : [], $problems, $warnings, $orders, $commit, $registered);
+        return $this->answer($dto, $dto->dryRun || $commit ? $resolved : [], $problems, $warnings, $orders, $commit, $registered, $states);
+    }
+
+    /**
+     * How each mother whose calf was born dead or died at foot is left, read once the calvings are
+     * written (also in a check, before its rollback): "Recién parida sin cría" with milk for 20 days.
+     *
+     * @param list<array{row: array<string, mixed>, candidate: array<string, mixed>, match: string, father_id: ?int}> $resolved
+     * @return array<int, array{state: string, milk_until: ?string}>
+     */
+    private function motherStates(array $resolved): array
+    {
+        $states = [];
+        foreach ($resolved as $item) {
+            if (!in_array($item['row']['outcome'], ['STILLBORN', 'PERINATAL_DEATH'], true)) {
+                continue;
+            }
+            $id = (int) $item['candidate']['caravan_id'];
+            $mother = $this->caravans->findById($id);
+            if ($mother !== null) {
+                $states[$id] = [
+                    'state' => $mother->getPhysiologicalState()->label(),
+                    'milk_until' => $mother->calfLossMilkUntil(),
+                ];
+            }
+        }
+
+        return $states;
     }
 
     /**
@@ -236,9 +265,10 @@ final class RegisterBirthsByAiUseCase
      * @param list<array<string, mixed>> $warnings
      * @param list<array<string, mixed>> $orders
      * @param list<array{order: mixed, result: array<string, mixed>, created: bool}> $registered
+     * @param array<int, array{state: string, milk_until: ?string}> $states
      * @return array{dry_run: bool, recorded: bool, round_date: string, results: list<array<string, mixed>>, problems: list<array<string, mixed>>, warnings: list<array<string, mixed>>, orders: list<array<string, mixed>>, totals: array<string, int>}
      */
-    private function answer(RegisterBirthsByAiDTO $dto, array $resolved, array $problems, array $warnings, array $orders, bool $recorded, array $registered = []): array
+    private function answer(RegisterBirthsByAiDTO $dto, array $resolved, array $problems, array $warnings, array $orders, bool $recorded, array $registered = [], array $states = []): array
     {
         $results = array_map(static fn (array $item): array => [
             'said' => $item['row']['tag'],
@@ -255,6 +285,9 @@ final class RegisterBirthsByAiUseCase
             'calf_color' => $item['row']['calf_color'],
             'calf_tag' => $item['row']['calf_tag'],
             'father' => $item['row']['father'],
+            // How the mother is left when she lost her calf (a possible nurse cow until milk_until).
+            'state' => $states[(int) $item['candidate']['caravan_id']]['state'] ?? null,
+            'milk_until' => $states[(int) $item['candidate']['caravan_id']]['milk_until'] ?? null,
         ], $resolved);
 
         $count = static fn (string $outcome): int => count(array_filter($results, static fn (array $r): bool => $r['outcome'] === $outcome));

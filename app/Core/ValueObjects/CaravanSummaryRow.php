@@ -57,6 +57,13 @@ final readonly class CaravanSummaryRow
         public ?array $dehorning = null,
         /** A cow of her first calving, as far as the records here tell (see PrimiparitySubquery). */
         public bool $isPrimiparous = false,
+        /**
+         * A female without a pregnancy that lost her calf and was not served since: the state the
+         * full entity derives ({code, label, milk_until}); null for everyone else.
+         *
+         * @var array{code: string, label: string, milk_until: ?string}|null
+         */
+        public ?array $calfLoss = null,
     ) {
     }
 }
