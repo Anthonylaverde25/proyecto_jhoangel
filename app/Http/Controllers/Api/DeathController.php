@@ -9,6 +9,7 @@ use App\Application\Services\AiClientWriteJournal;
 use App\Application\Services\AiWriteSubjects;
 use App\Application\Services\DeathBatchResolver;
 use App\Application\UseCases\Caravans\RegisterAiDeathUseCase;
+use App\Application\UseCases\Deaths\ListDeathsUseCase;
 use App\Application\UseCases\Caravans\RegisterDeathUseCase;
 use App\Core\Entities\BatchEntity;
 use App\Core\Enums\AiWriteAction;
@@ -20,6 +21,7 @@ use App\Http\Requests\Caravans\RegisterDeathRequest;
 use App\Http\Resources\CaravanResource;
 use App\Http\Support\AiClientOriginResolver;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 /**
  * "Registrar muerte": the causes to choose from, the death batches the animal may go to, and the
@@ -39,6 +41,34 @@ class DeathController extends Controller
     public function causes(): JsonResponse
     {
         return response()->json(['data' => $this->causes->findActive()]);
+    }
+
+    /**
+     * GET /deaths?from=&to=&batch_id=&cause_id=: one row per death, and the live heads of today.
+     */
+    public function index(Request $request, ListDeathsUseCase $listDeaths): JsonResponse
+    {
+        $validated = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'batch_id' => ['nullable', 'integer', 'min:1'],
+            'cause_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $result = $listDeaths(
+            (int) $this->companyContext->getCompanyId(),
+            $validated['from'] ?? null,
+            $validated['to'] ?? null,
+            isset($validated['batch_id']) ? (int) $validated['batch_id'] : null,
+            isset($validated['cause_id']) ? (int) $validated['cause_id'] : null,
+        );
+
+        return response()->json([
+            'data' => $result['deaths'],
+            'live_heads' => $result['live_heads'],
+            'from' => $result['from'],
+            'to' => $result['to'],
+        ]);
     }
 
     public function deathBatches(): JsonResponse

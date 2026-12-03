@@ -16,6 +16,7 @@ use App\Core\Interfaces\IBreedingEligibilityRepository;
 use App\Core\Interfaces\ICaravanCastrationRepository;
 use App\Core\Interfaces\ICaravanDehorningRepository;
 use App\Core\Interfaces\ICaravanDatasheetReader;
+use App\Core\Interfaces\IMortalityReader;
 use App\Core\Interfaces\IReproductiveHistoryReader;
 use App\Core\Interfaces\ICaravanDeathRepository;
 use App\Core\Interfaces\ICaravanLineageRepository;
@@ -111,6 +112,7 @@ final class LivestockServiceProvider extends ServiceProvider
         ICaravanDehorningRepository::class => EloquentCaravanDehorningRepository::class,
         ICaravanDatasheetReader::class => EloquentCaravanDatasheetReader::class,
         IReproductiveHistoryReader::class => EloquentReproductiveHistoryReader::class,
+        IMortalityReader::class => \App\Infrastructure\Persistence\EloquentMortalityReader::class,
         ICaravanDeathRepository::class => EloquentCaravanDeathRepository::class,
         ICaravanLineageRepository::class => EloquentCaravanLineageRepository::class,
         ICaravanMovementRepository::class => EloquentCaravanMovementRepository::class,

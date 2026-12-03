@@ -57,6 +57,8 @@ class TestScenariosSeeder extends Seeder
             CastrationTestSeeder::class,
             // Vacas limpias ORD-V-01..12 para recorrer el ciclo de cría por órdenes con fechas pasadas.
             OrderCycleTestCowsSeeder::class,
+            // Muertes MORT-* repartidas en el año para la consulta de mortandad (asistente, MCP, WhatsApp).
+            MortalityTestSeeder::class,
         ]);
     }
 }

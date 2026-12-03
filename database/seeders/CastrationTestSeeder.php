@@ -88,6 +88,9 @@ final class CastrationTestSeeder extends Seeder
 
         // 8. Novillito (para probar rechazo "ya es castrado por su categoría")
         $this->seedAnimal($companyId, $batchId, 'CST-N01', 'M', $novillitoCatId, null, null);
+
+        // batches.caravans_count is a cache: animals created here do not update it.
+        $batch->update(['caravans_count' => Caravan::withoutGlobalScopes()->where('batch_id', $batchId)->count()]);
     }
 
     private function seedAnimal(

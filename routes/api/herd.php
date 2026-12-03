@@ -55,6 +55,8 @@ Route::get('/paternity/sire-options', [PaternityController::class, 'sireOptions'
 
 // ─── Caravanas (herd.animals) ────────────────────────────────────────────────
 Route::middleware('permission:herd.animals.view')->group(function (): void {
+    // Mortality: one row per death, for the screen and the AI channels.
+    Route::get('/deaths', [DeathController::class, 'index']);
     Route::get('/caravans/{id}', [CaravanController::class, 'show'])->whereNumber('id');
     Route::get('/caravans/{id}/datasheet', [CaravanController::class, 'datasheet'])->whereNumber('id');
     // The events are shown only with a breeding permission (checked by the use case).
