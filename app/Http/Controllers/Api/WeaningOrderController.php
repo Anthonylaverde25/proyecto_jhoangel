@@ -220,8 +220,14 @@ final class WeaningOrderController extends Controller
     private function domainError(WeaningOrderDomainException $e): JsonResponse
     {
         $status = $e->getErrorCode() === 'WEANING_ORDER_NOT_FOUND' ? 404 : 422;
+        $body = ['message' => $e->getMessage(), 'code' => $e->getErrorCode()];
 
-        return response()->json(['message' => $e->getMessage(), 'code' => $e->getErrorCode()], $status);
+        // A refusal that names calves: each one on its own row, for the grid to mark.
+        if ($e->getRowErrors() !== []) {
+            $body['row_errors'] = $e->getRowErrors();
+        }
+
+        return response()->json($body, $status);
     }
 
     /**

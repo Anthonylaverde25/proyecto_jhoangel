@@ -306,6 +306,37 @@ class WeaningOrderDestinationsAndCategoriesTest extends WeaningOrderTestCase
         $declare($replacement, $this->categoryId('VAQUILLONA'), $reposicion)->assertStatus(201);
     }
 
+    public function test_a_registration_refused_by_batch_and_category_names_each_calf_on_its_own_row(): void
+    {
+        $heifers = $this->recriaBatch('Recría Vaquillonas W1', 'GROWING_HEIFERS');
+        $first = $this->nursingCalf('WO-W1A', 'H');
+        $second = $this->nursingCalf('WO-W1B', 'H');
+        $before = \App\Models\WeaningOrder::count();
+
+        // Both keep TERNERO, which a batch of vaquillonas does not take.
+        $response = $this->apiAs('POST', '/weaning-orders/register', [
+            'destination_mode' => 'single',
+            'weaning_date' => now()->toDateString(),
+            'destinations' => [['key' => 'd1', 'label' => '', 'target_batch_id' => $heifers->id]],
+            'animals' => [
+                ['caravan_id' => $first->id, 'destination_key' => 'd1'],
+                ['caravan_id' => $second->id, 'destination_key' => 'd1'],
+            ],
+        ]);
+
+        $response->assertStatus(422)
+            ->assertJsonPath('code', 'BATCH_DOES_NOT_TAKE_CATEGORY')
+            ->assertJsonPath('message', fn (string $message) => str_contains($message, 'WO-W1A') && str_contains($message, 'WO-W1B'));
+
+        $rows = $response->json('row_errors');
+        $this->assertSame([$first->identification, $second->identification], array_column($rows, 'caravana'));
+        $this->assertSame('BATCH_DOES_NOT_TAKE_CATEGORY', $rows[0]['errors'][0]['code']);
+        // Each row tells its own reason, without repeating the tag the grid already shows.
+        $this->assertStringStartsWith("El lote 'Recría Vaquillonas W1'", $rows[0]['errors'][0]['message']);
+        $this->assertStringNotContainsString('WO-W1B', $rows[0]['errors'][0]['message']);
+        $this->assertSame($before, \App\Models\WeaningOrder::count());
+    }
+
     public function test_a_batch_that_does_not_take_the_category_chosen_at_execution_is_a_row_error(): void
     {
         $steers = $this->recriaBatch('Novillitos WO2', 'GROWING_STEERS');

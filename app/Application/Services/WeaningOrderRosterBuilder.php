@@ -126,14 +126,48 @@ final class WeaningOrderRosterBuilder
             $fit ??= $this->categoryFit($companyId);
 
             if (!$fit->accepts($batch->getBatchTypeId(), $categoryId, $subcategoryId)) {
-                $refused[] = "{$fact['label']}: el lote '{$batch->getName()}' es de {$fit->typeName($batch->getBatchTypeId())}, que no recibe "
+                $refused[$fact['label']] = "el lote '{$batch->getName()}' es de {$fit->typeName($batch->getBatchTypeId())}, que no recibe "
                     . $this->pairName($categoryId, $subcategoryId);
             }
         }
 
         if ($refused !== []) {
-            throw WeaningOrderDomainException::domainError(implode('. ', $refused) . '.', 'BATCH_DOES_NOT_TAKE_CATEGORY');
+            throw $this->calvesRefused($refused, 'BATCH_DOES_NOT_TAKE_CATEGORY', ' Elegí otro lote o cambiá la categoría nueva.');
         }
+    }
+
+    /**
+     * One refusal for several calves: "TAG: reason. TAG: reason." as the message, and each calf on
+     * its own row with its reason, so the screen marks it on the grid.
+     *
+     * @param array<string, string> $reasonByLabel
+     */
+    private function calvesRefused(array $reasonByLabel, string $code, string $hint = ''): WeaningOrderDomainException
+    {
+        $sentences = [];
+        $byTag = [];
+        foreach ($reasonByLabel as $label => $reason) {
+            $sentences[] = "{$label}: {$reason}";
+            $byTag[(string) $label] = ucfirst($reason) . '.' . $hint;
+        }
+
+        return WeaningOrderDomainException::forCalves(implode('. ', $sentences) . '.' . $hint, $code, $byTag);
+    }
+
+    /**
+     * The same reason for every calf of $facts, as "TAG => reason", for {@see WeaningOrderDomainException::forCalves()}.
+     *
+     * @param array<int, array{label: string}> $facts
+     * @return array<string, string>
+     */
+    private static function reasonFor(array $facts, string $reason): array
+    {
+        $byLabel = [];
+        foreach ($facts as $fact) {
+            $byLabel[$fact['label']] = $reason;
+        }
+
+        return $byLabel;
     }
 
     /** "Vaquillona / Vaquillona de Reposición", the way the messages name a C/S. */
@@ -327,9 +361,10 @@ final class WeaningOrderRosterBuilder
         $withoutBirth = array_filter($facts, fn (array $fact) => $fact['is_nursing'] === null);
 
         if ($withoutBirth !== []) {
-            throw WeaningOrderDomainException::domainError(
+            throw WeaningOrderDomainException::forCalves(
                 'Sin registro de nacimiento: ' . implode(', ', array_column($withoutBirth, 'label')) . '. Sólo se desteta una cría con su parto registrado.',
-                'NO_LINEAGE'
+                'NO_LINEAGE',
+                self::reasonFor($withoutBirth, 'Sin registro de nacimiento: sólo se desteta una cría con su parto registrado.')
             );
         }
 
@@ -337,9 +372,10 @@ final class WeaningOrderRosterBuilder
         $dead = array_filter($facts, fn (array $fact) => $fact['death_date'] !== null);
 
         if ($dead !== []) {
-            throw WeaningOrderDomainException::domainError(
+            throw WeaningOrderDomainException::forCalves(
                 'Registradas como muertas: ' . implode(', ', array_column($dead, 'label')) . '. No se destetan.',
-                'ALREADY_DEAD'
+                'ALREADY_DEAD',
+                self::reasonFor($dead, 'Registrada como muerta: no se desteta.')
             );
         }
 
@@ -347,18 +383,20 @@ final class WeaningOrderRosterBuilder
         $untagged = array_filter($facts, fn (array $fact) => $fact['identification'] === null);
 
         if ($untagged !== []) {
-            throw WeaningOrderDomainException::domainError(
+            throw WeaningOrderDomainException::forCalves(
                 'Sin caravana: ' . implode(', ', array_column($untagged, 'label')) . '. Caravanealas antes de destetarlas.',
-                'UNTAGGED_ANIMAL'
+                'UNTAGGED_ANIMAL',
+                self::reasonFor($untagged, 'Sin caravana: caravanealá antes de destetarla.')
             );
         }
 
         $weaned = array_filter($facts, fn (array $fact) => $fact['is_nursing'] === false);
 
         if ($weaned !== []) {
-            throw WeaningOrderDomainException::domainError(
+            throw WeaningOrderDomainException::forCalves(
                 'Ya destetadas: ' . implode(', ', array_column($weaned, 'label')) . '.',
-                'ALREADY_WEANED'
+                'ALREADY_WEANED',
+                self::reasonFor($weaned, 'Ya está destetada.')
             );
         }
 
@@ -555,15 +593,12 @@ final class WeaningOrderRosterBuilder
             );
 
             if ($refusal !== null) {
-                $refused[] = ($facts[$caravanId]['label'] ?? "#{$caravanId}") . ": {$refusal}";
+                $refused[$facts[$caravanId]['label'] ?? "#{$caravanId}"] = $refusal;
             }
         }
 
         if ($refused !== []) {
-            throw WeaningOrderDomainException::domainError(
-                implode('. ', $refused) . '.',
-                'CATEGORY_NOT_ALLOWED_AT_WEANING'
-            );
+            throw $this->calvesRefused($refused, 'CATEGORY_NOT_ALLOWED_AT_WEANING');
         }
     }
 
