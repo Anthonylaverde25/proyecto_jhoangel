@@ -307,14 +307,19 @@ class BirthOrderTestSeeder extends Seeder
                 $this->closeGestation($gestationId, $eventDate, true, null);
                 $line = [...$line, 'event_date' => $eventDate, 'calf_caravan_id' => $calf->id, 'calf_batch_id' => $batchId];
             } elseif ($status === 'BORN_DIED') {
-                $this->closeGestation($gestationId, $eventDate, true, null, 'Parto con ternero muerto al pie (muerte perinatal).');
+                $this->closeGestation($gestationId, $eventDate, true, null, 'Parto con ternero muerto al pie (muerte perinatal).', ['calf_died_at_foot' => true]);
                 $line = [...$line, 'event_date' => $eventDate, 'calf_sex' => $calfSex, 'observations' => 'No mamó; murió a las pocas horas.'];
             } elseif ($status === 'LOST' && $outcome === 'STILLBORN') {
                 $this->closeGestation($gestationId, $eventDate, false, $reasons['STILLBORN'] ?? null);
                 $line = [...$line, 'event_date' => $eventDate, 'calf_sex' => $calfSex];
             } elseif ($status === 'LOST') {
                 // An abortion registered in Monitoreo Gestacional closed the line.
-                $this->closeGestation($gestationId, $eventDate, false, $reasons['ABORTION'] ?? null);
+                // The months it had, from its due date: a late abortion leaves her with milk.
+                $due = CaravanGestation::whereKey($gestationId)->value('estimated_due_date');
+                $months = $due !== null
+                    ? round((283 - (int) \Carbon\Carbon::parse($eventDate)->diffInDays($due)) / 30.4375, 1)
+                    : null;
+                $this->closeGestation($gestationId, $eventDate, false, $reasons['ABORTION'] ?? null, null, ['loss_gestation_months' => $months]);
                 $line = [...$line, 'event_date' => $eventDate, 'loss_reason_code' => 'ABORTION'];
             } elseif ($status === 'OVERDUE') {
                 $reported = now()->subDays(3)->toDateString();
@@ -357,7 +362,10 @@ class BirthOrderTestSeeder extends Seeder
         ]);
     }
 
-    private function closeGestation(int $gestationId, string $endDate, bool $success, ?int $lossReasonId, ?string $notes = null): void
+    /**
+     * @param array<string, mixed> $facts what the gestation says of its calf (calf_died_at_foot, loss_gestation_months)
+     */
+    private function closeGestation(int $gestationId, string $endDate, bool $success, ?int $lossReasonId, ?string $notes = null, array $facts = []): void
     {
         CaravanGestation::whereKey($gestationId)->update([
             'is_current' => false,
@@ -365,6 +373,7 @@ class BirthOrderTestSeeder extends Seeder
             'end_date' => $endDate,
             'loss_reason_id' => $success ? null : $lossReasonId,
             'notes' => $notes ?? ($success ? 'Closed via birth registration.' : 'Gestation ended with loss.'),
+            ...$facts,
         ]);
     }
 
