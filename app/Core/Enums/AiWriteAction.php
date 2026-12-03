@@ -23,6 +23,8 @@ enum AiWriteAction: string
     case BIRTH_REGISTER = 'birth.register';
     case CALF_TAG = 'calf.tag';
     case ABORTION_RECORD = 'abortion.record';
+    case WEANING_REGISTER = 'weaning.register';
+    case WEANING_EXECUTE = 'weaning.execute';
 
     public function label(): string
     {
@@ -43,6 +45,8 @@ enum AiWriteAction: string
             self::BIRTH_REGISTER => 'Parto',
             self::CALF_TAG => 'Caravaneo de cría',
             self::ABORTION_RECORD => 'Aborto',
+            self::WEANING_REGISTER => 'Destete',
+            self::WEANING_EXECUTE => 'Destete con orden',
         };
     }
 }

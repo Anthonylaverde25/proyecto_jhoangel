@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\ServiceOrderIssuanceController;
 use App\Http\Controllers\Api\ServiceOrderWhatsAppShareController;
 use App\Http\Controllers\Api\VoidServiceOrderController;
 use App\Http\Controllers\Api\WeaningDeviationController;
+use App\Http\Controllers\Api\WeaningOrderAiController;
 use App\Http\Controllers\Api\WeaningOrderController;
 use Illuminate\Support\Facades\Route;
 
@@ -156,6 +157,9 @@ Route::middleware('permission:breeding.weaning.view')->group(function (): void {
 Route::middleware('permission:breeding.weaning.write')->group(function (): void {
     Route::post('/weaning-orders', [WeaningOrderController::class, 'store']);
     Route::post('/weaning-orders/register', [WeaningOrderController::class, 'register']);
+    // Weanings from an AI client (see RestrictMcpTokenScope): one that happened, or calves of an open order.
+    Route::post('/weaning-orders/ai-register', [WeaningOrderAiController::class, 'register']);
+    Route::post('/weaning-orders/ai-execute', [WeaningOrderAiController::class, 'execute']);
     Route::put('/weaning-orders/{id}', [WeaningOrderController::class, 'update'])->whereNumber('id');
     Route::post('/weaning-orders/{id}/issue', [WeaningOrderController::class, 'issue'])->whereNumber('id');
     Route::post('/weaning-orders/{id}/printed', [WeaningOrderController::class, 'printed'])->whereNumber('id');

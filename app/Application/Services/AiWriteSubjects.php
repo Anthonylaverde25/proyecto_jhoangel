@@ -322,6 +322,35 @@ final class AiWriteSubjects
         ), $answer['results']);
     }
 
+    /**
+     * One subject per weaned calf: where it went and, when said, its weight and new category.
+     *
+     * @param array<string, mixed> $answer
+     * @return list<AiWriteSubject>
+     */
+    public static function weanings(array $answer): array
+    {
+        if (!$answer['recorded']) {
+            return [];
+        }
+
+        $codes = $answer['order']['code'] ?? implode(', ', array_filter(array_column($answer['orders'] ?? [], 'code')));
+
+        return array_map(static fn (array $result): AiWriteSubject => new AiWriteSubject(
+            AiWriteSubject::CARAVAN,
+            (int) $result['caravan_id'],
+            (string) $result['identification'],
+            sprintf(
+                'Destete el %s%s%s%s',
+                self::day((string) $answer['weaning_date']),
+                $codes !== '' ? " · {$codes}" : '',
+                $result['new_category_name'] !== null ? " · pasa a {$result['new_category_name']}" : '',
+                $result['weight'] !== null ? ' · ' . self::kg((float) $result['weight']) . ' kg' : ''
+            ),
+            $result,
+        ), $answer['results']);
+    }
+
     private static function kg(float $weight): string
     {
         return rtrim(rtrim(number_format($weight, 2, ',', '.'), '0'), ',');
