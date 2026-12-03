@@ -142,6 +142,46 @@ class EloquentWeaningOrderRepository implements IWeaningOrderRepository
         return $code !== null ? (string) $code : null;
     }
 
+    public function weanedCalves(int $companyId): array
+    {
+        // The last weaning movement of each calf: a calf is weaned once, but data may carry more.
+        $lastWeaning = DB::table('caravan_movements')
+            ->where('type', 'WEANING')
+            ->where('company_id', $companyId)
+            ->groupBy('caravan_id')
+            ->select('caravan_id', DB::raw('MAX(id) as movement_id'));
+
+        return DB::table('caravans')
+            ->join('caravan_lineage', 'caravan_lineage.caravan_id', '=', 'caravans.id')
+            ->leftJoin('batches', 'batches.id', '=', 'caravans.batch_id')
+            ->leftJoinSub($lastWeaning, 'last_weaning', 'last_weaning.caravan_id', '=', 'caravans.id')
+            ->leftJoin('caravan_movements', 'caravan_movements.id', '=', 'last_weaning.movement_id')
+            ->leftJoin('weaning_order_animals', 'weaning_order_animals.caravan_movement_id', '=', 'caravan_movements.id')
+            ->leftJoin('weaning_orders', 'weaning_orders.id', '=', 'weaning_order_animals.weaning_order_id')
+            // A calf that died at foot is not nursing either, but it was never weaned.
+            ->leftJoin('caravan_deaths', 'caravan_deaths.caravan_id', '=', 'caravans.id')
+            ->whereNull('caravan_deaths.caravan_id')
+            ->where('caravans.company_id', $companyId)
+            ->whereNotNull('caravans.identification')
+            ->where('caravan_lineage.is_nursing', false)
+            ->get([
+                'caravans.id',
+                'caravans.identification',
+                'batches.name as batch_name',
+                'caravan_movements.movement_date',
+                'weaning_orders.code as order_code',
+            ])
+            ->map(static fn ($row): array => [
+                'caravan_id' => (int) $row->id,
+                'identification' => (string) $row->identification,
+                'batch_name' => $row->batch_name !== null ? (string) $row->batch_name : null,
+                'weaned_on' => $row->movement_date !== null ? substr((string) $row->movement_date, 0, 10) : null,
+                'order_code' => $row->order_code !== null ? (string) $row->order_code : null,
+            ])
+            ->values()
+            ->all();
+    }
+
     public function findCommittedCaravans(array $caravanIds, int $companyId): array
     {
         if ($caravanIds === []) {

@@ -47,4 +47,13 @@ interface IWeaningOrderRepository
      * @return array<int, array{identification: ?string, label: string, death_date: ?string, batch_id: ?int, sex: string, is_nursing: ?bool, birth_date: ?string, is_castrated: bool, category_id: ?int, subcategory_id: ?int}> caravan id => facts (identification null: the calf waits for its tag)
      */
     public function calfFacts(array $caravanIds, int $companyId): array;
+
+    /**
+     * Calves with their tag that are no longer at foot and did not die: where they are now and, when the weaning
+     * left a movement, its day and the order it was recorded with. What tells a tag said for a
+     * weaning that the calf was already weaned.
+     *
+     * @return list<array{caravan_id: int, identification: string, batch_name: ?string, weaned_on: ?string, order_code: ?string}>
+     */
+    public function weanedCalves(int $companyId): array;
 }

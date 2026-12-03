@@ -174,6 +174,57 @@ class AiWeaningTest extends WeaningOrderTestCase
         $this->assertSame($this->categoryId('TERNERO'), (int) $female->fresh()->category_id);
     }
 
+    public function test_a_calf_already_weaned_says_when_and_with_which_order(): void
+    {
+        $this->nursingCalf('AIW-T-60', 'M');
+        $this->nursingCalf('AIW-T-61', 'M');
+        $day = now()->subDays(2)->toDateString();
+        $code = $this->apiAs('POST', '/weaning-orders/ai-register', [
+            'weaning_date' => $day,
+            'destinations' => [['key' => 'd1', 'target_batch_id' => $this->weaningBatch->id]],
+            'calves' => [['caravan' => 'AIW-T-60']],
+        ])->assertCreated()->json('data.orders.0.code');
+
+        // Dictated again for a new weaning: not "unknown", but weaned, when and with which order.
+        $again = $this->apiAs('POST', '/weaning-orders/ai-register', [
+            'dry_run' => true,
+            'weaning_date' => now()->toDateString(),
+            'destinations' => [['key' => 'd1', 'target_batch_id' => $this->weaningBatch->id]],
+            'calves' => [['caravan' => 'AIW-T-60'], ['caravan' => 'AIW-T-61']],
+        ])->assertOk();
+
+        $again->assertJsonPath('data.problems.0.kind', 'ALREADY_WEANED')
+            ->assertJsonPath('data.problems.0.said', 'AIW-T-60')
+            ->assertJsonPath('data.results.0.identification', 'AIW-T-61');
+        $message = $again->json('data.problems.0.message');
+        $this->assertStringContainsString((string) $code, $message);
+        $this->assertStringContainsString(date('d/m/Y', strtotime($day)), $message);
+        $this->assertStringContainsString('Destete Existente WO', $message);
+
+        // A tag that names nobody stays unknown.
+        $this->apiAs('POST', '/weaning-orders/ai-register', [
+            'dry_run' => true,
+            'weaning_date' => now()->toDateString(),
+            'destinations' => [['key' => 'd1', 'target_batch_id' => $this->weaningBatch->id]],
+            'calves' => [['caravan' => 'NADIE-99']],
+        ])->assertJsonPath('data.problems.0.kind', 'NOT_FOUND');
+    }
+
+    public function test_a_calf_already_weaned_with_the_order_says_so_when_named_again(): void
+    {
+        $calves = [$this->nursingCalf('AIW-T-70', 'M'), $this->nursingCalf('AIW-T-71', 'M')];
+        $code = $this->emitSingle($calves)->assertCreated()->json('code');
+        $this->apiAs('POST', '/weaning-orders/ai-execute', [
+            'order' => $code, 'weaning_date' => now()->toDateString(), 'calves' => [['caravan' => 'AIW-T-70']],
+        ])->assertCreated();
+
+        $this->apiAs('POST', '/weaning-orders/ai-execute', [
+            'dry_run' => true, 'order' => $code, 'weaning_date' => now()->toDateString(), 'calves' => [['caravan' => 'AIW-T-70']],
+        ])->assertOk()
+            ->assertJsonPath('data.problems.0.kind', 'ALREADY_WEANED')
+            ->assertJsonPath('data.problems.0.message', fn (string $m) => str_contains($m, "con la orden {$code}"));
+    }
+
     public function test_an_unknown_order_lists_the_open_ones(): void
     {
         $code = $this->emitSingle([$this->nursingCalf('AIW-T-50', 'M')])->json('code');

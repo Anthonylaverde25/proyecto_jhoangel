@@ -85,7 +85,7 @@ final class RegisterWeaningByAiUseCase
 
         foreach ($dto->calves as $row) {
             $said = $row['tag'];
-            $found = $this->support->matchCalf($said, $calves, $dto->dryRun, "«{$said}» no es una cría al pie con caravana.");
+            $found = $this->support->matchCalf($said, $calves, $dto->dryRun, "«{$said}» no es una cría al pie con caravana.", $dto->companyId);
 
             if ($found['problem'] !== null) {
                 $problems[] = $found['problem'];

@@ -180,7 +180,7 @@ final class ExecuteWeaningOrderByAiUseCase
         // What was said of each calf, by caravan id.
         $rows = [];
         foreach ($dto->calves as $row) {
-            $found = $this->support->matchCalf($row['tag'], $lines, $dto->dryRun, "«{$row['tag']}» {$notPending}");
+            $found = $this->support->matchCalf($row['tag'], $lines, $dto->dryRun, "«{$row['tag']}» {$notPending}", $dto->companyId);
             if ($found['problem'] !== null) {
                 $problems[] = $found['problem'];
                 continue;
@@ -195,7 +195,7 @@ final class ExecuteWeaningOrderByAiUseCase
 
         $left = [];
         foreach ($dto->except as $tag) {
-            $found = $this->support->matchCalf($tag, $lines, $dto->dryRun, "«{$tag}» {$notPending}");
+            $found = $this->support->matchCalf($tag, $lines, $dto->dryRun, "«{$tag}» {$notPending}", $dto->companyId);
             if ($found['problem'] !== null) {
                 $problems[] = $found['problem'];
                 continue;

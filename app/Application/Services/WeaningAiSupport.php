@@ -12,6 +12,7 @@ use App\Core\Exceptions\Dest01ValidationException;
 use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\WeaningOrderDomainException;
 use App\Core\Interfaces\IAnimalCategoryRepository;
+use App\Core\Interfaces\IWeaningOrderRepository;
 use App\Core\Services\CaravanTagMatcher;
 use App\Core\Services\CategoryTransitionPolicy;
 use App\Core\ValueObjects\CaravanTagMatch;
@@ -29,13 +30,18 @@ final class WeaningAiSupport
     public const DUPLICATE = 'DUPLICATE';
     public const CATEGORY_UNKNOWN = 'CATEGORY_UNKNOWN';
     public const REJECTED = 'REJECTED';
+    public const ALREADY_WEANED = 'ALREADY_WEANED';
 
     public function __construct(
         private readonly ListBirthHistoryUseCase $births,
         private readonly IAnimalCategoryRepository $categories,
+        private readonly IWeaningOrderRepository $orders,
         private readonly CategoryTransitionPolicy $transitions = new CategoryTransitionPolicy(),
     ) {
     }
+
+    /** @var list<array<string, mixed>>|null weaned calves, read once per request and only when needed */
+    private ?array $weaned = null;
 
     /**
      * Every calf still at foot with its tag: the only calves a weaning may take.
@@ -71,9 +77,13 @@ final class WeaningAiSupport
      * @param list<T> $candidates
      * @return array{candidate: ?T, match: ?string, problem: ?array<string, mixed>}
      */
-    public function matchCalf(string $said, array $candidates, bool $dryRun, string $notFoundMessage): array
+    public function matchCalf(string $said, array $candidates, bool $dryRun, string $notFoundMessage, int $companyId): array
     {
         $match = CaravanTagMatcher::match($said, $candidates);
+
+        if (!$match->isFound() && $match->kind !== CaravanTagMatch::AMBIGUOUS && ($weaned = $this->alreadyWeaned($said, $companyId)) !== null) {
+            return ['candidate' => null, 'match' => null, 'problem' => $weaned];
+        }
 
         if (!$match->isFound()) {
             return ['candidate' => null, 'match' => null, 'problem' => $match->kind === CaravanTagMatch::AMBIGUOUS
@@ -91,6 +101,39 @@ final class WeaningAiSupport
         }
 
         return ['candidate' => $match->match, 'match' => $match->kind, 'problem' => null];
+    }
+
+    /**
+     * A tag that names no calf to wean but one already weaned: say when, with which order and where
+     * it is, so the user knows there is nothing to do with it (or that they meant another calf).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function alreadyWeaned(string $said, int $companyId): ?array
+    {
+        $this->weaned ??= $this->orders->weanedCalves($companyId);
+        $match = CaravanTagMatcher::match($said, $this->weaned);
+        $calves = $match->isFound() ? [$match->match] : ($match->kind === CaravanTagMatch::AMBIGUOUS ? $match->options : []);
+        if ($calves === []) {
+            return null;
+        }
+
+        $told = implode('; ', array_map(static function (array $calf): string {
+            $when = $calf['weaned_on'] !== null ? ' el ' . date('d/m/Y', (int) strtotime($calf['weaned_on'])) : '';
+            $with = $calf['order_code'] !== null ? " con la orden {$calf['order_code']}" : '';
+            $where = $calf['batch_name'] !== null ? ", está en {$calf['batch_name']}" : '';
+
+            return "{$calf['identification']} ya se destetó{$when}{$with}{$where}";
+        }, $calves));
+
+        return self::problem(
+            $said,
+            self::ALREADY_WEANED,
+            count($calves) === 1
+                ? "{$told}: no se incluye."
+                : "«{$said}» no es una cría al pie; puede ser una ya destetada: {$told}. No se incluye.",
+            $calves
+        );
     }
 
     /**
