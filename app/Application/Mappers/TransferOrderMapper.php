@@ -128,7 +128,20 @@ class TransferOrderMapper
             destinationActivityName: $model->relationLoaded('destinationActivity') ? $model->destinationActivity?->name : null,
             requestedByUserName: $model->relationLoaded('requestedByUser') ? $model->requestedByUser?->name : null,
             kind: TransferOrderKind::tryFrom((string) $model->kind) ?? TransferOrderKind::PLANNED,
-            categoryMode: TransferOrderCategoryMode::tryFrom((string) $model->category_mode) ?? TransferOrderCategoryMode::KEEP
+            categoryMode: TransferOrderCategoryMode::tryFrom((string) $model->category_mode) ?? TransferOrderCategoryMode::KEEP,
+            employeeId: $model->employee_id,
+            completedByEmployeeId: $model->completed_by_employee_id,
+            notifiedEmployeeId: $model->notified_employee_id,
+            notifiedAt: $model->notified_at,
+            assigneeName: $model->relationLoaded('assignee') && $model->assignee !== null
+                ? trim($model->assignee->first_name . ' ' . $model->assignee->last_name)
+                : null,
+            completedByEmployeeName: $model->relationLoaded('completedByEmployee') && $model->completedByEmployee !== null
+                ? trim($model->completedByEmployee->first_name . ' ' . $model->completedByEmployee->last_name)
+                : null,
+            notifiedEmployeeName: $model->relationLoaded('notifiedEmployee') && $model->notifiedEmployee !== null
+                ? trim($model->notifiedEmployee->first_name . ' ' . $model->notifiedEmployee->last_name)
+                : null
         );
     }
 

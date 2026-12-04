@@ -33,7 +33,8 @@ final class TransferOrderSubmissionBuilder
         string $origin,
         ?int $userId,
         array $fieldDataByCaravanId = [],
-        ?\App\Core\Enums\WeaningType $weaningType = null
+        ?\App\Core\Enums\WeaningType $weaningType = null,
+        ?int $completedByEmployeeId = null
     ): Cact01SubmissionDTO
     {
         $pending = $order->pendingAnimals();
@@ -108,7 +109,8 @@ final class TransferOrderSubmissionBuilder
             origin: $origin,
             transferOrderId: $order->getId(),
             actionUserId: $userId,
-            weaningType: $weaningType
+            weaningType: $weaningType,
+            completedByEmployeeId: $completedByEmployeeId
         );
     }
 }

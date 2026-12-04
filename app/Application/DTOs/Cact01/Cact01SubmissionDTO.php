@@ -78,7 +78,9 @@ final readonly class Cact01SubmissionDTO
          */
         public ?string $paperOrderCode = null,
         /** The kind of weaning of the calves the movement parts from their mothers, chosen by the user. */
-        public ?WeaningType $weaningType = null
+        public ?WeaningType $weaningType = null,
+        /** Staff member who completed the transfer on site (handover support). */
+        public ?int $completedByEmployeeId = null
     ) {
     }
 
@@ -108,7 +110,8 @@ final readonly class Cact01SubmissionDTO
             transferOrderId: $this->transferOrderId,
             actionUserId: $this->actionUserId,
             paperOrderCode: $this->paperOrderCode,
-            weaningType: $this->weaningType
+            weaningType: $this->weaningType,
+            completedByEmployeeId: $this->completedByEmployeeId
         );
     }
 

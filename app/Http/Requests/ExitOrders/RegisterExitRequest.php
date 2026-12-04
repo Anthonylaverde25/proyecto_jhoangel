@@ -19,6 +19,7 @@ class RegisterExitRequest extends FormRequest
     {
         return [
             'buyer_partner_id' => ['required', 'integer'],
+            'employee_id' => ['nullable', 'integer', 'min:1'],
             'responsable' => ['nullable', 'string', 'max:255'],
             'observations' => ['nullable', 'string', 'max:2000'],
         ] + ExitLinesRules::rules();

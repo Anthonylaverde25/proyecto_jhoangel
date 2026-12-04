@@ -21,6 +21,9 @@ final class ExitOrderUseCases
         public readonly RegisterDeathOnExitLineUseCase $deathOnLine,
         public readonly ListCalvesAtFootUseCase $calvesAtFoot,
         public readonly ListExitedAnimalsUseCase $exitedAnimals,
+        public readonly AssignExitOrderUseCase $assign,
+        public readonly BuildExitOrderWhatsAppShareUseCase $whatsappShare,
+        public readonly RecordExitOrderWhatsAppNotificationUseCase $recordWhatsAppNotification,
     ) {
     }
 }

@@ -50,7 +50,8 @@ final class ExecuteTransferOrderUseCase
         ?int $userId,
         ?string $movementDate = null,
         array $fieldDataByCaravanId = [],
-        ?\App\Core\Enums\WeaningType $weaningType = null
+        ?\App\Core\Enums\WeaningType $weaningType = null,
+        ?int $completedByEmployeeId = null
     ): array {
         $order = $this->repository->findById($id, $companyId) ?? throw TransferOrderDomainException::notFound();
 
@@ -70,7 +71,15 @@ final class ExecuteTransferOrderUseCase
             : (new \DateTimeImmutable('today'))->format('Y-m-d');
 
         return ($this->processCact01)(
-            $this->submissions->fromOrder($order, $date, Cact01SubmissionDTO::ORIGIN_SCREEN, $userId, $fieldDataByCaravanId, $weaningType)
+            $this->submissions->fromOrder(
+                $order,
+                $date,
+                Cact01SubmissionDTO::ORIGIN_SCREEN,
+                $userId,
+                $fieldDataByCaravanId,
+                $weaningType,
+                $completedByEmployeeId
+            )
         );
     }
 }

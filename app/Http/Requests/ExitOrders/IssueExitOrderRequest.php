@@ -22,6 +22,7 @@ class IssueExitOrderRequest extends FormRequest
             'exit_date' => ['required', 'date_format:Y-m-d'],
             'caravan_ids' => ['required', 'array', 'min:1'],
             'caravan_ids.*' => ['integer', 'distinct'],
+            'employee_id' => ['nullable', 'integer', 'min:1'],
             'responsable' => ['nullable', 'string', 'max:255'],
             'observations' => ['nullable', 'string', 'max:2000'],
             'agreed_prices' => ['nullable', 'array'],

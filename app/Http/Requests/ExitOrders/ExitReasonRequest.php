@@ -17,7 +17,10 @@ class ExitReasonRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
-        return ['reason' => ['required', 'string', 'max:1000']];
+        return [
+            'reason' => ['required', 'string', 'max:1000'],
+            'completed_by_employee_id' => ['nullable', 'integer', 'min:1'],
+        ];
     }
 
     /** @return array<string, string> */

@@ -28,6 +28,7 @@ final class RegisterTransferRequest extends FormRequest
         return [
             ...$rules,
             'movement_date' => 'required|date|before_or_equal:today',
+            'completed_by_employee_id' => 'nullable|integer|min:1',
             'weaning_type' => 'nullable|string|in:TRADITIONAL,ANTICIPATED,EARLY',
 
             // What was measured at the chute. Empty means "no change".

@@ -23,6 +23,7 @@ final class TransferOrderReasonRequest extends FormRequest
     {
         return [
             'reason' => 'required|string|min:3|max:2000',
+            'completed_by_employee_id' => 'nullable|integer|min:1',
         ];
     }
 

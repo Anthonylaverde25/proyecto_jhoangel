@@ -24,6 +24,9 @@ Route::controller(TransferOrderController::class)->prefix('transfer-orders')->gr
     Route::post('/', 'store')->middleware('permission:herd.transfers.write');
     Route::post('/batch', 'storeMany')->middleware('permission:herd.transfers.write');
     Route::put('/{id}', 'update')->whereNumber('id')->middleware('permission:herd.transfers.write');
+    Route::patch('/{id}/assignee', 'assign')->whereNumber('id')->middleware('permission:herd.transfers.write,herd.orders.execute');
+    Route::get('/{id}/whatsapp-share', 'whatsappShare')->whereNumber('id')->middleware('permission:herd.transfers.write,herd.orders.execute');
+    Route::post('/{id}/whatsapp-notified', 'recordWhatsAppNotification')->whereNumber('id')->middleware('permission:herd.transfers.write,herd.orders.execute');
     Route::post('/{id}/issue', 'issue')->whereNumber('id')->middleware('permission:herd.transfers.write');
     Route::post('/{id}/printed', 'printed')->whereNumber('id')->middleware('permission:herd.transfers.write,herd.orders.execute');
     // A transfer already done in the field, registered after the fact.
@@ -98,6 +101,9 @@ Route::controller(ExitOrderController::class)->group(function (): void {
         Route::get('/code/{code}', 'byCode')->middleware('permission:commercial.sales.view,herd.orders.view');
         Route::get('/{id}', 'show')->whereNumber('id')->middleware('permission:commercial.sales.view,herd.orders.view');
         Route::put('/{id}', 'update')->whereNumber('id')->middleware('permission:commercial.sales.write');
+        Route::patch('/{id}/assignee', 'assign')->whereNumber('id')->middleware('permission:commercial.sales.write,herd.orders.execute');
+        Route::get('/{id}/whatsapp-share', 'whatsappShare')->whereNumber('id')->middleware('permission:commercial.sales.write,herd.orders.execute');
+        Route::post('/{id}/whatsapp-notified', 'recordWhatsAppNotification')->whereNumber('id')->middleware('permission:commercial.sales.write,herd.orders.execute');
         Route::post('/{id}/execute', 'execute')->whereNumber('id')->middleware('permission:herd.orders.execute');
         Route::post('/{id}/close', 'close')->whereNumber('id')->middleware('permission:commercial.sales.void');
         Route::post('/{id}/cancel', 'cancel')->whereNumber('id')->middleware('permission:commercial.sales.void');

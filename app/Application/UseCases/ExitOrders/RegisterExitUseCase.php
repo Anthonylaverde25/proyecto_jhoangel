@@ -8,8 +8,11 @@ use App\Application\DTOs\ExitOrders\RegisterExitDTO;
 use App\Application\Services\CaravanExitRecorder;
 use App\Application\Services\ExitBuyerGuard;
 use App\Application\Services\ExitOrderCodeGenerator;
+use App\Application\Services\OrderCompletionResolver;
 use App\Core\Entities\ExitOrderEntity;
 use App\Core\Enums\ExitOrderKind;
+use App\Core\Exceptions\ExitOrderDomainException;
+use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IExitOrderRepository;
 use Illuminate\Support\Facades\DB;
 
@@ -27,6 +30,8 @@ final class RegisterExitUseCase
         private readonly CaravanExitRecorder $exits,
         private readonly AddExitOrderDteUseCase $dtes,
         private readonly ExitOrderOfCompany $orderOfCompany,
+        private readonly IEmployeeRepository $employees,
+        private readonly OrderCompletionResolver $completionResolver,
     ) {
     }
 
@@ -36,6 +41,15 @@ final class RegisterExitUseCase
             $buyer = $this->buyers->require($dto->buyerPartnerId, $dto->companyId);
             $caravanIds = array_map(fn ($line) => $line->caravanId, $dto->lines);
 
+            $responsable = $dto->responsable;
+            if ($dto->employeeId !== null) {
+                $employee = $this->employees->findForCompany($dto->employeeId, $dto->companyId);
+                if ($employee === null) {
+                    throw ExitOrderDomainException::on('employee_id', 'El responsable no es un empleado de esta empresa.');
+                }
+                $responsable = trim($employee->firstName . ' ' . $employee->lastName);
+            }
+
             $order = ExitOrderEntity::create(
                 $dto->companyId,
                 $this->codes->nextCode($dto->companyId, new \DateTimeImmutable()),
@@ -44,8 +58,10 @@ final class RegisterExitUseCase
                 $dto->exitDate,
                 $caravanIds,
                 $dto->userId,
-                $dto->responsable,
+                $responsable,
                 $dto->observations,
+                [],
+                $dto->employeeId,
             );
 
             $exits = $this->exits->record(
@@ -56,6 +72,12 @@ final class RegisterExitUseCase
                 ExitObservation::of($order, $buyer->getName())
             );
             $order->recordExits($dto->exitDate, $exits);
+            $order->recordCompletedBy($this->completionResolver->resolve(
+                $dto->companyId,
+                $dto->completedByEmployeeId,
+                $dto->userId,
+                $order->getEmployeeId()
+            ));
             $order = $this->orders->save($order, $dto->userId, null, ['exited' => count($exits), 'exit_date' => $dto->exitDate]);
 
             if ($dto->dte !== null) {

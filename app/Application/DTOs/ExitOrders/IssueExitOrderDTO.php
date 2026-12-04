@@ -20,6 +20,7 @@ final readonly class IssueExitOrderDTO
         public ?string $responsable = null,
         public ?string $observations = null,
         public array $agreedPrices = [],
+        public ?int $employeeId = null,
     ) {
     }
 
@@ -37,6 +38,7 @@ final readonly class IssueExitOrderDTO
             collect($data['agreed_prices'] ?? [])
                 ->mapWithKeys(fn (array $row) => [(int) $row['caravan_id'] => (float) $row['price_per_kg']])
                 ->all(),
+            isset($data['employee_id']) && $data['employee_id'] !== '' ? (int) $data['employee_id'] : null,
         );
     }
 }

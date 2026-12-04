@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\ExitOrders;
 
 use App\Application\DTOs\Caravans\RegisterDeathDTO;
+use App\Application\Services\OrderCompletionResolver;
 use App\Application\UseCases\Caravans\RegisterDeathUseCase;
 use App\Core\Entities\ExitOrderEntity;
 use App\Core\Exceptions\ExitOrderDomainException;
@@ -27,6 +28,7 @@ final class RegisterDeathOnExitLineUseCase
         private readonly IDeathCauseRepository $causes,
         private readonly ICaravanRepository $caravans,
         private readonly RegisterDeathUseCase $registerDeath,
+        private readonly OrderCompletionResolver $completionResolver,
     ) {
     }
 
@@ -47,6 +49,14 @@ final class RegisterDeathOnExitLineUseCase
             $label = $this->caravans->findById($caravanId)?->label() ?? "El animal {$caravanId}";
 
             $order->skipByDeath($caravanId, $deathDate, (string) $cause['name'], $label);
+            if (!$order->getStatus()->isOpen()) {
+                $order->recordCompletedBy($this->completionResolver->resolve(
+                    $companyId,
+                    null,
+                    $userId,
+                    $order->getEmployeeId()
+                ));
+            }
             $this->orders->save($order, $userId, "Baja por muerte: {$label}", ['caravan_id' => $caravanId, 'death_date' => $deathDate]);
 
             try {

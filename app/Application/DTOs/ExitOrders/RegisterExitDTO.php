@@ -21,6 +21,8 @@ final readonly class RegisterExitDTO
         public ?int $exitBatchId = null,
         public ?string $responsable = null,
         public ?string $observations = null,
+        public ?int $employeeId = null,
+        public ?int $completedByEmployeeId = null,
     ) {
     }
 
@@ -37,6 +39,8 @@ final readonly class RegisterExitDTO
             isset($data['exit_batch_id']) ? (int) $data['exit_batch_id'] : null,
             $data['responsable'] ?? null,
             $data['observations'] ?? null,
+            isset($data['employee_id']) && $data['employee_id'] !== '' ? (int) $data['employee_id'] : null,
+            isset($data['completed_by_employee_id']) && $data['completed_by_employee_id'] !== '' ? (int) $data['completed_by_employee_id'] : null,
         );
     }
 }

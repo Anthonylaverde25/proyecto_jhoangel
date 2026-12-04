@@ -66,6 +66,19 @@ class ExitOrderMapper
                 : [],
             buyerName: $model->buyer?->name,
             buyerCuit: $model->buyer?->cuit,
+            employeeId: $model->employee_id,
+            completedByEmployeeId: $model->completed_by_employee_id,
+            notifiedEmployeeId: $model->notified_employee_id,
+            notifiedAt: $model->notified_at,
+            assigneeName: $model->relationLoaded('assignee') && $model->assignee !== null
+                ? trim($model->assignee->first_name . ' ' . $model->assignee->last_name)
+                : null,
+            completedByEmployeeName: $model->relationLoaded('completedByEmployee') && $model->completedByEmployee !== null
+                ? trim($model->completedByEmployee->first_name . ' ' . $model->completedByEmployee->last_name)
+                : null,
+            notifiedEmployeeName: $model->relationLoaded('notifiedEmployee') && $model->notifiedEmployee !== null
+                ? trim($model->notifiedEmployee->first_name . ' ' . $model->notifiedEmployee->last_name)
+                : null,
         );
     }
 

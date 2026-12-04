@@ -47,6 +47,13 @@ final class ExitOrderEntity
         private readonly array $history = [],
         private readonly ?string $buyerName = null,
         private readonly ?string $buyerCuit = null,
+        private ?int $employeeId = null,
+        private ?int $completedByEmployeeId = null,
+        private ?int $notifiedEmployeeId = null,
+        private ?\DateTimeInterface $notifiedAt = null,
+        private readonly ?string $assigneeName = null,
+        private readonly ?string $completedByEmployeeName = null,
+        private readonly ?string $notifiedEmployeeName = null,
     ) {
     }
 
@@ -67,6 +74,7 @@ final class ExitOrderEntity
         ?string $responsable,
         ?string $observations,
         array $labels = [],
+        ?int $employeeId = null,
     ): self {
         self::assertRoll($caravanIds, $labels);
 
@@ -85,6 +93,7 @@ final class ExitOrderEntity
             emittedAt: new \DateTimeImmutable(),
             responsable: $responsable,
             observations: $observations,
+            employeeId: $employeeId,
         );
     }
 
@@ -113,7 +122,7 @@ final class ExitOrderEntity
      * @param list<int> $caravanIds
      * @param array<int, string> $labels
      */
-    public function replaceRoll(?int $buyerPartnerId, string $exitDate, array $caravanIds, ?string $responsable, ?string $observations, array $labels = []): void
+    public function replaceRoll(?int $buyerPartnerId, string $exitDate, array $caravanIds, ?string $responsable, ?string $observations, array $labels = [], ?int $employeeId = null): void
     {
         if ($this->status !== ExitOrderStatus::ISSUED) {
             throw ExitOrderDomainException::invalidTransition($this->status->label(), 'editar');
@@ -126,11 +135,46 @@ final class ExitOrderEntity
 
         $this->buyerPartnerId = $buyerPartnerId;
         $this->exitDate = $exitDate;
+        $this->employeeId = $employeeId;
         $this->responsable = $responsable;
         $this->observations = $observations;
         $this->plannedHeadCount = count($caravanIds);
         $this->animals = array_map(fn (int $id) => new ExitOrderAnimalEntity(null, $id), array_values($caravanIds));
         $this->rosterReplaced = true;
+    }
+
+    /** Assigns, reassigns, or clears (`null`) the staff member responsible for an open order. */
+    public function assign(?int $employeeId, ?string $employeeName = null): void
+    {
+        if (!$this->status->isOpen()) {
+            throw ExitOrderDomainException::invalidTransition($this->status->label(), 'asignar');
+        }
+
+        $this->employeeId = $employeeId;
+        $this->responsable = $employeeId !== null ? $employeeName : null;
+    }
+
+    /** Records which staff member completed the order on site (handover support). */
+    public function recordCompletedBy(?int $employeeId): void
+    {
+        $this->completedByEmployeeId = $employeeId;
+    }
+
+    /** Records that this firm, still-open order was communicated via WhatsApp to a staff member. */
+    public function recordWhatsAppNotification(int $employeeId, ?\DateTimeInterface $at = null): void
+    {
+        if (!$this->canShareWhatsApp()) {
+            throw ExitOrderDomainException::invalidTransition($this->status->label(), 'comunicar por WhatsApp');
+        }
+
+        $this->notifiedEmployeeId = $employeeId;
+        $this->notifiedAt = $at ?? new \DateTimeImmutable();
+    }
+
+    /** Only firm, still-open exit orders can be communicated via WhatsApp. */
+    public function canShareWhatsApp(): bool
+    {
+        return $this->status->isOpen();
     }
 
     /**
@@ -403,6 +447,41 @@ final class ExitOrderEntity
     public function getResponsable(): ?string
     {
         return $this->responsable;
+    }
+
+    public function getEmployeeId(): ?int
+    {
+        return $this->employeeId;
+    }
+
+    public function getAssigneeName(): ?string
+    {
+        return $this->assigneeName;
+    }
+
+    public function getCompletedByEmployeeId(): ?int
+    {
+        return $this->completedByEmployeeId;
+    }
+
+    public function getCompletedByEmployeeName(): ?string
+    {
+        return $this->completedByEmployeeName;
+    }
+
+    public function getNotifiedEmployeeId(): ?int
+    {
+        return $this->notifiedEmployeeId;
+    }
+
+    public function getNotifiedEmployeeName(): ?string
+    {
+        return $this->notifiedEmployeeName;
+    }
+
+    public function getNotifiedAt(): ?\DateTimeInterface
+    {
+        return $this->notifiedAt;
     }
 
     public function getObservations(): ?string

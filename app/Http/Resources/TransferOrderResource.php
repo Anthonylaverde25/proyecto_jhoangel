@@ -76,6 +76,22 @@ class TransferOrderResource extends JsonResource
             'first_executed_at' => $order->getFirstExecutedAt()?->format(DATE_ATOM),
             'closed_at' => $order->getClosedAt()?->format(DATE_ATOM),
             'responsable' => $order->getResponsable(),
+            'assignee' => $order->getEmployeeId() !== null ? [
+                'id' => $order->getEmployeeId(),
+                'name' => $order->getAssigneeName() ?? $order->getResponsable(),
+            ] : null,
+            'completed_by' => $order->getCompletedByEmployeeId() !== null ? [
+                'id' => $order->getCompletedByEmployeeId(),
+                'name' => $order->getCompletedByEmployeeName(),
+            ] : null,
+            'last_notified' => $order->getNotifiedAt() !== null && $order->getNotifiedEmployeeId() !== null ? [
+                'employee' => [
+                    'id' => $order->getNotifiedEmployeeId(),
+                    'name' => $order->getNotifiedEmployeeName(),
+                ],
+                'at' => $order->getNotifiedAt()->format(DATE_ATOM),
+            ] : null,
+            'can_share_whatsapp' => $order->canShareWhatsApp(),
             'observations' => $order->getObservations(),
             'closing_reason' => $order->getClosingReason(),
             'destinations' => array_map(fn (TransferOrderDestinationEntity $d) => [

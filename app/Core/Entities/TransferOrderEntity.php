@@ -45,7 +45,7 @@ final class TransferOrderEntity
         private ?DateTimeInterface $printedAt = null,
         private ?DateTimeInterface $firstExecutedAt = null,
         private ?DateTimeInterface $closedAt = null,
-        private readonly ?string $responsable = null,
+        private ?string $responsable = null,
         private readonly ?string $observations = null,
         private ?string $closingReason = null,
         private array $destinations = [],
@@ -57,7 +57,14 @@ final class TransferOrderEntity
         private readonly ?string $destinationActivityName = null,
         private readonly ?string $requestedByUserName = null,
         private readonly TransferOrderKind $kind = TransferOrderKind::PLANNED,
-        private TransferOrderCategoryMode $categoryMode = TransferOrderCategoryMode::KEEP
+        private TransferOrderCategoryMode $categoryMode = TransferOrderCategoryMode::KEEP,
+        private ?int $employeeId = null,
+        private ?int $completedByEmployeeId = null,
+        private ?int $notifiedEmployeeId = null,
+        private ?DateTimeInterface $notifiedAt = null,
+        private readonly ?string $assigneeName = null,
+        private readonly ?string $completedByEmployeeName = null,
+        private readonly ?string $notifiedEmployeeName = null
     ) {
     }
 
@@ -92,7 +99,8 @@ final class TransferOrderEntity
         array $destinations,
         array $animals,
         TransferOrderKind $kind = TransferOrderKind::PLANNED,
-        TransferOrderCategoryMode $categoryMode = TransferOrderCategoryMode::KEEP
+        TransferOrderCategoryMode $categoryMode = TransferOrderCategoryMode::KEEP,
+        ?int $employeeId = null
     ): self {
         self::assertRoster($destinationMode, $destinations, $animals);
         self::assertCategoryTargets($categoryMode, $animals);
@@ -114,7 +122,8 @@ final class TransferOrderEntity
             destinations: $destinations,
             animals: $animals,
             kind: $kind,
-            categoryMode: $categoryMode
+            categoryMode: $categoryMode,
+            employeeId: $employeeId
         );
     }
 
@@ -131,7 +140,10 @@ final class TransferOrderEntity
         string $destinationMode,
         array $destinations,
         array $animals,
-        TransferOrderCategoryMode $categoryMode = TransferOrderCategoryMode::KEEP
+        TransferOrderCategoryMode $categoryMode = TransferOrderCategoryMode::KEEP,
+        ?int $employeeId = null,
+        ?string $responsable = null,
+        bool $updateResponsibility = false
     ): void {
         if (!$this->status->isEditable()) {
             throw TransferOrderDomainException::domainError(
@@ -146,10 +158,62 @@ final class TransferOrderEntity
         $this->destinationActivityId = $destinationActivityId;
         $this->destinationMode = $destinationMode;
         $this->categoryMode = $categoryMode;
+        if ($updateResponsibility) {
+            $this->employeeId = $employeeId;
+            $this->responsable = $responsable;
+        }
         $this->destinations = $destinations;
         $this->animals = $animals;
         $this->plannedHeadCount = count($animals);
         $this->rosterReplaced = true;
+    }
+
+    /**
+     * Assigns, reassigns, or clears (`null`) the responsible employee on an active (draft or open) order.
+     *
+     * @throws TransferOrderDomainException
+     */
+    public function assign(?int $employeeId, ?string $employeeName = null): void
+    {
+        if (!$this->status->isActive()) {
+            throw TransferOrderDomainException::domainError(
+                "La orden {$this->code} está {$this->status->label()}: no se puede cambiar el responsable.",
+                'NOT_ASSIGNABLE'
+            );
+        }
+
+        $this->employeeId = $employeeId;
+        $this->responsable = $employeeId !== null ? $employeeName : null;
+    }
+
+    /** Records which staff member completed the order in the field (handover support). */
+    public function recordCompletedBy(?int $employeeId): void
+    {
+        $this->completedByEmployeeId = $employeeId;
+    }
+
+    /**
+     * Records that this firm, still-open transfer order was communicated via WhatsApp.
+     *
+     * @throws TransferOrderDomainException
+     */
+    public function recordWhatsAppNotification(int $employeeId, ?DateTimeInterface $at = null): void
+    {
+        if (!$this->canShareWhatsApp()) {
+            throw TransferOrderDomainException::domainError(
+                "La orden {$this->code} está {$this->status->label()}: sólo se comunican órdenes emitidas abiertas.",
+                'ORDER_NOT_COMMUNICABLE'
+            );
+        }
+
+        $this->notifiedEmployeeId = $employeeId;
+        $this->notifiedAt = $at ?? new DateTimeImmutable();
+    }
+
+    /** Only firm, still-open orders (ISSUED or PARTIAL) can be communicated via WhatsApp; never drafts. */
+    public function canShareWhatsApp(): bool
+    {
+        return $this->status->isOpen();
     }
 
     /**
@@ -484,6 +548,41 @@ final class TransferOrderEntity
     public function getResponsable(): ?string
     {
         return $this->responsable;
+    }
+
+    public function getEmployeeId(): ?int
+    {
+        return $this->employeeId;
+    }
+
+    public function getAssigneeName(): ?string
+    {
+        return $this->assigneeName;
+    }
+
+    public function getCompletedByEmployeeId(): ?int
+    {
+        return $this->completedByEmployeeId;
+    }
+
+    public function getCompletedByEmployeeName(): ?string
+    {
+        return $this->completedByEmployeeName;
+    }
+
+    public function getNotifiedEmployeeId(): ?int
+    {
+        return $this->notifiedEmployeeId;
+    }
+
+    public function getNotifiedEmployeeName(): ?string
+    {
+        return $this->notifiedEmployeeName;
+    }
+
+    public function getNotifiedAt(): ?DateTimeInterface
+    {
+        return $this->notifiedAt;
     }
 
     public function getObservations(): ?string

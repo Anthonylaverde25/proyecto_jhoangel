@@ -7,6 +7,7 @@ namespace App\Application\UseCases\ExitOrders;
 use App\Application\DTOs\ExitOrders\ExecuteExitOrderDTO;
 use App\Application\DTOs\ExitOrders\ExitLineDTO;
 use App\Application\Services\CaravanExitRecorder;
+use App\Application\Services\OrderCompletionResolver;
 use App\Core\Entities\ExitOrderEntity;
 use App\Core\Interfaces\IExitOrderRepository;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +23,7 @@ final class ExecuteExitOrderUseCase
         private readonly ExitOrderOfCompany $orderOfCompany,
         private readonly CaravanExitRecorder $exits,
         private readonly AddExitOrderDteUseCase $dtes,
+        private readonly OrderCompletionResolver $completionResolver,
     ) {
     }
 
@@ -44,6 +46,14 @@ final class ExecuteExitOrderUseCase
                 ExitObservation::of($order)
             );
             $order->recordExits($dto->exitDate, $exits);
+            if (!$order->getStatus()->isOpen()) {
+                $order->recordCompletedBy($this->completionResolver->resolve(
+                    $dto->companyId,
+                    $dto->completedByEmployeeId,
+                    $dto->userId,
+                    $order->getEmployeeId()
+                ));
+            }
             $order = $this->orders->save($order, $dto->userId, null, ['exited' => count($exits), 'exit_date' => $dto->exitDate]);
 
             if ($dto->dte !== null) {

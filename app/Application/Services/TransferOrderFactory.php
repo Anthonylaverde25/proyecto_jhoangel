@@ -9,6 +9,7 @@ use App\Core\Entities\TransferOrderAnimalEntity;
 use App\Core\Entities\TransferOrderEntity;
 use App\Core\Enums\TransferOrderKind;
 use App\Core\Exceptions\TransferOrderDomainException;
+use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\ITransferOrderRepository;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +27,8 @@ final class TransferOrderFactory
     public function __construct(
         private readonly ITransferOrderRepository $repository,
         private readonly TransferOrderRosterBuilder $roster,
-        private readonly TransferOrderCodeGenerator $codeGenerator
+        private readonly TransferOrderCodeGenerator $codeGenerator,
+        private readonly IEmployeeRepository $employees
     ) {
     }
 
@@ -50,9 +52,21 @@ final class TransferOrderFactory
             );
         }
 
+        $responsable = $dto->responsable;
+        if ($dto->employeeId !== null) {
+            $employee = $this->employees->findForCompany($dto->employeeId, $dto->companyId);
+            if ($employee === null) {
+                throw TransferOrderDomainException::domainError(
+                    'El responsable no es un empleado de esta empresa.',
+                    'EMPLOYEE_NOT_FOUND'
+                );
+            }
+            $responsable = trim($employee->firstName . ' ' . $employee->lastName);
+        }
+
         for ($attempt = 1; ; $attempt++) {
             try {
-                return DB::transaction(function () use ($dto, $destinations, $animals, $kind, $reason): TransferOrderEntity {
+                return DB::transaction(function () use ($dto, $destinations, $animals, $kind, $reason, $responsable): TransferOrderEntity {
                     $order = TransferOrderEntity::create(
                         issued: $dto->issue,
                         companyId: $dto->companyId,
@@ -62,12 +76,13 @@ final class TransferOrderFactory
                         destinationMode: $dto->destinationMode,
                         movementDate: $dto->movementDate,
                         requestedByUserId: $dto->requestedByUserId,
-                        responsable: $dto->responsable,
+                        responsable: $responsable,
                         observations: $dto->observations,
                         destinations: $destinations,
                         animals: $animals,
                         kind: $kind,
-                        categoryMode: $dto->categoryMode
+                        categoryMode: $dto->categoryMode,
+                        employeeId: $dto->employeeId
                     );
 
                     return $this->repository->save($order, $dto->requestedByUserId, $reason);

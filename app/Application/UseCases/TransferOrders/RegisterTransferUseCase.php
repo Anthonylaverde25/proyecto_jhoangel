@@ -65,7 +65,8 @@ final class RegisterTransferUseCase
                 Cact01SubmissionDTO::ORIGIN_REGISTRATION,
                 $dto->requestedByUserId,
                 $fieldDataByCaravanId,
-                $weaningType
+                $weaningType,
+                $dto->completedByEmployeeId
             ));
 
             return [

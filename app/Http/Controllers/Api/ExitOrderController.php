@@ -20,11 +20,13 @@ use App\Core\ValueObjects\ExitedAnimalCriteria;
 use App\Core\ValueObjects\ExitOrderCriteria;
 use App\Http\Controllers\Api\Concerns\ResolvesActiveCompany;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ExitOrders\AssignExitOrderRequest;
 use App\Http\Requests\ExitOrders\ExecuteExitOrderRequest;
 use App\Http\Requests\ExitOrders\ExitDteRequest;
 use App\Http\Requests\ExitOrders\ExitLineDeathRequest;
 use App\Http\Requests\ExitOrders\ExitReasonRequest;
 use App\Http\Requests\ExitOrders\IssueExitOrderRequest;
+use App\Http\Requests\ExitOrders\RecordExitOrderNotificationRequest;
 use App\Http\Requests\ExitOrders\RegisterExitRequest;
 use App\Http\Resources\ExitOrderResource;
 use Illuminate\Http\JsonResponse;
@@ -113,7 +115,49 @@ final class ExitOrderController extends Controller
 
     public function close(ExitReasonRequest $request, int $id): JsonResponse
     {
-        return $this->order(($this->useCases->closeIncomplete)($id, (string) $request->validated('reason'), $this->activeCompanyId(), $request->user()?->id));
+        $completedBy = $request->validated('completed_by_employee_id');
+
+        return $this->order(($this->useCases->closeIncomplete)(
+            $id,
+            (string) $request->validated('reason'),
+            $this->activeCompanyId(),
+            $request->user()?->id,
+            $completedBy !== null ? (int) $completedBy : null
+        ));
+    }
+
+    public function assign(AssignExitOrderRequest $request, int $id): JsonResponse
+    {
+        $employeeId = $request->validated('employee_id');
+
+        return $this->order(($this->useCases->assign)(
+            $id,
+            $this->activeCompanyId(),
+            $request->user()?->id,
+            $employeeId !== null ? (int) $employeeId : null
+        ));
+    }
+
+    public function whatsappShare(Request $request, int $id): JsonResponse
+    {
+        $rawEmployeeId = $request->query('employee_id');
+        $employeeId = is_numeric($rawEmployeeId) ? (int) $rawEmployeeId : null;
+
+        return response()->json(($this->useCases->whatsappShare)(
+            $id,
+            $this->activeCompanyId(),
+            $employeeId
+        ));
+    }
+
+    public function recordWhatsAppNotification(RecordExitOrderNotificationRequest $request, int $id): JsonResponse
+    {
+        return $this->order(($this->useCases->recordWhatsAppNotification)(
+            $id,
+            $this->activeCompanyId(),
+            $request->user()?->id,
+            (int) $request->validated('employee_id')
+        ));
     }
 
     public function cancel(ExitReasonRequest $request, int $id): JsonResponse

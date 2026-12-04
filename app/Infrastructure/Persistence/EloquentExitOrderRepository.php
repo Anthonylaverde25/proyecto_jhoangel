@@ -21,6 +21,9 @@ class EloquentExitOrderRepository implements IExitOrderRepository
 {
     private const DETAIL_RELATIONS = [
         'buyer',
+        'assignee',
+        'completedByEmployee',
+        'notifiedEmployee',
         'animals.caravan.lineage.mother',
         'animals.caravan.batch.activity',
         'animals.caravan.categoryRelation',
@@ -51,6 +54,10 @@ class EloquentExitOrderRepository implements IExitOrderRepository
                 'exit_date' => $order->getExitDate(),
                 'planned_head_count' => $order->getPlannedHeadCount(),
                 'requested_by_user_id' => $order->getRequestedByUserId(),
+                'employee_id' => $order->getEmployeeId(),
+                'completed_by_employee_id' => $order->getCompletedByEmployeeId(),
+                'notified_employee_id' => $order->getNotifiedEmployeeId(),
+                'notified_at' => $order->getNotifiedAt(),
                 'emitted_at' => $order->getEmittedAt(),
                 'first_executed_at' => $order->getFirstExecutedAt(),
                 'closed_at' => $order->getClosedAt(),
@@ -165,7 +172,7 @@ class EloquentExitOrderRepository implements IExitOrderRepository
     {
         // The roll is loaded without the caravans: the tray needs how many left, not who.
         return ExitOrder::withoutGlobalScopes()
-            ->with(['buyer', 'animals', 'dtes'])
+            ->with(['buyer', 'assignee', 'completedByEmployee', 'notifiedEmployee', 'animals', 'dtes'])
             ->where('company_id', $criteria->companyId)
             ->when($criteria->status !== null, fn (Builder $q) => $q->where('status', $criteria->status->value))
             ->when($criteria->kind !== null, fn (Builder $q) => $q->where('kind', $criteria->kind->value))

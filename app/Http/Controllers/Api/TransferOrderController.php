@@ -14,10 +14,12 @@ use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\TransferOrderDomainException;
 use App\Core\Interfaces\ICompanyContext;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\TransferOrders\AssignTransferOrderRequest;
 use App\Http\Requests\TransferOrders\CancelTransferOrderRequest;
 use App\Http\Requests\TransferOrders\EmitTransferOrderRequest;
 use App\Http\Requests\TransferOrders\EmitTransferOrdersRequest;
 use App\Http\Requests\TransferOrders\ExecuteTransferOrderRequest;
+use App\Http\Requests\TransferOrders\RecordTransferOrderNotificationRequest;
 use App\Http\Requests\TransferOrders\RegisterTransferRequest;
 use App\Http\Requests\TransferOrders\TransferOrderReasonRequest;
 use App\Http\Resources\TransferOrderResource;
@@ -187,7 +189,61 @@ final class TransferOrderController extends Controller
     public function closeIncomplete(TransferOrderReasonRequest $request, int $id): JsonResponse
     {
         try {
-            $order = ($this->useCases->closeIncomplete)($id, $this->companyId(), $request->user()?->id, (string) $request->validated('reason'));
+            $completedBy = $request->validated('completed_by_employee_id');
+            $order = ($this->useCases->closeIncomplete)(
+                $id,
+                $this->companyId(),
+                $request->user()?->id,
+                (string) $request->validated('reason'),
+                $completedBy !== null ? (int) $completedBy : null
+            );
+        } catch (TransferOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(new TransferOrderResource($order));
+    }
+
+    public function assign(AssignTransferOrderRequest $request, int $id): JsonResponse
+    {
+        try {
+            $employeeId = $request->validated('employee_id');
+            $order = ($this->useCases->assign)(
+                $id,
+                $this->companyId(),
+                $request->user()?->id,
+                $employeeId !== null ? (int) $employeeId : null
+            );
+        } catch (TransferOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(new TransferOrderResource($order));
+    }
+
+    public function whatsappShare(Request $request, int $id): JsonResponse
+    {
+        try {
+            $rawEmployeeId = $request->query('employee_id');
+            $employeeId = is_numeric($rawEmployeeId) ? (int) $rawEmployeeId : null;
+
+            $payload = ($this->useCases->whatsappShare)($id, $this->companyId(), $employeeId);
+        } catch (TransferOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json($payload);
+    }
+
+    public function recordWhatsAppNotification(RecordTransferOrderNotificationRequest $request, int $id): JsonResponse
+    {
+        try {
+            $order = ($this->useCases->recordWhatsAppNotification)(
+                $id,
+                $this->companyId(),
+                $request->user()?->id,
+                (int) $request->validated('employee_id')
+            );
         } catch (TransferOrderDomainException $e) {
             return $this->domainError($e);
         }
@@ -220,7 +276,8 @@ final class TransferOrderController extends Controller
                 $request->user()?->id,
                 $validated['movement_date'] ?? null,
                 RegisterFieldData::mapFromAnimals($validated['animals'] ?? []),
-                \App\Core\Enums\WeaningType::tryFrom((string) ($validated['weaning_type'] ?? ''))
+                \App\Core\Enums\WeaningType::tryFrom((string) ($validated['weaning_type'] ?? '')),
+                isset($validated['completed_by_employee_id']) ? (int) $validated['completed_by_employee_id'] : null
             );
         } catch (Cact01ValidationException $e) {
             return response()->json([

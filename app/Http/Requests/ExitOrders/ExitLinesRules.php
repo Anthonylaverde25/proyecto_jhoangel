@@ -16,6 +16,7 @@ final class ExitLinesRules
         return [
             'exit_date' => ['required', 'date_format:Y-m-d'],
             'exit_batch_id' => ['nullable', 'integer'],
+            'completed_by_employee_id' => ['nullable', 'integer', 'min:1'],
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.caravan_id' => ['required', 'integer', 'distinct'],
             'lines.*.weight_kg' => ['nullable', 'numeric', 'gt:0', 'max:3000'],

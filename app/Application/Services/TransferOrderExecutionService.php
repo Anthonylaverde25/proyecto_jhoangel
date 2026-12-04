@@ -30,7 +30,8 @@ final class TransferOrderExecutionService
 {
     public function __construct(
         private readonly ITransferOrderRepository $repository,
-        private readonly TransferOrderFactory $factory
+        private readonly TransferOrderFactory $factory,
+        private readonly OrderCompletionResolver $completionResolver
     ) {
     }
 
@@ -307,6 +308,14 @@ final class TransferOrderExecutionService
 
         $movedBefore = $order->movedCount();
         $order->recordExecution($movementIdByCaravanId, $this->batchByOrderKey($order, $resolvedByKey), $at);
+        if (!$order->getStatus()->isOpen()) {
+            $order->recordCompletedBy($this->completionResolver->resolve(
+                $dto->companyId,
+                $dto->completedByEmployeeId,
+                $dto->actionUserId,
+                $order->getEmployeeId()
+            ));
+        }
         $movedNow = $order->movedCount() - $movedBefore;
 
         $saved = $this->repository->save(

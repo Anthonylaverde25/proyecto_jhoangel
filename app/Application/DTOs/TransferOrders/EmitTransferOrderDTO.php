@@ -31,7 +31,10 @@ final readonly class EmitTransferOrderDTO
         public array $animals,
         /** False (the default) creates a draft; true creates the order already issued. */
         public bool $issue = false,
-        public TransferOrderCategoryMode $categoryMode = TransferOrderCategoryMode::KEEP
+        public TransferOrderCategoryMode $categoryMode = TransferOrderCategoryMode::KEEP,
+        public ?int $employeeId = null,
+        public bool $employeeIdProvided = false,
+        public ?int $completedByEmployeeId = null
     ) {
     }
 
@@ -83,7 +86,12 @@ final readonly class EmitTransferOrderDTO
             destinations: $destinations,
             animals: $animals,
             issue: filter_var($data['issue'] ?? false, FILTER_VALIDATE_BOOLEAN),
-            categoryMode: TransferOrderCategoryMode::tryFrom((string) ($data['category_mode'] ?? '')) ?? TransferOrderCategoryMode::KEEP
+            categoryMode: TransferOrderCategoryMode::tryFrom((string) ($data['category_mode'] ?? '')) ?? TransferOrderCategoryMode::KEEP,
+            employeeId: isset($data['employee_id']) && $data['employee_id'] !== '' ? (int) $data['employee_id'] : null,
+            employeeIdProvided: array_key_exists('employee_id', $data),
+            completedByEmployeeId: isset($data['completed_by_employee_id']) && $data['completed_by_employee_id'] !== ''
+                ? (int) $data['completed_by_employee_id']
+                : null
         );
     }
 }

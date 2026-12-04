@@ -19,6 +19,9 @@ final class TransferOrderUseCases
         public readonly CancelTransferOrderUseCase $cancel,
         public readonly ExecuteTransferOrderUseCase $execute,
         public readonly RegisterTransferUseCase $register,
+        public readonly AssignTransferOrderUseCase $assign,
+        public readonly BuildTransferOrderWhatsAppShareUseCase $whatsappShare,
+        public readonly RecordTransferOrderWhatsAppNotificationUseCase $recordWhatsAppNotification,
     ) {
     }
 }

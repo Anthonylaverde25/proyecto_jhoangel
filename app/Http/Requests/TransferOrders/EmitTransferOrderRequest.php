@@ -39,6 +39,7 @@ final class EmitTransferOrderRequest extends FormRequest
             // Absent means KEEP: an order says the category changes only when somebody says so.
             'category_mode' => 'sometimes|string|in:KEEP,DECLARED,AT_CHUTE',
             'movement_date' => 'required|date',
+            'employee_id' => 'nullable|integer|min:1',
             'responsable' => 'nullable|string|max:255',
             'observations' => 'nullable|string|max:2000',
             // false (default) saves a draft; true creates the order already issued.
