@@ -25,7 +25,6 @@ class IdentifyWorkTemplateRequest extends FormRequest
     {
         return [
             'document' => 'required|file|mimes:pdf,png,jpg,jpeg,tiff|max:20480',
-            'provider' => 'nullable|string|in:azure,google',
         ];
     }
 }

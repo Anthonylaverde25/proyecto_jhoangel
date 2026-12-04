@@ -4,28 +4,20 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\WorkTemplates;
 
+use App\Core\Interfaces\IOCRProvider;
 use App\Core\Services\WorkdayCodeGenerator;
-use App\Infrastructure\OCR\AiAgentOCRProvider;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Identify a work template from a document using the AI Agent microservice.
- *
- * The sole OCR provider is the AiAgentOCRProvider, which delegates all vision
- * analysis to the internal FastAPI microservice (Gemini Vision).
- * The microservice is responsible for:
- *  - Detecting the template code from the image.
- *  - Fetching the template's schema_definition from the tenant DB.
- *  - Extracting all header fields and table rows guided by the schema.
- *
- * This use case receives the structured result and returns it directly to the
- * controller, ready for the frontend's editable confirmation datatable.
+ * Identifies a work template from a scanned sheet and extracts its data through the OCR provider
+ * (the ai-agent), returning it ready for the frontend's editable confirmation datatable.
  */
 final class IdentifyWorkTemplateUseCase
 {
     public function __construct(
         private readonly WorkdayCodeGenerator $workdayCodeGenerator,
+        private readonly IOCRProvider $ocrProvider,
     ) {
     }
 
@@ -45,8 +37,7 @@ final class IdentifyWorkTemplateUseCase
             'file_name'  => $file->getClientOriginalName(),
         ]);
 
-        $provider = new AiAgentOCRProvider($companyId);
-        $result   = $provider->analyze($file);
+        $result = $this->ocrProvider->analyze($file, $companyId);
 
         Log::info('[IdentifyWorkTemplateUseCase] AI Agent analysis complete', [
             'template' => $result['identified_template']['code'] ?? 'unknown',

@@ -13,6 +13,7 @@ use App\Core\Interfaces\IMcpAuthorizationCodeRepository;
 use App\Core\Interfaces\IMcpConnectionRepository;
 use App\Core\Interfaces\IMcpOAuthClientRepository;
 use App\Core\Interfaces\IMcpTokenGateway;
+use App\Core\Interfaces\IOCRProvider;
 use App\Core\Interfaces\ITaskRepository;
 use App\Core\Interfaces\ICaravanTagReaderGateway;
 use App\Core\Interfaces\ITranscriptionGateway;
@@ -27,6 +28,7 @@ use App\Infrastructure\Assistant\AiAgentWhatsAppAssistantGateway;
 use App\Infrastructure\Auth\SanctumMcpTokenGateway;
 use App\Infrastructure\OCR\AiAgentFiscalDocumentReader;
 use App\Infrastructure\OCR\AiAgentFiscalItemMatcher;
+use App\Infrastructure\OCR\AiAgentOCRProvider;
 use App\Infrastructure\Persistence\DatabaseAiClientWriteRepository;
 use App\Infrastructure\Persistence\Eloquent\Repositories\EloquentAssistantConversationRepository;
 use App\Infrastructure\Persistence\EloquentMcpAuthorizationCodeRepository;
@@ -55,6 +57,7 @@ final class AssistantServiceProvider extends ServiceProvider
         IMcpConnectionRepository::class => EloquentMcpConnectionRepository::class,
         IMcpOAuthClientRepository::class => EloquentMcpOAuthClientRepository::class,
         IMcpTokenGateway::class => SanctumMcpTokenGateway::class,
+        IOCRProvider::class => AiAgentOCRProvider::class,
         ITaskRepository::class => EloquentTaskRepository::class,
         ITranscriptionGateway::class => AiAgentTranscriptionGateway::class,
         ICaravanTagReaderGateway::class => AiAgentCaravanTagReaderGateway::class,

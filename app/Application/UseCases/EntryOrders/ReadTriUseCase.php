@@ -6,7 +6,7 @@ namespace App\Application\UseCases\EntryOrders;
 
 use App\Core\Exceptions\EntryOrderDomainException;
 use App\Core\Interfaces\IEntryOrderRepository;
-use App\Infrastructure\OCR\AiAgentOCRProvider;
+use App\Core\Interfaces\IOCRProvider;
 use App\Models\Caravan;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
@@ -24,8 +24,10 @@ final class ReadTriUseCase
 {
     public const TEMPLATE_CODE = 'TRI';
 
-    public function __construct(private readonly IEntryOrderRepository $repository)
-    {
+    public function __construct(
+        private readonly IEntryOrderRepository $repository,
+        private readonly IOCRProvider $reader,
+    ) {
     }
 
     /**
@@ -44,7 +46,6 @@ final class ReadTriUseCase
     public function __invoke(int $orderId, int $companyId, array $files): array
     {
         $order = $this->repository->findById($orderId, $companyId) ?? throw EntryOrderDomainException::notFound();
-        $reader = new AiAgentOCRProvider($companyId);
         $triNumbers = [];
         $renspas = [];
         $pages = [];
@@ -55,7 +56,7 @@ final class ReadTriUseCase
 
         foreach ($files as $file) {
             try {
-                $reading = $reader->analyze($file, self::TEMPLATE_CODE);
+                $reading = $this->reader->analyze($file, $companyId, self::TEMPLATE_CODE);
             } catch (\RuntimeException $e) {
                 Log::warning('[ReadTriUseCase] A TRI page could not be read', ['file' => $file->getClientOriginalName(), 'error' => $e->getMessage()]);
                 $pages[] = ['file_name' => $file->getClientOriginalName(), 'page' => null, 'total' => null, 'caravans' => 0, 'error' => 'No se pudo leer el archivo.'];
