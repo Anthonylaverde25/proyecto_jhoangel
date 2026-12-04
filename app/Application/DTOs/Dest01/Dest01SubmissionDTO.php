@@ -63,8 +63,35 @@ final readonly class Dest01SubmissionDTO
          * was printed blank and its order is created on confirming; a code that did not resolve to
          * `weaningOrderId` is rejected instead.
          */
-        public ?string $paperOrderCode = null
+        public ?string $paperOrderCode = null,
+        /**
+         * A problem with the weighing declared by the operator (a broken scale...), raised once for
+         * the calves left without weight. Weighing later by itself needs none.
+         *
+         * @var array{type: string, detail: ?string}|null
+         */
+        public ?array $weighingIncident = null
     ) {
+    }
+
+    /**
+     * The declared weighing problem of a request, or null when none was declared.
+     *
+     * @return array{type: string, detail: ?string}|null
+     */
+    public static function weighingIncidentFrom(mixed $value): ?array
+    {
+        if (!is_array($value) || trim((string) ($value['type'] ?? '')) === '') {
+            return null;
+        }
+
+        return ['type' => trim((string) $value['type']), 'detail' => self::nullableString($value['detail'] ?? null)];
+    }
+
+    /** @param array{type: string, detail: ?string}|null $incident */
+    public function withWeighingIncident(?array $incident): self
+    {
+        return new self(...[...get_object_vars($this), 'weighingIncident' => $incident]);
     }
 
     /**
@@ -89,7 +116,8 @@ final readonly class Dest01SubmissionDTO
             origin: $this->origin,
             weaningOrderId: $this->weaningOrderId,
             actionUserId: $this->actionUserId,
-            paperOrderCode: $this->paperOrderCode
+            paperOrderCode: $this->paperOrderCode,
+            weighingIncident: $this->weighingIncident
         );
     }
 
@@ -163,7 +191,8 @@ final readonly class Dest01SubmissionDTO
             origin: self::ORIGIN_SHEET,
             weaningOrderId: isset($data['weaning_order_id']) ? (int) $data['weaning_order_id'] : null,
             actionUserId: $actionUserId,
-            paperOrderCode: self::nullableString($data['orden_destete'] ?? null)
+            paperOrderCode: self::nullableString($data['orden_destete'] ?? null),
+            weighingIncident: self::weighingIncidentFrom($data['weighing_incident'] ?? null)
         );
     }
 

@@ -142,39 +142,6 @@ class EloquentWeaningOrderRepository implements IWeaningOrderRepository
         return $code !== null ? (string) $code : null;
     }
 
-    public function findPendingWeaningWeights(int $companyId, string $since, ?int $orderId = null): array
-    {
-        return DB::table('weaning_order_animals as l')
-            ->join('weaning_orders as o', 'o.id', '=', 'l.weaning_order_id')
-            ->join('caravan_movements as m', 'm.id', '=', 'l.caravan_movement_id')
-            ->join('caravans as c', 'c.id', '=', 'l.caravan_id')
-            ->leftJoin('batches as b', 'b.id', '=', 'c.batch_id')
-            ->where('l.company_id', $companyId)
-            ->where('l.status', 'WEANED')
-            ->where('l.not_weighed', true)
-            ->whereDate('m.movement_date', '>=', $since)
-            ->when($orderId !== null, fn ($q) => $q->where('o.id', $orderId))
-            ->whereNotExists(fn ($q) => $q->select(DB::raw(1))
-                ->from('caravan_weights as w')
-                ->whereColumn('w.caravan_id', 'l.caravan_id')
-                ->whereColumn('w.weighing_date', '>=', DB::raw('DATE(m.movement_date)')))
-            ->orderBy('m.movement_date')
-            ->orderBy('c.identification')
-            ->get(['l.caravan_id', 'c.identification', 'c.sex', 'm.movement_date', 'o.id as order_id', 'o.code as order_code', 'c.batch_id', 'b.name as batch_name'])
-            ->map(fn (object $row): array => [
-                'caravan_id' => (int) $row->caravan_id,
-                'identification' => (string) $row->identification,
-                'sex' => $row->sex !== null ? (string) $row->sex : null,
-                'weaned_on' => substr((string) $row->movement_date, 0, 10),
-                'order_id' => (int) $row->order_id,
-                'order_code' => (string) $row->order_code,
-                'batch_id' => $row->batch_id !== null ? (int) $row->batch_id : null,
-                'batch_name' => $row->batch_name !== null ? (string) $row->batch_name : null,
-            ])
-            ->values()
-            ->all();
-    }
-
     public function weanedCalves(int $companyId): array
     {
         // The last weaning movement of each calf: a calf is weaned once, but data may carry more.

@@ -7,7 +7,11 @@ namespace App\Application\DTOs;
 /** How the caravan stood after a weighing recorded through an AI client. */
 final readonly class AiWeighingResultDTO
 {
-    /** @param list<string> $warnings the warnings the user accepted */
+    /**
+     * @param list<string> $warnings the warnings the user accepted
+     * @param array{milestone: string, label: string, elapsed_days: int, stage: string, stage_label: string}|null $milestoneWeight
+     *        the birth or weaning weight this weighing became, when the calf was pending it
+     */
     public function __construct(
         public int $caravanId,
         public string $identification,
@@ -19,6 +23,7 @@ final readonly class AiWeighingResultDTO
         public bool $becomesCurrent,
         public string $weighingDate,
         public array $warnings,
+        public ?array $milestoneWeight = null,
     ) {
     }
 
@@ -36,6 +41,7 @@ final readonly class AiWeighingResultDTO
             'becomes_current' => $this->becomesCurrent,
             'weighing_date' => $this->weighingDate,
             'warnings' => $this->warnings,
+            'milestone_weight' => $this->milestoneWeight,
         ];
     }
 }

@@ -26,7 +26,8 @@ final class BirthOrderSubmissionBuilder
         string $origin,
         ?int $actionUserId,
         array $fieldDataByMotherId,
-        ?string $roundDate = null
+        ?string $roundDate = null,
+        ?array $weighingIncident = null
     ): Par01SubmissionDTO {
         $rows = [];
 
@@ -43,6 +44,7 @@ final class BirthOrderSubmissionBuilder
                 'caravana_cria' => $data->calfIdentification,
                 'sexo' => $data->calfSex,
                 'peso' => $data->calfWeight,
+                'no_pesado' => $data->calfNotWeighed,
                 'raza' => $data->calfBreedId === null ? $data->calfBreedName : null,
                 'breed_id' => $data->calfBreedId,
                 'pelaje' => $data->calfColorId === null ? $data->calfColorName : null,
@@ -64,7 +66,8 @@ final class BirthOrderSubmissionBuilder
             origin: $origin,
             birthOrderId: $order->getId(),
             actionUserId: $actionUserId,
-            paperOrderCode: $order->getCode()
+            paperOrderCode: $order->getCode(),
+            weighingIncident: $weighingIncident
         );
     }
 }

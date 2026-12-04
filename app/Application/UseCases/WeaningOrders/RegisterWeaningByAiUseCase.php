@@ -54,7 +54,7 @@ final class RegisterWeaningByAiUseCase
         DB::beginTransaction();
         try {
             try {
-                $result = ($this->register)($this->emit($dto, $resolved), $this->fieldData($resolved, $dto->notWeighedRest));
+                $result = ($this->register)($this->emit($dto, $resolved), $this->fieldData($resolved, $dto->notWeighedRest), $dto->weighingIncident);
                 $orders = $result['orders'];
                 $warnings = $result['warnings'];
             } catch (DomainException $e) {

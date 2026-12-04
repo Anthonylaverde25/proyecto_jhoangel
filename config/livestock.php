@@ -106,12 +106,6 @@ return [
         'postpartum_rest_days' => 45,
     ],
 
-    'weaning' => [
-        // A calf weaned without being weighed can still give its weaning weight within these days
-        // (the 205-day adjustment uses its age on the day it is weighed); until then it is pending.
-        'late_weight_days' => 30,
-    ],
-
     'attachments' => [
         'disk'             => 'tenant',
         'max_size_kb'      => 10240,

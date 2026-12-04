@@ -42,6 +42,9 @@ final class RegisterWeaningByAiRequest extends FormRequest
             'calves.*.notes' => 'nullable|string|max:500',
             // The user said the calves told without a weight were not weighed.
             'not_weighed_rest' => 'nullable|boolean',
+            'weighing_incident' => 'sometimes|nullable|array',
+            'weighing_incident.type' => 'required_with:weighing_incident|in:SCALE_BROKEN,NO_SCALE,ANIMAL_NOT_WEIGHABLE,OTHER',
+            'weighing_incident.detail' => 'nullable|string|max:500',
         ];
     }
 
@@ -78,7 +81,8 @@ final class RegisterWeaningByAiRequest extends FormRequest
                 'weight' => isset($c['weight']) && $c['weight'] !== '' ? (float) $c['weight'] : null,
                 'notes' => isset($c['notes']) && trim((string) $c['notes']) !== '' ? trim((string) $c['notes']) : null,
             ], array_values((array) $this->validated('calves'))),
-            notWeighedRest: filter_var($this->validated('not_weighed_rest') ?? false, FILTER_VALIDATE_BOOLEAN)
+            notWeighedRest: filter_var($this->validated('not_weighed_rest') ?? false, FILTER_VALIDATE_BOOLEAN),
+            weighingIncident: \App\Application\DTOs\Dest01\Dest01SubmissionDTO::weighingIncidentFrom($this->validated('weighing_incident'))
         );
     }
 }

@@ -68,6 +68,7 @@ final class RegisterBirthsByAiUseCase
                 observations: $row['observations'],
                 calfBreedName: $row['calf_breed'],
                 calfColorName: $row['calf_color'],
+                calfNotWeighed: $dto->notWeighedRest && $row['calf_weight'] === null,
             );
         }
 
@@ -87,7 +88,7 @@ final class RegisterBirthsByAiUseCase
         DB::beginTransaction();
         try {
             try {
-                $registered = ($this->register)($emit, $fieldData);
+                $registered = ($this->register)($emit, $fieldData, $dto->weighingIncident);
                 $states = $this->motherStates($resolved);
             } catch (Par01ValidationException $e) {
                 array_push($problems, ...$this->sheetProblems($e, $resolved));
@@ -281,6 +282,8 @@ final class RegisterBirthsByAiUseCase
             'birth_date' => $item['row']['birth_date'] ?? $dto->roundDate,
             'calf_sex' => $item['row']['calf_sex'],
             'calf_weight' => $item['row']['calf_weight'],
+            // A live calf without weight, weighed later (declared by the user).
+            'not_weighed' => $dto->notWeighedRest && $item['row']['outcome'] === 'LIVE' && $item['row']['calf_weight'] === null,
             'calf_breed' => $item['row']['calf_breed'],
             'calf_color' => $item['row']['calf_color'],
             'calf_tag' => $item['row']['calf_tag'],

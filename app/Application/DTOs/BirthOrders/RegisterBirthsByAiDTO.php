@@ -18,7 +18,15 @@ final readonly class RegisterBirthsByAiDTO
         public ?int $userId,
         public string $roundDate,
         public bool $dryRun,
-        public array $births
+        public array $births,
+        /** The user said the live calves told without a weight are weighed later. */
+        public bool $notWeighedRest = false,
+        /**
+         * A problem with the weighing the user told (a broken scale...).
+         *
+         * @var array{type: string, detail: ?string}|null
+         */
+        public ?array $weighingIncident = null
     ) {
     }
 }

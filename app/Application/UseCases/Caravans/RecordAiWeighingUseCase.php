@@ -15,6 +15,7 @@ use App\Core\Exceptions\AiWeighingException;
 use App\Core\Exceptions\AnimalDeathException;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\ICaravanWeightRepository;
+use App\Core\Services\CaravanWeighingRecorder;
 use App\Core\Services\WeighingSanityPolicy;
 
 /**
@@ -29,6 +30,7 @@ final class RecordAiWeighingUseCase
         private readonly ICaravanWeightRepository $weights,
         private readonly WeighingSanityPolicy $sanity,
         private readonly RecordCaravanWeightUseCase $record,
+        private readonly CaravanWeighingRecorder $recorder,
     ) {
     }
 
@@ -66,14 +68,18 @@ final class RecordAiWeighingUseCase
         // A weighing dated before another one joins the history without becoming the current one.
         $becomesCurrent = !$this->weights->hasWeighingAfter($dto->caravanId, new \DateTimeImmutable($dto->date));
 
-        ($this->record)(new RecordCaravanWeightDTO(
+        $write = new RecordCaravanWeightDTO(
             caravanId: $dto->caravanId,
             weight: $weight,
             weighingDate: $dto->date,
             notes: $dto->notes,
             type: WeighingTypeCode::CONTROL,
             source: WeighingSource::AI,
-        ));
+        );
+        // A calf weighed later within the company's scale: this weight is its birth or weaning weight.
+        $milestone = $this->recorder->pendingMilestoneFor($dto->caravanId, $write->toReading());
+
+        ($this->record)($write);
 
         $dailyChange = $previous !== null ? WeighingSanityPolicy::dailyChange($weight, $dto->date, $previous) : null;
 
@@ -88,6 +94,13 @@ final class RecordAiWeighingUseCase
             becomesCurrent: $becomesCurrent,
             weighingDate: $dto->date,
             warnings: $warnings,
+            milestoneWeight: $milestone === null ? null : [
+                'milestone' => $milestone['milestone']->value,
+                'label' => $milestone['milestone']->weightLabel(),
+                'elapsed_days' => $milestone['elapsed_days'],
+                'stage' => $milestone['stage']->value,
+                'stage_label' => $milestone['stage']->label(),
+            ],
         );
     }
 

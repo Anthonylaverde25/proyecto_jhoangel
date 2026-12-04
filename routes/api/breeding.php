@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\ServiceOrderWhatsAppShareController;
 use App\Http\Controllers\Api\VoidServiceOrderController;
 use App\Http\Controllers\Api\WeaningDeviationController;
 use App\Http\Controllers\Api\WeaningOrderAiController;
+use App\Http\Controllers\Api\MilestoneWeighingController;
 use App\Http\Controllers\Api\WeaningOrderController;
 use Illuminate\Support\Facades\Route;
 
@@ -148,12 +149,22 @@ Route::middleware('permission:breeding.births.write')->group(function (): void {
     Route::post('/work-templates/par-01/order', ObtainPar01OrderController::class);
 });
 
+// ─── Pesadas de nacimiento y destete ──────────────────────────────────────────
+Route::middleware('permission:breeding.births.view,breeding.weaning.view')->group(function (): void {
+    // Calves born or weaned without weight that are still in time, and the problems raised.
+    Route::get('/milestone-weighings/pending', [MilestoneWeighingController::class, 'pending']);
+    Route::get('/milestone-weighings/incidents', [MilestoneWeighingController::class, 'incidents']);
+});
+
+Route::middleware('permission:breeding.births.write,breeding.weaning.write')->group(function (): void {
+    Route::post('/milestone-weighings/weights', [MilestoneWeighingController::class, 'record']);
+    Route::post('/milestone-weighings/incidents/{id}/resolve', [MilestoneWeighingController::class, 'resolveIncident'])->whereNumber('id');
+});
+
 // ─── Destete (breeding.weaning) ──────────────────────────────────────────────
 Route::middleware('permission:breeding.weaning.view')->group(function (): void {
     Route::get('/weaning-orders', [WeaningOrderController::class, 'index']);
     Route::get('/weaning-orders/by-code/{code}', [WeaningOrderController::class, 'byCode']);
-    // Calves weaned without being weighed that can still give their weaning weight.
-    Route::get('/weaning-orders/pending-weights', [WeaningOrderController::class, 'pendingWeights']);
     Route::get('/weaning-orders/{id}', [WeaningOrderController::class, 'show'])->whereNumber('id');
     // Deviations from the order: recorded and reviewed, they never block.
     Route::get('/weaning-deviations', [WeaningDeviationController::class, 'index']);
@@ -162,7 +173,6 @@ Route::middleware('permission:breeding.weaning.view')->group(function (): void {
 Route::middleware('permission:breeding.weaning.write')->group(function (): void {
     Route::post('/weaning-orders', [WeaningOrderController::class, 'store']);
     Route::post('/weaning-orders/register', [WeaningOrderController::class, 'register']);
-    Route::post('/weaning-orders/pending-weights', [WeaningOrderController::class, 'recordLateWeights']);
     // Weanings from an AI client (see RestrictMcpTokenScope): one that happened, or calves of an open order.
     Route::post('/weaning-orders/ai-register', [WeaningOrderAiController::class, 'register']);
     Route::post('/weaning-orders/ai-execute', [WeaningOrderAiController::class, 'execute']);

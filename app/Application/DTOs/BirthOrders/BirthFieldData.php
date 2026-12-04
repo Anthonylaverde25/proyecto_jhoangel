@@ -29,15 +29,18 @@ final readonly class BirthFieldData
         public bool $overdue = false,
         /** Breed and coat as said (an AI dictation), resolved against the catalog like a sheet's. */
         public ?string $calfBreedName = null,
-        public ?string $calfColorName = null
+        public ?string $calfColorName = null,
+        /** "Se pesa después": a live calf is born with its weight or with this. */
+        public bool $calfNotWeighed = false
     ) {
     }
 
     /**
      * @param array<int, array<string, mixed>> $animals the validated `animals` of the request
+     * @param bool $notWeighedRest the live calves sent without a weight are weighed later
      * @return array<int, self> keyed by mother caravan id, every female that was sent
      */
-    public static function mapFromAnimals(array $animals): array
+    public static function mapFromAnimals(array $animals, bool $notWeighedRest = false): array
     {
         $byMother = [];
 
@@ -55,7 +58,9 @@ final readonly class BirthFieldData
                 fatherId: isset($animal['father_id']) && $animal['father_id'] !== '' ? (int) $animal['father_id'] : null,
                 birthDate: self::text($animal['birth_date'] ?? null),
                 observations: self::text($animal['observations'] ?? null),
-                overdue: filter_var($animal['overdue'] ?? false, FILTER_VALIDATE_BOOLEAN)
+                overdue: filter_var($animal['overdue'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                calfNotWeighed: filter_var($animal['calf_not_weighed'] ?? false, FILTER_VALIDATE_BOOLEAN)
+                    || ($notWeighedRest && ($weight === null || $weight === ''))
             );
         }
 

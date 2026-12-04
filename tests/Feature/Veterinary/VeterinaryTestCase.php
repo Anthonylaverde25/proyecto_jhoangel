@@ -123,7 +123,31 @@ abstract class VeterinaryTestCase extends TestCase
     {
         return $this->actingAs($this->user, 'sanctum')
             ->withHeader('X-Company-ID', (string) $this->company->id)
-            ->json($method, $this->url($path), $payload);
+            ->json($method, $this->url($path), $method === 'POST' ? self::declaringUnweighed($path, $payload) : $payload);
+    }
+
+    /**
+     * Births and weanings take each calf's weight or "se pesa después". Tests about something else
+     * send no weights: they declare it by default. A test about the weight sends its own value
+     * (`no_pesado`, `not_weighed_rest`), which wins.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public static function declaringUnweighed(string $path, array $payload): array
+    {
+        if (preg_match('#/work-templates/(dest|par)-01/process#', $path) === 1) {
+            $payload['rows'] = array_map(
+                static fn (array $row): array => ['no_pesado' => ($row['peso'] ?? null) === null, ...$row],
+                (array) ($payload['rows'] ?? [])
+            );
+
+            return $payload;
+        }
+
+        $declares = preg_match('#^/(weaning|birth)-orders/(register|ai-register|ai-execute|ai-births|\d+/execute)$#', $path) === 1;
+
+        return $declares ? ['not_weighed_rest' => true, ...$payload] : $payload;
     }
 
     protected function veterinarian(string $licenseNumber): Veterinarian

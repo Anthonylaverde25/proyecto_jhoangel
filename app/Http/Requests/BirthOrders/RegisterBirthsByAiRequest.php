@@ -37,6 +37,10 @@ class RegisterBirthsByAiRequest extends FormRequest
             'births.*.father' => 'nullable|string|max:40',
             'births.*.birth_date' => 'nullable|date_format:Y-m-d|before_or_equal:today',
             'births.*.observations' => 'nullable|string|max:500',
+            'not_weighed_rest' => 'nullable|boolean',
+            'weighing_incident' => 'sometimes|nullable|array',
+            'weighing_incident.type' => 'required_with:weighing_incident|in:SCALE_BROKEN,NO_SCALE,ANIMAL_NOT_WEIGHABLE,OTHER',
+            'weighing_incident.detail' => 'nullable|string|max:500',
         ];
     }
 
@@ -73,7 +77,9 @@ class RegisterBirthsByAiRequest extends FormRequest
                 'father' => $text($row['father'] ?? null),
                 'birth_date' => $text($row['birth_date'] ?? null),
                 'observations' => $text($row['observations'] ?? null),
-            ], array_values((array) $this->validated('births')))
+            ], array_values((array) $this->validated('births'))),
+            notWeighedRest: filter_var($this->validated('not_weighed_rest') ?? false, FILTER_VALIDATE_BOOLEAN),
+            weighingIncident: \App\Application\DTOs\Dest01\Dest01SubmissionDTO::weighingIncidentFrom($this->validated('weighing_incident'))
         );
     }
 }

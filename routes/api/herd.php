@@ -29,6 +29,7 @@ use App\Http\Controllers\Api\TagCalvesController;
 use App\Http\Controllers\Api\WeighingOrderController;
 use App\Http\Controllers\Api\WeighingTypeController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\MilestoneWeighingController;
 
 /*
 | Hacienda (herd.*): caravans, batches, weighings and transfers. Transfer orders live in
@@ -59,6 +60,8 @@ Route::middleware('permission:herd.animals.view')->group(function (): void {
     Route::get('/deaths', [DeathController::class, 'index']);
     Route::get('/caravans/{id}', [CaravanController::class, 'show'])->whereNumber('id');
     Route::get('/caravans/{id}/datasheet', [CaravanController::class, 'datasheet'])->whereNumber('id');
+    // What a weighing would count as: the birth or weaning weight still missing, or a control.
+    Route::get('/caravans/{id}/milestone-weighing', [MilestoneWeighingController::class, 'forCaravan'])->whereNumber('id');
     // The events are shown only with a breeding permission (checked by the use case).
     Route::get('/caravans/{id}/reproductive-history', [CaravanController::class, 'reproductiveHistory'])->whereNumber('id');
     Route::get('/caravans/movements', [CaravanController::class, 'allMovements']);

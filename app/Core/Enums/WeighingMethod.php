@@ -32,4 +32,13 @@ enum WeighingMethod: string
     {
         return $mode === WeighingMode::AVERAGE ? self::AVERAGE : self::INDIVIDUAL;
     }
+
+    /**
+     * Whether the reading measured the animal itself: only such a reading can be its birth or
+     * weaning weight. A batch average or an estimate never closes a milestone.
+     */
+    public function measuresTheAnimal(): bool
+    {
+        return $this === self::INDIVIDUAL || $this === self::PORTABLE_FIELD;
+    }
 }

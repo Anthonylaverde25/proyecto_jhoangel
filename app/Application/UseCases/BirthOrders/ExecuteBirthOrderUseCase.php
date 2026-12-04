@@ -36,7 +36,7 @@ final class ExecuteBirthOrderUseCase
      * @throws Par01ValidationException
      * @throws DomainException
      */
-    public function __invoke(int $id, int $companyId, ?int $userId, array $fieldDataByMotherId, ?string $roundDate = null): array
+    public function __invoke(int $id, int $companyId, ?int $userId, array $fieldDataByMotherId, ?string $roundDate = null, ?array $weighingIncident = null): array
     {
         $order = $this->repository->findById($id, $companyId) ?? throw BirthOrderDomainException::notFound();
 
@@ -56,7 +56,7 @@ final class ExecuteBirthOrderUseCase
         }
 
         return ($this->processPar01)(
-            $this->submissions->fromOrder($order, Par01SubmissionDTO::ORIGIN_SCREEN, $userId, $resolved, $roundDate)
+            $this->submissions->fromOrder($order, Par01SubmissionDTO::ORIGIN_SCREEN, $userId, $resolved, $roundDate, $weighingIncident)
         );
     }
 }

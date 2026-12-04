@@ -56,12 +56,4 @@ interface IWeaningOrderRepository
      * @return list<array{caravan_id: int, identification: string, batch_name: ?string, weaned_on: ?string, order_code: ?string}>
      */
     public function weanedCalves(int $companyId): array;
-
-    /**
-     * Calves weaned with the declaration that they were not weighed, weaned on or after $since and
-     * with no weighing since their weaning: their weaning weight can still be taken.
-     *
-     * @return list<array{caravan_id: int, identification: string, sex: ?string, weaned_on: string, order_id: int, order_code: string, batch_id: ?int, batch_name: ?string}>
-     */
-    public function findPendingWeaningWeights(int $companyId, string $since, ?int $orderId = null): array;
 }

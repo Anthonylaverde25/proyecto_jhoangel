@@ -41,19 +41,20 @@ final class RegisterWeaningUseCase
 
     /**
      * @param array<int, WeaningFieldData> $fieldDataByCaravanId weight and notes per calf
+     * @param array{type: string, detail: ?string}|null $weighingIncident a problem with the weighing, declared
      * @return array{order: WeaningOrderEntity, orders: list<WeaningOrderEntity>, warnings: list<array{code: string, message: string}>}
      *
      * @throws WeaningOrderDomainException
      * @throws Dest01ValidationException
      * @throws DomainException
      */
-    public function __invoke(EmitWeaningOrderDTO $dto, array $fieldDataByCaravanId = []): array
+    public function __invoke(EmitWeaningOrderDTO $dto, array $fieldDataByCaravanId = [], ?array $weighingIncident = null): array
     {
         $this->assertResolved($dto);
 
         $parts = $this->roster->splitByActivity($dto);
 
-        return DB::transaction(function () use ($dto, $parts, $fieldDataByCaravanId): array {
+        return DB::transaction(function () use ($dto, $parts, $fieldDataByCaravanId, $weighingIncident): array {
             $orders = [];
             $warnings = [];
 
@@ -65,7 +66,8 @@ final class RegisterWeaningUseCase
                     $dto->weaningDate,
                     Dest01SubmissionDTO::ORIGIN_REGISTRATION,
                     $dto->requestedByUserId,
-                    $fieldDataByCaravanId
+                    $fieldDataByCaravanId,
+                    weighingIncident: $weighingIncident
                 ));
 
                 $orders[] = $this->repository->findById((int) $order->getId(), $dto->companyId)

@@ -85,7 +85,8 @@ final class ExecuteWeaningOrderByAiUseCase
                     $dto->weaningDate,
                     $this->fieldData($resolved, $dto->notWeighedRest),
                     $onlyIds,
-                    $dto->weaningType !== null ? WeaningExecutionDeclarationDTO::fromArray(['weaning_type' => $dto->weaningType]) : null
+                    $dto->weaningType !== null ? WeaningExecutionDeclarationDTO::fromArray(['weaning_type' => $dto->weaningType]) : null,
+                    weighingIncident: $dto->weighingIncident
                 );
                 $warnings = $result['warnings'] ?? [];
             } catch (DomainException $e) {

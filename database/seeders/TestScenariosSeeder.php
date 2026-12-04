@@ -62,6 +62,9 @@ class TestScenariosSeeder extends Seeder
             // Servicio SO-2026-951 ya tactado con vacas que entraron con y sin los 45 días de descanso
             // posparto (DESC-*): la comparación del diagnóstico de la orden.
             PostpartumRestTestSeeder::class,
+            // Crías nacidas o destetadas sin pesar (PES-*), una por etapa del plazo: «Por pesar», el
+            // aviso del tablero y lo que dice la IA antes de un pesaje (peso de hito o control).
+            MilestoneWeighingTestSeeder::class,
         ]);
     }
 }

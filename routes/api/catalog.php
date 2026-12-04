@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\ItemCategoryController;
 use App\Http\Controllers\Api\ItemController;
 use App\Http\Controllers\Api\ItemPresentationController;
+use App\Http\Controllers\Api\MilestoneWeighingController;
 use App\Http\Controllers\Api\PartnerContactController;
 use App\Http\Controllers\Api\PartnerController;
 use App\Http\Controllers\Api\ProviderController;
@@ -19,7 +20,12 @@ Route::middleware('permission:settings.livestock.write')->group(function (): voi
     Route::put('/activities/config', [ActivityController::class, 'updateConfig']);
     Route::patch('/activities/{id}/toggle', [ActivityController::class, 'toggle'])->whereNumber('id');
     Route::patch('/weighing-types/{id}/active', [WeighingTypeController::class, 'toggle'])->whereNumber('id');
+    // How late a birth or weaning weight may still be taken (Configuración → Hacienda).
+    Route::put('/settings/milestone-weighing-windows', [MilestoneWeighingController::class, 'saveWindows']);
 });
+
+// The scales are read by every screen that loads births or weanings.
+Route::get('/settings/milestone-weighing-windows', [MilestoneWeighingController::class, 'windows']);
 
 // Catalog of items and services (Delivery B1): per company. Reading units and categories is open
 // to any member (selectors); creating and changing them is Configuración → Insumos.

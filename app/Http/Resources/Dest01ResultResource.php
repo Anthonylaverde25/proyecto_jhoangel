@@ -40,6 +40,9 @@ class Dest01ResultResource extends JsonResource
             'average_weight' => $this->resource['average_weight'],
             'warnings' => $this->resource['warnings'],
             'weaning_order' => $this->resource['weaning_order'],
+            // Calves without weight, pending within the company's scale, and the problem raised.
+            'pending_weights' => $this->resource['pending_weights'] ?? 0,
+            'weighing_incident_id' => $this->resource['weighing_incident_id'] ?? null,
         ];
     }
 

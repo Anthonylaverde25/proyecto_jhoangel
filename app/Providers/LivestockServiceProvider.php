@@ -122,6 +122,7 @@ final class LivestockServiceProvider extends ServiceProvider
         ICaravanRegistrationSubmissionRepository::class => EloquentCaravanRegistrationSubmissionRepository::class,
         ICaravanRepository::class => EloquentCaravanRepository::class,
         ICaravanWeightRepository::class => EloquentCaravanWeightRepository::class,
+        \App\Core\Interfaces\IMilestoneWeighingRepository::class => \App\Infrastructure\Persistence\EloquentMilestoneWeighingRepository::class,
         ICategoryChangeRepository::class => EloquentCategoryChangeRepository::class,
         IDeathCauseRepository::class => EloquentDeathCauseRepository::class,
         IEntryOrderRepository::class => EloquentEntryOrderRepository::class,

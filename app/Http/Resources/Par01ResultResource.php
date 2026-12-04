@@ -42,6 +42,9 @@ class Par01ResultResource extends JsonResource
             'already_registered' => $this->resource['already_registered'],
             'warnings' => $this->resource['warnings'],
             'birth_order' => $this->resource['birth_order'],
+            // Calves without weight, pending within the company's scale, and the problem raised.
+            'pending_weights' => $this->resource['pending_weights'] ?? 0,
+            'weighing_incident_id' => $this->resource['weighing_incident_id'] ?? null,
         ];
     }
 

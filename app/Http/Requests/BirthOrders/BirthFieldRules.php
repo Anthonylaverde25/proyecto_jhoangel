@@ -23,6 +23,13 @@ final class BirthFieldRules
             'animals.*.calf_identification' => 'nullable|string|max:100',
             'animals.*.calf_sex' => 'nullable|string|in:M,H',
             'animals.*.calf_weight' => 'nullable|numeric|gt:0|max:200',
+            // "Se pesa después", per calf or for every live calf sent without a weight.
+            'animals.*.calf_not_weighed' => 'nullable|boolean',
+            'not_weighed_rest' => 'sometimes|boolean',
+            // A problem with the weighing (a broken scale...), declared for the calves without weight.
+            'weighing_incident' => 'sometimes|nullable|array',
+            'weighing_incident.type' => 'required_with:weighing_incident|in:SCALE_BROKEN,NO_SCALE,ANIMAL_NOT_WEIGHABLE,OTHER',
+            'weighing_incident.detail' => 'nullable|string|max:500',
             'animals.*.calf_breed_id' => 'nullable|integer',
             'animals.*.calf_color_id' => 'nullable|integer',
             'animals.*.calf_teeth' => 'nullable|integer|min:0|max:8',

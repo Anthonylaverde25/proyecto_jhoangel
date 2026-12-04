@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Application\DTOs\BirthOrders\BirthFieldData;
+use App\Application\DTOs\Dest01\Dest01SubmissionDTO;
 use App\Application\DTOs\BirthOrders\EmitBirthOrderDTO;
 use App\Application\UseCases\BirthOrders\BirthOrderUseCases;
 use App\Core\Enums\TransferOrderKind;
@@ -107,7 +108,11 @@ final class BirthOrderController extends Controller
         try {
             $validated = $request->validated();
             $dto = EmitBirthOrderDTO::fromArray([...$validated, 'issue' => true], $this->companyId(), $request->user()?->id);
-            $registered = ($this->useCases->register)($dto, BirthFieldData::mapFromAnimals($validated['animals']));
+            $registered = ($this->useCases->register)(
+                $dto,
+                BirthFieldData::mapFromAnimals($validated['animals'], (bool) ($validated['not_weighed_rest'] ?? false)),
+                Dest01SubmissionDTO::weighingIncidentFrom($validated['weighing_incident'] ?? null)
+            );
         } catch (Par01ValidationException $e) {
             return $this->sheetError($e);
         } catch (BirthOrderDomainException $e) {
@@ -223,8 +228,9 @@ final class BirthOrderController extends Controller
                 $id,
                 $this->companyId(),
                 $request->user()?->id,
-                BirthFieldData::mapFromAnimals($validated['animals']),
-                $validated['round_date'] ?? null
+                BirthFieldData::mapFromAnimals($validated['animals'], (bool) ($validated['not_weighed_rest'] ?? false)),
+                $validated['round_date'] ?? null,
+                Dest01SubmissionDTO::weighingIncidentFrom($validated['weighing_incident'] ?? null)
             );
         } catch (Par01ValidationException $e) {
             return $this->sheetError($e);

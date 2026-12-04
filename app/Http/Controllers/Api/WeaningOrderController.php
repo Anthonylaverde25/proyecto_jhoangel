@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Application\DTOs\Dest01\Dest01SubmissionDTO;
 use App\Application\DTOs\WeaningOrders\EmitWeaningOrderDTO;
 use App\Application\DTOs\WeaningOrders\WeaningExecutionDeclarationDTO;
 use App\Application\DTOs\WeaningOrders\WeaningFieldData;
@@ -76,7 +77,11 @@ final class WeaningOrderController extends Controller
         try {
             $validated = $request->validated();
             $dto = EmitWeaningOrderDTO::fromArray([...$validated, 'issue' => true], $this->companyId(), $request->user()?->id);
-            $result = ($this->useCases->register)($dto, WeaningFieldData::mapFromAnimals($validated['animals'], (bool) ($validated['not_weighed_rest'] ?? false)));
+            $result = ($this->useCases->register)(
+                $dto,
+                WeaningFieldData::mapFromAnimals($validated['animals'], (bool) ($validated['not_weighed_rest'] ?? false)),
+                Dest01SubmissionDTO::weighingIncidentFrom($validated['weighing_incident'] ?? null)
+            );
         } catch (Dest01ValidationException $e) {
             return $this->sheetError($e);
         } catch (WeaningOrderDomainException $e) {
@@ -113,47 +118,6 @@ final class WeaningOrderController extends Controller
         }
 
         return response()->json(new WeaningOrderResource($order));
-    }
-
-    /**
-     * Calves weaned without being weighed that can still give their weaning weight.
-     */
-    public function pendingWeights(Request $request): JsonResponse
-    {
-        $orderId = $request->query('weaning_order_id');
-
-        return response()->json(($this->useCases->pendingWeights)(
-            $this->companyId(),
-            is_numeric($orderId) ? (int) $orderId : null
-        ));
-    }
-
-    /**
-     * "Cargar pesos de destete": their weights, taken after the weaning.
-     */
-    public function recordLateWeights(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'weighing_date' => 'required|date',
-            'weights' => 'required|array|min:1',
-            'weights.*.caravan_id' => 'required|integer|distinct',
-            'weights.*.weight' => 'required|numeric|gt:0|max:2000',
-        ], [
-            'weights.*.weight.required' => 'Falta el peso de un ternero.',
-            'weights.*.weight.gt' => 'El peso tiene que ser mayor a cero.',
-            'weights.*.weight.max' => 'El peso no puede superar los 2000 kg.',
-        ]);
-
-        $weights = [];
-        foreach ($validated['weights'] as $row) {
-            $weights[(int) $row['caravan_id']] = (float) $row['weight'];
-        }
-
-        return response()->json(($this->useCases->recordLateWeights)(
-            $this->companyId(),
-            substr((string) $validated['weighing_date'], 0, 10),
-            $weights
-        ));
     }
 
     public function show(int $id): JsonResponse
@@ -227,7 +191,8 @@ final class WeaningOrderController extends Controller
                 WeaningFieldData::mapFromAnimals($validated['animals'] ?? [], (bool) ($validated['not_weighed_rest'] ?? false)),
                 isset($validated['caravan_ids']) ? array_map('intval', $validated['caravan_ids']) : null,
                 WeaningExecutionDeclarationDTO::fromArray($validated),
-                (bool) ($validated['not_weighed_rest'] ?? false)
+                (bool) ($validated['not_weighed_rest'] ?? false),
+                Dest01SubmissionDTO::weighingIncidentFrom($validated['weighing_incident'] ?? null)
             );
         } catch (Dest01ValidationException $e) {
             return $this->sheetError($e);

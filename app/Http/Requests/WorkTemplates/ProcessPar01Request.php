@@ -36,6 +36,12 @@ class ProcessPar01Request extends FormRequest
             'rows.*.caravana_cria' => 'nullable|string|max:100',
             'rows.*.sexo' => 'nullable|string|max:20',
             'rows.*.peso' => 'nullable|numeric',
+            // Declared on review: the calf is weighed later. A live calf without weight needs it.
+            'rows.*.no_pesado' => 'sometimes|boolean',
+            // A problem with the weighing (a broken scale...), declared for the calves without weight.
+            'weighing_incident' => 'sometimes|nullable|array',
+            'weighing_incident.type' => 'required_with:weighing_incident|in:SCALE_BROKEN,NO_SCALE,ANIMAL_NOT_WEIGHABLE,OTHER',
+            'weighing_incident.detail' => 'nullable|string|max:500',
             'rows.*.raza' => 'nullable|string|max:120',
             'rows.*.breed_id' => 'nullable|integer',
             'rows.*.pelaje' => 'nullable|string|max:60',

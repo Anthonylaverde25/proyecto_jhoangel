@@ -14,6 +14,7 @@ use App\Application\Services\WeaningOrderExecutionService;
 use App\Application\Services\WeaningOrderRosterBuilder;
 use App\Application\UseCases\Batches\CreateBatchUseCase;
 use App\Application\UseCases\Caravans\WeanCaravanUseCase;
+use App\Application\UseCases\MilestoneWeighings\MilestoneWeighingOpener;
 use App\Core\Entities\AnimalCategoryEntity;
 use App\Core\Entities\AnimalSubcategoryEntity;
 use App\Core\Entities\BatchEntity;
@@ -22,6 +23,7 @@ use App\Core\Entities\WeaningOrderEntity;
 use App\Core\Entities\WeaningOrderAnimalEntity;
 use App\Core\Enums\AnimalSex;
 use App\Core\Enums\BatchWeightCause;
+use App\Core\Enums\WeighingMilestone;
 use App\Core\Enums\CastrationStatus;
 use App\Core\Enums\TransferOrderCategoryMode;
 use App\Core\Entities\WeaningOrderDestinationEntity;
@@ -68,6 +70,7 @@ final class ProcessDest01SubmissionUseCase
         private readonly WeaningOrderExecutionService $orderExecution,
         private readonly OpenOrderCommitmentChecker $commitments,
         private readonly WeaningDeviationRecorder $deviations,
+        private readonly MilestoneWeighingOpener $milestones,
         private readonly CategoryTransitionPolicy $transitionPolicy = new CategoryTransitionPolicy()
     ) {
     }
@@ -441,6 +444,22 @@ final class ProcessDest01SubmissionUseCase
                 $resolved[$key]['count']++;
             }
 
+            // STEP 3b. The weaning weight of each calf: weighed now, or pending within the company's
+            // scale ("se pesa después"), with the weighing problem declared, if any.
+            $tagByCaravanId = [];
+            foreach ($calvesByRow as $calf) {
+                $tagByCaravanId[(int) $calf->getId()] = $calf->getIdentification()->getValue();
+            }
+            $weighing = ($this->milestones)(
+                $dto->companyId,
+                WeighingMilestone::WEANING,
+                $weaningDate,
+                $tagByCaravanId,
+                weaningOrderId: $order?->getId(),
+                declaredIncident: $dto->weighingIncident,
+                userId: $dto->actionUserId
+            );
+
             // STEP 4. The compositional effect, once per distinct batch: the breeding batches lose
             // their calves, the weaning batches receive them.
             foreach (array_keys($sourceBatchIds) as $batchId) {
@@ -524,6 +543,9 @@ final class ProcessDest01SubmissionUseCase
                 ...$this->summary($dto, $calvesByRow),
                 'warnings' => array_values($warnings),
                 'weaning_order' => $orderSummary,
+                // Calves weaned without weight, pending within the scale, and the problem raised.
+                'pending_weights' => count($weighing['pending']),
+                'weighing_incident_id' => $weighing['incident_id'],
             ];
         });
     }

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\DTOs\Par01;
 
+use App\Application\DTOs\Dest01\Dest01SubmissionDTO;
+
 /**
  * PAR-01: calving sheet. The header names the order it fulfils, the lots and the day of the round;
  * each row is a pregnant female and what the round found — a live calf with its tag, sex, weight,
@@ -28,7 +30,7 @@ final readonly class Par01SubmissionDTO
     public const ORIGIN_REGISTRATION = 'REGISTRATION';
 
     /**
-     * @param array<int, array{caravana_madre: string, resultado: ?string, caravana_cria: ?string, sexo: ?string, peso: ?float, raza: ?string, breed_id: ?int, pelaje: ?string, color_id: ?int, dientes: int, father_id: ?int, fecha_nacimiento: ?string, observations: ?string, fuera_de_orden: bool}> $rows
+     * @param array<int, array{caravana_madre: string, resultado: ?string, caravana_cria: ?string, sexo: ?string, peso: ?float, no_pesado: bool, raza: ?string, breed_id: ?int, pelaje: ?string, color_id: ?int, dientes: int, father_id: ?int, fecha_nacimiento: ?string, observations: ?string, fuera_de_orden: bool}> $rows
      */
     public function __construct(
         public int $companyId,
@@ -47,7 +49,14 @@ final readonly class Par01SubmissionDTO
          * was printed blank and its order is created on confirming; a code that did not resolve to
          * `birthOrderId` is rejected instead.
          */
-        public ?string $paperOrderCode = null
+        public ?string $paperOrderCode = null,
+        /**
+         * A problem with the weighing declared by the operator (a broken scale...), raised once for
+         * the calves left without weight. Weighing later by itself needs none.
+         *
+         * @var array{type: string, detail: ?string}|null
+         */
+        public ?array $weighingIncident = null
     ) {
     }
 
@@ -75,7 +84,8 @@ final readonly class Par01SubmissionDTO
             origin: $this->origin,
             birthOrderId: $birthOrderId,
             actionUserId: $this->actionUserId,
-            paperOrderCode: $this->paperOrderCode
+            paperOrderCode: $this->paperOrderCode,
+            weighingIncident: $this->weighingIncident
         );
     }
 
@@ -99,13 +109,14 @@ final readonly class Par01SubmissionDTO
             origin: self::ORIGIN_SHEET,
             birthOrderId: isset($data['birth_order_id']) ? (int) $data['birth_order_id'] : null,
             actionUserId: $actionUserId,
-            paperOrderCode: self::nullableString($data['orden_paricion'] ?? null)
+            paperOrderCode: self::nullableString($data['orden_paricion'] ?? null),
+            weighingIncident: Dest01SubmissionDTO::weighingIncidentFrom($data['weighing_incident'] ?? null)
         );
     }
 
     /**
      * @param array<string, mixed> $row
-     * @return array{caravana_madre: string, resultado: ?string, caravana_cria: ?string, sexo: ?string, peso: ?float, raza: ?string, breed_id: ?int, pelaje: ?string, color_id: ?int, dientes: int, father_id: ?int, fecha_nacimiento: ?string, observations: ?string, fuera_de_orden: bool}
+     * @return array{caravana_madre: string, resultado: ?string, caravana_cria: ?string, sexo: ?string, peso: ?float, no_pesado: bool, raza: ?string, breed_id: ?int, pelaje: ?string, color_id: ?int, dientes: int, father_id: ?int, fecha_nacimiento: ?string, observations: ?string, fuera_de_orden: bool}
      */
     public static function row(array $row): array
     {
@@ -118,6 +129,8 @@ final readonly class Par01SubmissionDTO
             'caravana_cria' => self::nullableString($row['caravana_cria'] ?? null),
             'sexo' => self::nullableString($row['sexo'] ?? null),
             'peso' => $weight === null || $weight === '' ? null : (float) $weight,
+            // Declared: the calf is weighed later. A live calf without weight must say it.
+            'no_pesado' => filter_var($row['no_pesado'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'raza' => self::nullableString($row['raza'] ?? null),
             'breed_id' => isset($row['breed_id']) && $row['breed_id'] !== '' ? (int) $row['breed_id'] : null,
             'pelaje' => self::nullableString($row['pelaje'] ?? null),

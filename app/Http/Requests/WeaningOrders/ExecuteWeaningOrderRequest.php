@@ -46,6 +46,10 @@ final class ExecuteWeaningOrderRequest extends FormRequest
             'animals.*.not_weighed' => 'sometimes|boolean',
             // Every calf without a weight (listed or not) was not weighed: one declaration for the troop.
             'not_weighed_rest' => 'sometimes|boolean',
+            // A problem with the weighing (a broken scale...), declared for the calves without weight.
+            'weighing_incident' => 'sometimes|nullable|array',
+            'weighing_incident.type' => 'required_with:weighing_incident|in:SCALE_BROKEN,NO_SCALE,ANIMAL_NOT_WEIGHABLE,OTHER',
+            'weighing_incident.detail' => 'nullable|string|max:500',
             'animals.*.observations' => 'nullable|string|max:500',
             'animals.*.category_id' => 'nullable|integer|exists:animal_categories,id',
             'animals.*.subcategory_id' => 'nullable|integer|exists:animal_subcategories,id',

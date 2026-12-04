@@ -52,6 +52,10 @@ class ProcessDest01Request extends FormRequest
             // Declared on review: the calf was not weighed. A blank weight needs it.
             'rows.*.no_pesado'      => 'sometimes|boolean',
             'rows.*.observations'   => 'nullable|string',
+            // A problem with the weighing (a broken scale...), declared for the calves without weight.
+            'weighing_incident' => 'sometimes|nullable|array',
+            'weighing_incident.type' => 'required_with:weighing_incident|in:SCALE_BROKEN,NO_SCALE,ANIMAL_NOT_WEIGHABLE,OTHER',
+            'weighing_incident.detail' => 'nullable|string|max:500',
             'rows.*.destination_key' => 'nullable|string|max:255',
             'rows.*.manejo'         => 'nullable|string|max:20',
             'rows.*.cs_nueva'       => 'nullable|string|max:120',

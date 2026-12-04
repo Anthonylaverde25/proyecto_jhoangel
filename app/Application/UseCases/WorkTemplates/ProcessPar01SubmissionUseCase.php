@@ -11,6 +11,7 @@ use App\Application\Services\BirthOrderExecutionService;
 use App\Application\Services\BirthSeasonOrders;
 use App\Application\Services\BreedCoatCatalog;
 use App\Application\UseCases\Caravans\RegisterBirthUseCase;
+use App\Application\UseCases\MilestoneWeighings\MilestoneWeighingOpener;
 use App\Application\UseCases\Caravans\RegisterGestationLossUseCase;
 use App\Application\UseCases\Caravans\RegisterPerinatalDeathUseCase;
 use App\Core\Entities\BirthOrderAnimalEntity;
@@ -19,6 +20,7 @@ use App\Core\Entities\CaravanEntity;
 use App\Core\Entities\GestationEntity;
 use App\Core\Enums\AnimalSex;
 use App\Core\Enums\BatchWeightCause;
+use App\Core\Enums\WeighingMilestone;
 use App\Core\Enums\BirthOutcome;
 use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\Par01ValidationException;
@@ -75,7 +77,8 @@ final class ProcessPar01SubmissionUseCase
         private readonly BatchWeightService $batchWeightService,
         private readonly BirthOrderExecutionService $orderExecution,
         private readonly SireCheck $sireCheck,
-        private readonly BirthSeasonOrders $seasons
+        private readonly BirthSeasonOrders $seasons,
+        private readonly MilestoneWeighingOpener $milestones
     ) {
     }
 
@@ -654,6 +657,7 @@ final class ProcessPar01SubmissionUseCase
             // STEP 1. Each calving.
             $results = [];
             $calves = [];
+            $calfLabels = [];
             $weighedBatches = [];
             $counts = ['males' => 0, 'females' => 0];
             $overdueResolved = [];
@@ -684,6 +688,7 @@ final class ProcessPar01SubmissionUseCase
                     ), false);
 
                     $calfId = (int) $created->getId();
+                    $calfLabels[$calfId] = $created->label();
                     $counts[$calfData['sex'] === AnimalSex::MALE->value ? 'males' : 'females']++;
 
                     if ($calfData['weight'] !== null) {
@@ -730,6 +735,39 @@ final class ProcessPar01SubmissionUseCase
                         'days_after_report' => $this->daysBetween($item['overdue_since'], $item['date']),
                         'days_after_due' => $item['due_date'] !== null ? $this->daysBetween($item['due_date'], $item['date']) : null,
                     ];
+                }
+            }
+
+            // STEP 1b. The birth weight of each live calf: weighed now, or pending within the
+            // company's scale ("se pesa después"), with the weighing problem declared, if any.
+            $newCalvesByDate = [];
+            foreach ($results as $result) {
+                if ($result['calf_caravan_id'] !== null) {
+                    $newCalvesByDate[$result['event_date']][$result['calf_caravan_id']] = true;
+                }
+            }
+            $pendingWeights = 0;
+            $weighingIncidentId = null;
+            $declared = $dto->weighingIncident;
+            foreach ($newCalvesByDate as $date => $ids) {
+                $tagById = [];
+                foreach (array_keys($ids) as $id) {
+                    $tagById[$id] = $calfLabels[$id] ?? (string) $id;
+                }
+                $weighing = ($this->milestones)(
+                    $dto->companyId,
+                    WeighingMilestone::BIRTH,
+                    (string) $date,
+                    $tagById,
+                    birthOrderId: (int) $order->getId(),
+                    declaredIncident: $declared,
+                    userId: $dto->actionUserId
+                );
+                $pendingWeights += count($weighing['pending']);
+                if ($weighing['incident_id'] !== null) {
+                    // One problem declared for the round: raised once, on the first date with calves left.
+                    $weighingIncidentId = $weighing['incident_id'];
+                    $declared = null;
                 }
             }
 
@@ -813,6 +851,9 @@ final class ProcessPar01SubmissionUseCase
                 'already_registered' => $checked['already_registered'],
                 'warnings' => array_values($warnings),
                 'birth_order' => $orderSummary,
+                // Live calves born without weight, pending within the scale, and the problem raised.
+                'pending_weights' => $pendingWeights,
+                'weighing_incident_id' => $weighingIncidentId,
             ];
         });
     }
@@ -1029,6 +1070,9 @@ final class ProcessPar01SubmissionUseCase
 
         if ($row['peso'] !== null && $row['peso'] <= 0) {
             $rowErrors[] = $this->error('INVALID_WEIGHT', "El peso de la cría de '{$tag}' tiene que ser mayor a cero. Corregilo o dejalo vacío.", 'peso');
+        } elseif ($row['peso'] === null && !$row['no_pesado']) {
+            // A live calf is born with its weight or with "se pesa después": never silently without one.
+            $rowErrors[] = $this->error('WEIGHT_MISSING', "Falta el peso al nacer de la cría de '{$tag}': cargalo o marcá «Se pesa después».", 'peso');
         }
 
         if ($row['dientes'] < 0) {

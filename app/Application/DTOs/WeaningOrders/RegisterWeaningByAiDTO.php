@@ -25,6 +25,12 @@ final readonly class RegisterWeaningByAiDTO
         public array $calves,
         /** The user said the calves told without a weight were not weighed. */
         public bool $notWeighedRest = false,
+        /**
+         * A problem with the weighing the user told (a broken scale...).
+         *
+         * @var array{type: string, detail: ?string}|null
+         */
+        public ?array $weighingIncident = null,
     ) {
     }
 }

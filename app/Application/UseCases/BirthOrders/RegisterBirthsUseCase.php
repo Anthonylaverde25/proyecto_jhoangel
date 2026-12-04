@@ -51,7 +51,7 @@ final class RegisterBirthsUseCase
      * @throws Par01ValidationException
      * @throws DomainException
      */
-    public function __invoke(EmitBirthOrderDTO $dto, array $fieldDataByMotherId): array
+    public function __invoke(EmitBirthOrderDTO $dto, array $fieldDataByMotherId, ?array $weighingIncident = null): array
     {
         $unresolved = array_filter(
             $dto->motherIds,
@@ -65,7 +65,7 @@ final class RegisterBirthsUseCase
             );
         }
 
-        return DB::transaction(function () use ($dto, $fieldDataByMotherId): array {
+        return DB::transaction(function () use ($dto, $fieldDataByMotherId, $weighingIncident): array {
             [$heldByCode, $freeBySeason] = $this->splitByOpenOrder($dto);
             $opened = [];
 
@@ -89,7 +89,7 @@ final class RegisterBirthsUseCase
 
             $registered = [];
             foreach ($heldByCode as $code => $motherIds) {
-                $registered[] = $this->registerInOrder($code, $motherIds, isset($opened[$code]), $dto, $fieldDataByMotherId);
+                $registered[] = $this->registerInOrder($code, $motherIds, isset($opened[$code]), $dto, $fieldDataByMotherId, $weighingIncident);
             }
 
             usort($registered, static fn (array $a, array $b): int => (int) $b['created'] <=> (int) $a['created']);
@@ -135,7 +135,7 @@ final class RegisterBirthsUseCase
      * @param array<int, BirthFieldData> $fieldDataByMotherId
      * @return array{order: BirthOrderEntity, result: array<string, mixed>, created: bool}
      */
-    private function registerInOrder(string $code, array $motherIds, bool $created, EmitBirthOrderDTO $dto, array $fieldDataByMotherId): array
+    private function registerInOrder(string $code, array $motherIds, bool $created, EmitBirthOrderDTO $dto, array $fieldDataByMotherId, ?array $weighingIncident): array
     {
         $order = $this->repository->findByCode($code, $dto->companyId) ?? throw BirthOrderDomainException::notFound();
 
@@ -143,7 +143,8 @@ final class RegisterBirthsUseCase
             $order,
             $created ? Par01SubmissionDTO::ORIGIN_REGISTRATION : Par01SubmissionDTO::ORIGIN_SCREEN,
             $dto->requestedByUserId,
-            array_intersect_key($fieldDataByMotherId, array_flip($motherIds))
+            array_intersect_key($fieldDataByMotherId, array_flip($motherIds)),
+            weighingIncident: $weighingIncident
         ));
 
         return ['order' => $this->reload($order, $dto->companyId), 'result' => $result, 'created' => $created];
