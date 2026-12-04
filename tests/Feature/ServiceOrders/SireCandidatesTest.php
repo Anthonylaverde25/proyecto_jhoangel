@@ -164,7 +164,10 @@ class SireCandidatesTest extends VeterinaryTestCase
 
         $this->assertNull($diagnosis->json('sole_bull_id'));
         $this->assertEqualsCanonicalizing(
-            [['id' => $first->id, 'identification' => 'ANTHONY-TORO-TEST-004'], ['id' => $second->id, 'identification' => 'ANTHONY-TORO-TEST-005']],
+            [
+                ['type' => 'caravan', 'id' => $first->id, 'semen_sire_id' => null, 'identification' => 'ANTHONY-TORO-TEST-004'],
+                ['type' => 'caravan', 'id' => $second->id, 'semen_sire_id' => null, 'identification' => 'ANTHONY-TORO-TEST-005'],
+            ],
             $female['sire_candidates']
         );
         $this->assertNull($female['confirmed_sire_id']);

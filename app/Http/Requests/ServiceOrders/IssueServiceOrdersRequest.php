@@ -21,6 +21,7 @@ class IssueServiceOrdersRequest extends FormRequest
             'start_date'                         => 'required|date',
             'end_date'                           => 'nullable|date|after_or_equal:start_date',
             'observations'                       => 'nullable|string|max:1000',
+            'accept_not_rested' => 'sometimes|boolean',
             'lots'                               => 'required|array|min:1',
             'lots.*.batch_id'                    => 'required|integer|distinct',
             'lots.*.male_caravan_ids'            => 'nullable|array',

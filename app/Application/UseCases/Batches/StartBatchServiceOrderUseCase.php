@@ -7,6 +7,7 @@ namespace App\Application\UseCases\Batches;
 use App\Application\DTOs\ServiceOrders\StartBatchServiceOrderDTO;
 use App\Application\Services\BullPresenceGuard;
 use App\Application\Services\PendingTactoFemales;
+use App\Application\Services\PostpartumRestReview;
 use App\Application\Services\Insemination\PlannedSemenGuard;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\AnimalSex;
@@ -50,7 +51,8 @@ final class StartBatchServiceOrderUseCase
         private readonly BatchWeightService $batchWeightService,
         private readonly PlannedSemenGuard $plannedSemenGuard,
         private readonly PendingTactoFemales $pendingTacto,
-        private readonly BullPresenceGuard $bullPresence
+        private readonly BullPresenceGuard $bullPresence,
+        private readonly PostpartumRestReview $postpartumRest
     ) {
     }
 
@@ -89,6 +91,20 @@ final class StartBatchServiceOrderUseCase
                     "Tienen el tacto pendiente en otra orden: {$this->pendingTacto->describe($pending)}. Cargá su tacto antes de elegirlas."
                 );
             }
+        }
+
+        // A cow that would not rest enough after calving before the service ends enters only on the
+        // user's word. A continuation only follows the empty females of its parent.
+        if ($dto->parentServiceOrderId === null) {
+            $this->postpartumRest->assertAccepted(
+                $this->postpartumRest->review(
+                    $femaleIds,
+                    $dto->serviceMethod,
+                    $dto->plannedStartDate !== '' ? $dto->plannedStartDate : now()->toDateString(),
+                    $dto->plannedEndDate
+                ),
+                $dto->acceptNotRested
+            );
         }
 
         $plannedSemen = $this->plannedSemenGuard->check($dto->plannedSemen, $femaleIds, $dto->companyId);

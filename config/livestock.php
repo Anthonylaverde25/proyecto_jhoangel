@@ -99,6 +99,11 @@ return [
         // service on the owner's decision. Set to true for certified herds (studs), where every
         // bull needs an APT verdict. UNFIT and IN_TREATMENT always block.
         'require_sanitary_certification' => env('LIVESTOCK_REQUIRE_SANITARY_CERTIFICATION', false),
+
+        // Days a cow rests after calving before she is served. A cow entering a service before
+        // them is flagged; one that would not reach them before the service ends enters only if
+        // the user confirms it. One value for every company until one needs another.
+        'postpartum_rest_days' => 45,
     ],
 
     'attachments' => [

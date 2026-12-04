@@ -6,6 +6,7 @@ namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\DTOs\ServiceOrders\StartBatchServiceOrderDTO;
 use App\Application\Services\PendingTactoFemales;
+use App\Application\Services\PostpartumRestReview;
 use App\Application\UseCases\Batches\StartBatchServiceOrderUseCase;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\ServiceOrderStatus;
@@ -23,7 +24,8 @@ final class StartPlannedServiceOrderUseCase
         private readonly IServiceOrderRepository $orders,
         private readonly ICaravanRepository $caravans,
         private readonly StartBatchServiceOrderUseCase $startService,
-        private readonly PendingTactoFemales $pendingTacto
+        private readonly PendingTactoFemales $pendingTacto,
+        private readonly PostpartumRestReview $postpartumRest
     ) {
     }
 
@@ -62,13 +64,22 @@ final class StartPlannedServiceOrderUseCase
             observations: $order->getObservations(),
             serviceMethod: $order->getServiceMethod(),
             plannedSemen: $this->plannedSemen($order, $picked ?? []),
-            plannedOrderId: $orderId
+            plannedOrderId: $orderId,
+            // Whoever planned it saw the postpartum rest and confirmed it then.
+            acceptNotRested: true
         ));
 
         $warnings = $dropped > 0 ? ["{$dropped} vientre(s) planificado(s) ya no están disponibles o tienen el tacto pendiente en otra orden, y quedaron afuera."] : [];
         $pending = $this->pendingTacto->of($started->getFemaleCaravanIds(), $companyId, $started->getId());
         if ($pending !== []) {
             $warnings[] = "Quedaron expuestas con el tacto pendiente en otra orden: {$this->pendingTacto->describe($pending)}. Tactalas o apartalas.";
+        }
+        $rest = $this->postpartumRest->warning(
+            $this->postpartumRest->review($started->getFemaleCaravanIds(), $order->getServiceMethod(), $day, $order->getPlannedEndDate()),
+            $order->getBatchName() ?? $order->getCode()
+        );
+        if ($rest !== null) {
+            $warnings[] = $rest;
         }
 
         return ['order' => $started, 'warnings' => $warnings];

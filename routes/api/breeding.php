@@ -45,6 +45,8 @@ Route::middleware('permission:breeding.services.view,breeding.diagnosis.view')->
     Route::get('/service-orders/pending-tacto-females', [ServiceOrderIssuanceController::class, 'pendingTactoFemales']);
     // Suggested re-checks of the tacto (empties scanned too early), for the screens and the AI clients.
     Route::get('/service-orders/empties-to-confirm', [ServiceOrderAiController::class, 'emptiesToConfirm']);
+    // Females that would enter a service without their rest after calving, for the sheets that start one.
+    Route::get('/service-orders/postpartum-rest', [ServiceOrderIssuanceController::class, 'postpartumRest']);
     Route::get('/service-orders', [ServiceOrderController::class, 'index']);
     Route::get('/service-orders/{id}', [ServiceOrderController::class, 'show']);
     Route::get('/service-orders/{id}/whatsapp-share', ServiceOrderWhatsAppShareController::class)->whereNumber('id');

@@ -33,6 +33,7 @@ class StartBatchServiceRequest extends FormRequest
             'female_sire_assignments.*.female_caravan_id'        => 'required_with:female_sire_assignments|integer|exists:caravans,id',
             'female_sire_assignments.*.assigned_male_caravan_id' => 'required_with:female_sire_assignments|integer|exists:caravans,id',
             'observations'                  => 'nullable|string|max:1000',
+            'accept_not_rested' => 'sometimes|boolean',
             'planned_semen'                 => 'nullable|array',
             'planned_semen.*.female_caravan_id' => 'required_with:planned_semen|integer',
             'planned_semen.*.item_id'       => 'nullable|integer',

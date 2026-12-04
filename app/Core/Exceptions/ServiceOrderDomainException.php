@@ -51,6 +51,25 @@ class ServiceOrderDomainException extends DomainException
         return $exception;
     }
 
+    /**
+     * A female would not be fit before the service ends (she calved too recently) and the user did
+     * not say to include her anyway.
+     *
+     * @param string[] $tags
+     */
+    public static function notRestedAfterCalving(array $tags, int $restDays): self
+    {
+        $exception = new self(
+            (count($tags) === 1 ? 'No llega' : 'No llegan')
+            . " a cumplir los {$restDays} días de descanso tras el parto antes de que termine el servicio: "
+            . implode(', ', $tags) . '. Para incluirlas igual, confirmalo en la orden.'
+        );
+        $exception->reasonCode = 'NOT_RESTED_AFTER_CALVING';
+        $exception->context = ['tags' => array_values($tags)];
+
+        return $exception;
+    }
+
     public function getReasonCode(): ?string
     {
         return $this->reasonCode;

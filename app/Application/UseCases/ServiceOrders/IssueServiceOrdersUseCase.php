@@ -8,12 +8,14 @@ use App\Application\DTOs\ServiceOrders\IssueServiceOrdersDTO;
 use App\Application\DTOs\ServiceOrders\ServiceOrderLotDTO;
 use App\Application\DTOs\ServiceOrders\StartBatchServiceOrderDTO;
 use App\Application\Services\PendingTactoFemales;
+use App\Application\Services\PostpartumRestReview;
 use App\Application\Services\Stock\FieldErrorBag;
 use App\Application\UseCases\Batches\StartBatchServiceOrderUseCase;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Exceptions\ServiceOrderSheetException;
+use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use Illuminate\Support\Facades\DB;
@@ -31,7 +33,9 @@ final class IssueServiceOrdersUseCase
         private readonly PlanServiceOrderUseCase $planService,
         private readonly IServiceOrderRepository $orders,
         private readonly ICaravanRepository $caravans,
-        private readonly PendingTactoFemales $pendingTacto
+        private readonly IBatchRepository $batches,
+        private readonly PendingTactoFemales $pendingTacto,
+        private readonly PostpartumRestReview $postpartumRest
     ) {
     }
 
@@ -63,6 +67,13 @@ final class IssueServiceOrdersUseCase
                         if ($pending !== []) {
                             $warnings[] = "Quedaron expuestas con el tacto pendiente en otra orden: {$this->pendingTacto->describe($pending)}. Tactalas o apartalas.";
                         }
+                        $rest = $this->postpartumRest->warning(
+                            $this->postpartumRest->review($started->getFemaleCaravanIds(), $dto->serviceMethod, $dto->startDate, $dto->endDate),
+                            $this->batchName($lot->batchId)
+                        );
+                        if ($rest !== null) {
+                            $warnings[] = $rest;
+                        }
                     }
                 } catch (ServiceOrderSheetException $e) {
                     throw $e;
@@ -89,7 +100,8 @@ final class IssueServiceOrdersUseCase
             isControlledService: $lot->isControlledService,
             observations: $dto->observations,
             serviceMethod: $dto->serviceMethod,
-            plannedSemen: $lot->plannedSemen
+            plannedSemen: $lot->plannedSemen,
+            acceptNotRested: $dto->acceptNotRested
         );
     }
 
@@ -119,6 +131,11 @@ final class IssueServiceOrdersUseCase
         if ($conflicts !== []) {
             throw ServiceOrderDomainException::domainError("{$this->tagOf((int) reset($conflicts))} ya está en otra orden de servicio activa.");
         }
+    }
+
+    private function batchName(int $batchId): string
+    {
+        return $this->batches->findById($batchId)?->getName() ?? "Lote #{$batchId}";
     }
 
     private function tagOf(int $caravanId): string

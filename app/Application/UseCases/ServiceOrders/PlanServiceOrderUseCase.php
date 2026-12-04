@@ -8,6 +8,7 @@ use App\Application\DTOs\ServiceOrders\IssueServiceOrdersDTO;
 use App\Application\DTOs\ServiceOrders\ServiceOrderLotDTO;
 use App\Application\Services\Insemination\PlannedSemenGuard;
 use App\Application\Services\PendingTactoFemales;
+use App\Application\Services\PostpartumRestReview;
 use App\Application\Services\PlannedBullsReview;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Exceptions\ServiceOrderDomainException;
@@ -32,7 +33,8 @@ final class PlanServiceOrderUseCase
         private readonly ServiceOrderCodeGenerator $codeGenerator,
         private readonly PlannedSemenGuard $plannedSemenGuard,
         private readonly PlannedBullsReview $bullsReview,
-        private readonly PendingTactoFemales $pendingTacto
+        private readonly PendingTactoFemales $pendingTacto,
+        private readonly PostpartumRestReview $postpartumRest
     ) {
     }
 
@@ -67,6 +69,14 @@ final class PlanServiceOrderUseCase
         $pending = $this->pendingTacto->of($femaleIds, $dto->companyId);
         if ($pending !== []) {
             $warnings[] = "{$batch->getName()} tiene vientres con el tacto pendiente en otra orden: {$this->pendingTacto->describe($pending)}. Tactalos antes de iniciar esta.";
+        }
+        // The calving dates and the planned window are known now: a cow that would not be fit before
+        // the service ends needs the user's word already when planning.
+        $rest = $this->postpartumRest->review($femaleIds, $dto->serviceMethod, $dto->startDate, $dto->endDate);
+        $this->postpartumRest->assertAccepted($rest, $dto->acceptNotRested);
+        $restWarning = $this->postpartumRest->warning($rest, $batch->getName());
+        if ($restWarning !== null) {
+            $warnings[] = $restWarning;
         }
         $plannedSemen = $this->plannedSemenGuard->check($lot->plannedSemen, $femaleIds, $dto->companyId);
 

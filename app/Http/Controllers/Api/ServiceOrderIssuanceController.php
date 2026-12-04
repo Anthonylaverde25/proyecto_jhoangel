@@ -8,6 +8,7 @@ use App\Application\Services\PendingTactoFemales;
 use App\Application\DTOs\ServiceOrders\IssueServiceOrdersDTO;
 use App\Application\DTOs\ServiceOrders\RegisterServiceOrdersDTO;
 use App\Application\UseCases\ServiceOrders\ServiceOrderIssuanceUseCases;
+use App\Core\Enums\ServiceMethod;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Http\Controllers\Api\Concerns\ResolvesActiveCompany;
 use App\Http\Controllers\Controller;
@@ -49,6 +50,25 @@ class ServiceOrderIssuanceController extends Controller
         );
 
         return response()->json(['orders' => ServiceOrderResource::collection($orders)], 201);
+    }
+
+    /** GET /service-orders/postpartum-rest: females of the batches that would enter without their rest after calving. */
+    public function postpartumRest(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'batch_ids' => 'required|array|min:1',
+            'batch_ids.*' => 'integer',
+            'start_date' => 'required|date',
+            'end_date' => 'nullable|date|after_or_equal:start_date',
+            'service_method' => 'required|in:NATURAL,AI',
+        ]);
+
+        return response()->json(($this->useCases->postpartumRest)(
+            array_map('intval', $validated['batch_ids']),
+            ServiceMethod::from($validated['service_method']),
+            substr((string) $validated['start_date'], 0, 10),
+            isset($validated['end_date']) ? substr((string) $validated['end_date'], 0, 10) : null
+        ));
     }
 
     public function startPlanned(Request $request, int $id): JsonResponse
