@@ -152,6 +152,8 @@ Route::middleware('permission:breeding.births.write')->group(function (): void {
 Route::middleware('permission:breeding.weaning.view')->group(function (): void {
     Route::get('/weaning-orders', [WeaningOrderController::class, 'index']);
     Route::get('/weaning-orders/by-code/{code}', [WeaningOrderController::class, 'byCode']);
+    // Calves weaned without being weighed that can still give their weaning weight.
+    Route::get('/weaning-orders/pending-weights', [WeaningOrderController::class, 'pendingWeights']);
     Route::get('/weaning-orders/{id}', [WeaningOrderController::class, 'show'])->whereNumber('id');
     // Deviations from the order: recorded and reviewed, they never block.
     Route::get('/weaning-deviations', [WeaningDeviationController::class, 'index']);
@@ -160,6 +162,7 @@ Route::middleware('permission:breeding.weaning.view')->group(function (): void {
 Route::middleware('permission:breeding.weaning.write')->group(function (): void {
     Route::post('/weaning-orders', [WeaningOrderController::class, 'store']);
     Route::post('/weaning-orders/register', [WeaningOrderController::class, 'register']);
+    Route::post('/weaning-orders/pending-weights', [WeaningOrderController::class, 'recordLateWeights']);
     // Weanings from an AI client (see RestrictMcpTokenScope): one that happened, or calves of an open order.
     Route::post('/weaning-orders/ai-register', [WeaningOrderAiController::class, 'register']);
     Route::post('/weaning-orders/ai-execute', [WeaningOrderAiController::class, 'execute']);

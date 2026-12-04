@@ -25,6 +25,38 @@ abstract class WeaningOrderTestCase extends VeterinaryTestCase
     protected Batch $weaningBatch;
     protected int $weaningTypeId;
 
+    /**
+     * A calf is weaned with its weight or with the declaration that it was not weighed. These tests
+     * are about everything else: a calf they send without a weight goes declared not weighed, unless
+     * the test says so itself (WeaningWeightTest does).
+     *
+     * @return \Illuminate\Testing\TestResponse
+     */
+    protected function apiAs(string $method, string $path, array $payload = [])
+    {
+        return parent::apiAs($method, $path, $method === 'POST' ? self::declaringUnweighed($path, $payload) : $payload);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public static function declaringUnweighed(string $path, array $payload): array
+    {
+        if (str_contains($path, '/work-templates/dest-01/process')) {
+            $payload['rows'] = array_map(
+                static fn (array $row): array => ['no_pesado' => ($row['peso'] ?? null) === null, ...$row],
+                (array) ($payload['rows'] ?? [])
+            );
+
+            return $payload;
+        }
+
+        $weaning = preg_match('#^/weaning-orders/(register|ai-register|ai-execute|\d+/execute)$#', $path) === 1;
+
+        return $weaning ? ['not_weighed_rest' => true, ...$payload] : $payload;
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

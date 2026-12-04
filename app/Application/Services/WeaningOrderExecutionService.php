@@ -263,7 +263,8 @@ final class WeaningOrderExecutionService
         array $resolvedByKey,
         \DateTimeInterface $at,
         ?WeaningType $weaningType,
-        array $categoryByCaravanId = []
+        array $categoryByCaravanId = [],
+        array $notWeighedCaravanIds = []
     ): ?array {
         if ($order === null) {
             return null;
@@ -271,7 +272,7 @@ final class WeaningOrderExecutionService
 
         $weanedBefore = $order->weanedCount();
         $order->declareWeaningTypeIfMissing($weaningType);
-        $order->recordExecution($movementIdByCaravanId, $this->batchByOrderKey($order, $resolvedByKey), $at, $categoryByCaravanId);
+        $order->recordExecution($movementIdByCaravanId, $this->batchByOrderKey($order, $resolvedByKey), $at, $categoryByCaravanId, $notWeighedCaravanIds);
         $weanedNow = $order->weanedCount() - $weanedBefore;
 
         $saved = $this->repository->save(

@@ -49,6 +49,8 @@ class ProcessDest01Request extends FormRequest
             'rows.*.caravana'       => 'nullable|string|max:100',
             'rows.*.caravana_madre' => 'nullable|string|max:100',
             'rows.*.peso'           => 'nullable|numeric',
+            // Declared on review: the calf was not weighed. A blank weight needs it.
+            'rows.*.no_pesado'      => 'sometimes|boolean',
             'rows.*.observations'   => 'nullable|string',
             'rows.*.destination_key' => 'nullable|string|max:255',
             'rows.*.manejo'         => 'nullable|string|max:20',

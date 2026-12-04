@@ -40,6 +40,8 @@ final class RegisterWeaningByAiRequest extends FormRequest
             'calves.*.category' => 'nullable|string|max:80',
             'calves.*.weight' => 'nullable|numeric|gt:0|max:2000',
             'calves.*.notes' => 'nullable|string|max:500',
+            // The user said the calves told without a weight were not weighed.
+            'not_weighed_rest' => 'nullable|boolean',
         ];
     }
 
@@ -75,7 +77,8 @@ final class RegisterWeaningByAiRequest extends FormRequest
                 'category' => isset($c['category']) && trim((string) $c['category']) !== '' ? trim((string) $c['category']) : null,
                 'weight' => isset($c['weight']) && $c['weight'] !== '' ? (float) $c['weight'] : null,
                 'notes' => isset($c['notes']) && trim((string) $c['notes']) !== '' ? trim((string) $c['notes']) : null,
-            ], array_values((array) $this->validated('calves')))
+            ], array_values((array) $this->validated('calves'))),
+            notWeighedRest: filter_var($this->validated('not_weighed_rest') ?? false, FILTER_VALIDATE_BOOLEAN)
         );
     }
 }

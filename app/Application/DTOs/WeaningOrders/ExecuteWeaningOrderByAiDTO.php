@@ -27,6 +27,8 @@ final readonly class ExecuteWeaningOrderByAiDTO
         public array $calves,
         /** On an order that decides the category at the chute: the calves said nothing of keep theirs. */
         public bool $keepRest = false,
+        /** The user said the calves told without a weight were not weighed. */
+        public bool $notWeighedRest = false,
     ) {
     }
 }

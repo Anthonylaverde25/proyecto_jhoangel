@@ -42,6 +42,10 @@ final class ExecuteWeaningOrderRequest extends FormRequest
             'animals' => 'sometimes|array',
             'animals.*.caravan_id' => 'required|integer',
             'animals.*.weight' => 'nullable|numeric|gt:0|max:2000',
+            // A calf without weight is declared not weighed: the weaning weight is never left out silently.
+            'animals.*.not_weighed' => 'sometimes|boolean',
+            // Every calf without a weight (listed or not) was not weighed: one declaration for the troop.
+            'not_weighed_rest' => 'sometimes|boolean',
             'animals.*.observations' => 'nullable|string|max:500',
             'animals.*.category_id' => 'nullable|integer|exists:animal_categories,id',
             'animals.*.subcategory_id' => 'nullable|integer|exists:animal_subcategories,id',

@@ -18,6 +18,8 @@ final class WeaningOrderUseCases
         public readonly CancelWeaningOrderUseCase $cancel,
         public readonly ExecuteWeaningOrderUseCase $execute,
         public readonly RegisterWeaningUseCase $register,
+        public readonly ListPendingWeaningWeightsUseCase $pendingWeights,
+        public readonly RecordLateWeaningWeightsUseCase $recordLateWeights,
     ) {
     }
 }

@@ -164,7 +164,13 @@ final class ProcessDest01SubmissionUseCase
             // A weighing that reads zero or less is never a weight: saved, it would become the
             // calf's current weight and pull down every average it takes part in.
             if ($row['peso'] !== null && $row['peso'] <= 0) {
-                $errorsByRow[$index][] = $this->error('INVALID_WEIGHT', "El peso de '{$tag}' tiene que ser mayor a cero. Corríjalo o déjelo vacío si no se pesó.");
+                $errorsByRow[$index][] = $this->error('INVALID_WEIGHT', "El peso de '{$tag}' tiene que ser mayor a cero. Corregilo, o borralo y marcá que no se pesó.");
+            }
+
+            // The weaning weight is the figure the cow-calf business is measured by: a calf goes with
+            // its weight or with the declaration that it was not weighed, never left blank silently.
+            if ($row['peso'] === null && !($row['no_pesado'] ?? false)) {
+                $errorsByRow[$index][] = $this->error('WEIGHT_MISSING', "Falta el peso de '{$tag}': cargalo o marcá que no se pesó.");
             }
 
             // With one destination for everybody the row names none: the header does.
@@ -394,6 +400,7 @@ final class ProcessDest01SubmissionUseCase
             // batch below, not once per calf.
             $movementIdByCaravanId = [];
             $categoryByCaravanId = [];
+            $notWeighedCaravanIds = [];
 
             foreach ($calvesByRow as $index => $calf) {
                 $row = $dto->rows[$index];
@@ -425,6 +432,10 @@ final class ProcessDest01SubmissionUseCase
 
                 if ($change !== null) {
                     $categoryByCaravanId[(int) $calf->getId()] = [(int) $change['category']->getId(), $change['subcategory']?->getId()];
+                }
+
+                if ($row['peso'] === null) {
+                    $notWeighedCaravanIds[] = (int) $calf->getId();
                 }
 
                 $resolved[$key]['count']++;
@@ -459,7 +470,8 @@ final class ProcessDest01SubmissionUseCase
                 $resolved,
                 new \DateTimeImmutable(),
                 $checked['weaning_type'],
-                $categoryByCaravanId
+                $categoryByCaravanId,
+                $notWeighedCaravanIds
             );
 
             // What the weaning did differently from the plan, for the audit: never blocks.

@@ -52,7 +52,9 @@ final class WeaningOrderAnimalEntity
         /** Its deviations from the plan: null = none, else whether they all were reviewed. Read-only. */
         private readonly ?bool $deviationsReviewed = null,
         /** Whether the calf has an active castration: a castrated male weans into novillito. Read-only. */
-        private readonly bool $isCastrated = false
+        private readonly bool $isCastrated = false,
+        /** Weaned with the declaration that it was not weighed. */
+        private bool $notWeighed = false
     ) {
     }
 
@@ -138,6 +140,11 @@ final class WeaningOrderAnimalEntity
         return $this->weanedAt;
     }
 
+    public function isNotWeighed(): bool
+    {
+        return $this->notWeighed;
+    }
+
     public function getCaravanMovementId(): ?int
     {
         return $this->caravanMovementId;
@@ -207,8 +214,10 @@ final class WeaningOrderAnimalEntity
      * @param array{0: int, 1: ?int}|null $decidedCategory the C/S decided at the chute, when the
      *        order left it for then: it stays on the line as what the order ended up saying.
      */
-    public function markWeaned(int $caravanMovementId, DateTimeInterface $at, ?array $decidedCategory = null): void
+    public function markWeaned(int $caravanMovementId, DateTimeInterface $at, ?array $decidedCategory = null, bool $notWeighed = false): void
     {
+        $this->notWeighed = $notWeighed;
+
         if ($decidedCategory !== null) {
             [$this->targetCategoryId, $this->targetSubcategoryId] = $decidedCategory;
         }

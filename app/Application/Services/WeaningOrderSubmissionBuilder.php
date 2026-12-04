@@ -37,7 +37,8 @@ final class WeaningOrderSubmissionBuilder
         ?int $userId,
         array $fieldDataByCaravanId = [],
         ?array $onlyCaravanIds = null,
-        ?WeaningType $weaningType = null
+        ?WeaningType $weaningType = null,
+        bool $notWeighedRest = false
     ): Dest01SubmissionDTO {
         $pending = $order->pendingAnimals();
 
@@ -115,13 +116,14 @@ final class WeaningOrderSubmissionBuilder
             ];
         }
 
-        $rows = array_map(function ($line) use ($fieldDataByCaravanId) {
+        $rows = array_map(function ($line) use ($fieldDataByCaravanId, $notWeighedRest) {
             $field = $fieldDataByCaravanId[$line->getCaravanId()] ?? null;
 
             return [
                 'caravana' => (string) $line->getIdentification(),
                 'caravana_madre' => $line->getMotherIdentification(),
                 'peso' => $field?->weightKg,
+                'no_pesado' => ($field?->notWeighed ?? false) || ($notWeighedRest && $field?->weightKg === null),
                 'observations' => $field?->observations,
                 'destination_key' => (string) $line->getDestinationKey(),
                 'manejo' => null,

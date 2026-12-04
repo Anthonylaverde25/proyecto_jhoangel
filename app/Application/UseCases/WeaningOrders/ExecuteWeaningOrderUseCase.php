@@ -59,7 +59,8 @@ final class ExecuteWeaningOrderUseCase
         ?string $weaningDate = null,
         array $fieldDataByCaravanId = [],
         ?array $onlyCaravanIds = null,
-        ?WeaningExecutionDeclarationDTO $declaration = null
+        ?WeaningExecutionDeclarationDTO $declaration = null,
+        bool $notWeighedRest = false
     ): array
     {
         $order = $this->repository->findById($id, $companyId) ?? throw WeaningOrderDomainException::notFound();
@@ -77,7 +78,7 @@ final class ExecuteWeaningOrderUseCase
             ? substr($weaningDate, 0, 10)
             : (new \DateTimeImmutable('today'))->format('Y-m-d');
 
-        return DB::transaction(function () use ($order, $companyId, $userId, $date, $fieldDataByCaravanId, $onlyCaravanIds, $declaration): array {
+        return DB::transaction(function () use ($order, $companyId, $userId, $date, $fieldDataByCaravanId, $onlyCaravanIds, $declaration, $notWeighedRest): array {
             if ($declaration !== null) {
                 $order = $this->recordDeviations($order, $companyId, $userId, $onlyCaravanIds, $declaration, $date);
             }
@@ -90,7 +91,8 @@ final class ExecuteWeaningOrderUseCase
                     $userId,
                     $fieldDataByCaravanId,
                     $onlyCaravanIds,
-                    $declaration?->weaningType
+                    $declaration?->weaningType,
+                    $notWeighedRest
                 )
             );
         });

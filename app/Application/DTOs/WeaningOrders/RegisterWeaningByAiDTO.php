@@ -23,6 +23,8 @@ final readonly class RegisterWeaningByAiDTO
         public ?string $weaningType,
         public array $destinations,
         public array $calves,
+        /** The user said the calves told without a weight were not weighed. */
+        public bool $notWeighedRest = false,
     ) {
     }
 }

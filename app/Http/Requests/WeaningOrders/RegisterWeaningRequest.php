@@ -28,8 +28,11 @@ final class RegisterWeaningRequest extends FormRequest
         return [
             ...$rules,
             'weaning_date' => 'required|date|before_or_equal:today',
-            // Optional, as on the DEST-01 sheet: a calf not weighed keeps its last weight.
             'animals.*.weight' => 'nullable|numeric|gt:0|max:2000',
+            // A calf without weight is declared not weighed: the weaning weight is never left out silently.
+            'animals.*.not_weighed' => 'sometimes|boolean',
+            // Every calf without a weight (listed or not) was not weighed: one declaration for the troop.
+            'not_weighed_rest' => 'sometimes|boolean',
             'animals.*.observations' => 'nullable|string|max:500',
         ];
     }

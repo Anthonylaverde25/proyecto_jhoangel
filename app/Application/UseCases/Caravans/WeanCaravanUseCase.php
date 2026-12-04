@@ -17,6 +17,7 @@ use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanLineageRepository;
 use App\Core\Interfaces\ICaravanMovementRepository;
 use App\Core\Interfaces\ICaravanRepository;
+use App\Core\Interfaces\ICaravanWeightRepository;
 use App\Core\Interfaces\ICompanyRepository;
 use App\Core\Interfaces\IFarmRepository;
 use App\Core\Enums\WeighingSource;
@@ -47,7 +48,8 @@ final class WeanCaravanUseCase
         private readonly BatchWeightService $batchWeightService,
         private readonly CreateBatchUseCase $createBatchUseCase,
         private readonly CaravanRecategorizer $recategorizer,
-        private readonly ReplacementReleaseOnFattening $replacementRelease
+        private readonly ReplacementReleaseOnFattening $replacementRelease,
+        private readonly ICaravanWeightRepository $weightRepository
     ) {
     }
 
@@ -158,9 +160,12 @@ final class WeanCaravanUseCase
 
             $weaningDate = new \DateTime($dto->weaningDate);
 
-            // 6. Record the weaning weight. Without a weight the calf keeps its last recorded one;
-            // a weaning loaded late joins the history without displacing a later current weight.
-            if ($dto->weaningWeight !== null) {
+            // 6. Record the weaning weight; a weaning loaded late joins the history without displacing
+            // a later current weight. Declared not weighed, the calf keeps a later weight if it has
+            // one, never its birth weight.
+            if ($dto->weaningWeight === null) {
+                $this->weightRepository->retireBirthWeightAsCurrent($dto->caravanId);
+            } else {
                 $this->weighingRecorder->record($dto->caravanId, WeighingReading::typical(
                     $dto->weaningWeight,
                     $weaningDate,

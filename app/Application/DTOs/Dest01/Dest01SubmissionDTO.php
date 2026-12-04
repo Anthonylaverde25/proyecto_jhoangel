@@ -38,8 +38,9 @@ final readonly class Dest01SubmissionDTO
 
     /**
      * @param list<array{key: string, target_batch_id: ?int, new_batch: ?array{name: string, is_confined: ?bool}, stays_in_place?: bool}> $destinations
-     * @param array<int, array{caravana: string, caravana_madre: ?string, peso: ?float, observations: ?string, destination_key: string, manejo: ?bool, cs_nueva: ?string, category_id?: ?int, subcategory_id?: ?int}> $rows
+     * @param array<int, array{caravana: string, caravana_madre: ?string, peso: ?float, no_pesado?: bool, observations: ?string, destination_key: string, manejo: ?bool, cs_nueva: ?string, category_id?: ?int, subcategory_id?: ?int}> $rows
      *        `cs_nueva` is the C/S cell as read; `category_id` / `subcategory_id` are internal, set only by a screen.
+     *        `no_pesado`: the calf was not weighed, declared. A row without weight must say it.
      */
     public function __construct(
         public int $companyId,
@@ -140,6 +141,7 @@ final readonly class Dest01SubmissionDTO
                 'caravana' => trim((string) ($row['caravana'] ?? '')),
                 'caravana_madre' => self::nullableString($row['caravana_madre'] ?? null),
                 'peso' => $weight === null || $weight === '' ? null : (float) $weight,
+                'no_pesado' => filter_var($row['no_pesado'] ?? false, FILTER_VALIDATE_BOOLEAN),
                 'observations' => self::nullableString($row['observations'] ?? null),
                 'destination_key' => Cact01SubmissionDTO::normalizeKey($row['destination_key'] ?? $row['lote_destino'] ?? ''),
                 'manejo' => Cact01SubmissionDTO::management($row['manejo'] ?? null),

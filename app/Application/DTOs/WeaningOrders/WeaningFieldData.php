@@ -18,15 +18,18 @@ final readonly class WeaningFieldData
         public ?string $observations = null,
         public ?int $categoryId = null,
         /** Narrows `categoryId`; null is the category alone. Never sent without it. */
-        public ?int $subcategoryId = null
+        public ?int $subcategoryId = null,
+        /** Declared not weighed: a calf is weaned with its weight or with this. */
+        public bool $notWeighed = false
     ) {
     }
 
     /**
      * @param array<int, array<string, mixed>> $animals the validated `animals` of the request
+     * @param bool $notWeighedRest the calves sent without a weight were not weighed
      * @return array<int, self> keyed by caravan id, every calf that was sent
      */
-    public static function mapFromAnimals(array $animals): array
+    public static function mapFromAnimals(array $animals, bool $notWeighedRest = false): array
     {
         $byCaravan = [];
 
@@ -38,7 +41,9 @@ final readonly class WeaningFieldData
                 weightKg: $weight !== null && $weight !== '' ? (float) $weight : null,
                 observations: $observations !== '' ? $observations : null,
                 categoryId: isset($animal['category_id']) ? (int) $animal['category_id'] : null,
-                subcategoryId: isset($animal['category_id'], $animal['subcategory_id']) ? (int) $animal['subcategory_id'] : null
+                subcategoryId: isset($animal['category_id'], $animal['subcategory_id']) ? (int) $animal['subcategory_id'] : null,
+                notWeighed: filter_var($animal['not_weighed'] ?? false, FILTER_VALIDATE_BOOLEAN)
+                    || ($notWeighedRest && ($weight === null || $weight === ''))
             );
         }
 

@@ -27,6 +27,7 @@ class WeaningOrderAnimal extends Model
         'status',
         'weaned_at',
         'caravan_movement_id',
+        'not_weighed',
     ];
 
     /**
@@ -43,6 +44,7 @@ class WeaningOrderAnimal extends Model
         'target_subcategory_id' => 'integer',
         'caravan_movement_id' => 'integer',
         'weaned_at' => 'datetime',
+        'not_weighed' => 'boolean',
     ];
 
     public function weaningOrder(): BelongsTo

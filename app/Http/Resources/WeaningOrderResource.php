@@ -141,6 +141,7 @@ class WeaningOrderResource extends JsonResource
             'status' => $a->getStatus()->value,
             'weaned_at' => $a->getWeanedAt()?->format(DATE_ATOM),
             'caravan_movement_id' => $a->getCaravanMovementId(),
+            'not_weighed' => $a->isNotWeighed(),
         ], $order->getAnimals());
 
         // How far the weaning strayed from the plan: calves sent elsewhere, and weaned with another type.

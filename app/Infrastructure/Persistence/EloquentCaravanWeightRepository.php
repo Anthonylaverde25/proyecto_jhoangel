@@ -50,6 +50,18 @@ class EloquentCaravanWeightRepository implements ICaravanWeightRepository
             ->update(['current' => false]);
     }
 
+    public function retireBirthWeightAsCurrent(int $caravanId): void
+    {
+        $birthTypeId = \App\Models\WeighingType::idOf(\App\Core\Enums\WeighingTypeCode::BIRTH);
+
+        CaravanWeight::where('caravan_id', $caravanId)
+            ->where('current', true)
+            ->where(fn ($query) => $query
+                ->where('source', \App\Core\Enums\WeighingSource::BIRTH->value)
+                ->when($birthTypeId > 0, fn ($q) => $q->orWhere('weighing_type_id', $birthTypeId)))
+            ->update(['current' => false]);
+    }
+
     public function hasWeighingAfter(int $caravanId, \DateTimeInterface $date): bool
     {
         return CaravanWeight::where('caravan_id', $caravanId)

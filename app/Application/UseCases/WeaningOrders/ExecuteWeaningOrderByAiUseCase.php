@@ -83,7 +83,7 @@ final class ExecuteWeaningOrderByAiUseCase
                     $dto->companyId,
                     $dto->userId,
                     $dto->weaningDate,
-                    $this->fieldData($resolved),
+                    $this->fieldData($resolved, $dto->notWeighedRest),
                     $onlyIds,
                     $dto->weaningType !== null ? WeaningExecutionDeclarationDTO::fromArray(['weaning_type' => $dto->weaningType]) : null
                 );
@@ -252,7 +252,7 @@ final class ExecuteWeaningOrderByAiUseCase
      * @param list<array<string, mixed>> $resolved
      * @return array<int, WeaningFieldData>
      */
-    private function fieldData(array $resolved): array
+    private function fieldData(array $resolved, bool $notWeighedRest): array
     {
         $byCaravan = [];
         foreach ($resolved as $item) {
@@ -261,6 +261,7 @@ final class ExecuteWeaningOrderByAiUseCase
                 observations: $item['row']['notes'] ?? null,
                 categoryId: $item['category'][0] ?? null,
                 subcategoryId: $item['category'][1] ?? null,
+                notWeighed: $notWeighedRest && ($item['row']['weight'] ?? null) === null,
             );
         }
 
@@ -317,6 +318,7 @@ final class ExecuteWeaningOrderByAiUseCase
                 'new_category_name' => $item['category_name']
                     ?? ($item['keeps'] ? null : ($item['line']->hasTargetCategory() ? $item['line']->getTargetCategoryLabel() : null)),
                 'weight' => $item['row']['weight'] ?? null,
+                'not_weighed' => $dto->notWeighedRest && ($item['row']['weight'] ?? null) === null,
                 'notes' => $item['row']['notes'] ?? null,
             ], $resolved),
             // The calves said as left out, with their full tag: they stay pending in the order.

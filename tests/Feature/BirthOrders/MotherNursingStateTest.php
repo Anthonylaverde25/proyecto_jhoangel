@@ -33,6 +33,7 @@ class MotherNursingStateTest extends BirthOrderTestCase
         [$mother, $calf] = $this->calving('MN-M2', 'MN-C2');
 
         $this->apiAs('POST', '/weaning-orders/register', [
+            'not_weighed_rest' => true,
             'destination_mode' => 'single',
             'weaning_date' => now()->toDateString(),
             'weaning_type' => 'EARLY',
@@ -55,6 +56,7 @@ class MotherNursingStateTest extends BirthOrderTestCase
         [, $calf] = $this->calving('MN-M3', 'MN-C3');
 
         $this->apiAs('POST', '/weaning-orders/register', [
+            'not_weighed_rest' => true,
             'destination_mode' => 'single',
             'weaning_date' => now()->toDateString(),
             'weaning_type' => 'TRADITIONAL',

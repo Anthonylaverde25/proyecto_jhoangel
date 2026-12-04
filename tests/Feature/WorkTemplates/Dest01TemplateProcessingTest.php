@@ -135,7 +135,7 @@ class Dest01TemplateProcessingTest extends VeterinaryTestCase
         $this->assertSame('Observaciones originales', $existing->observaciones);
     }
 
-    public function test_weight_is_optional_and_the_last_weight_stays_current(): void
+    public function test_a_calf_without_weight_needs_the_declaration_and_keeps_its_last_weight(): void
     {
         $calf = $this->nursingCalf('DEST-T-20', 'DEST-V-20', 'M');
         CaravanWeight::create([
@@ -145,6 +145,11 @@ class Dest01TemplateProcessingTest extends VeterinaryTestCase
             'current' => true,
             'weighing_date' => now()->subMonths(6)->toDateString(),
         ]);
+
+        // Left blank without saying it was not weighed: refused on its row.
+        $this->submit(['new_batch_name' => 'Destete DEST Sin Peso'], [[...$this->row('DEST-T-20', null), 'no_pesado' => false]])
+            ->assertStatus(422)
+            ->assertJsonPath('row_errors.0.errors.0.code', 'WEIGHT_MISSING');
 
         $response = $this->submit(['new_batch_name' => 'Destete DEST Sin Peso'], [$this->row('DEST-T-20', null)]);
 
@@ -364,7 +369,8 @@ class Dest01TemplateProcessingTest extends VeterinaryTestCase
      */
     private function row(string $tag, int|float|null $weight): array
     {
-        return ['caravana' => $tag, 'caravana_madre' => null, 'peso' => $weight, 'observations' => null];
+        // A blank weight goes declared not weighed, as the reviewer marks it.
+        return ['caravana' => $tag, 'caravana_madre' => null, 'peso' => $weight, 'no_pesado' => $weight === null, 'observations' => null];
     }
 
     private function nursingCalf(string $calfTag, string $motherTag, string $sex, ?string $birthDate = null): Caravan

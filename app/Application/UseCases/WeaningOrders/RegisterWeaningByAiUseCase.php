@@ -54,7 +54,7 @@ final class RegisterWeaningByAiUseCase
         DB::beginTransaction();
         try {
             try {
-                $result = ($this->register)($this->emit($dto, $resolved), $this->fieldData($resolved));
+                $result = ($this->register)($this->emit($dto, $resolved), $this->fieldData($resolved, $dto->notWeighedRest));
                 $orders = $result['orders'];
                 $warnings = $result['warnings'];
             } catch (DomainException $e) {
@@ -153,13 +153,14 @@ final class RegisterWeaningByAiUseCase
      * @param list<array<string, mixed>> $resolved
      * @return array<int, WeaningFieldData>
      */
-    private function fieldData(array $resolved): array
+    private function fieldData(array $resolved, bool $notWeighedRest): array
     {
         $byCaravan = [];
         foreach ($resolved as $item) {
             $byCaravan[(int) $item['calf']['caravan_id']] = new WeaningFieldData(
                 weightKg: $item['row']['weight'],
                 observations: $item['row']['notes'],
+                notWeighed: $notWeighedRest && $item['row']['weight'] === null,
             );
         }
 
@@ -194,6 +195,7 @@ final class RegisterWeaningByAiUseCase
                 'category_name' => $this->support->pairName($item['calf']['category_id'], $item['calf']['subcategory_id']),
                 'new_category_name' => $item['category_name'],
                 'weight' => $item['row']['weight'],
+                'not_weighed' => $dto->notWeighedRest && $item['row']['weight'] === null,
                 'notes' => $item['row']['notes'],
             ], $resolved),
             'warnings' => array_values($warnings),

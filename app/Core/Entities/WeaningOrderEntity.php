@@ -316,6 +316,7 @@ final class WeaningOrderEntity
      * @param array<string, array{id: int, name: string}> $batchByDestinationKey the batch each destination landed in
      * @param array<int, array{0: int, 1: ?int}> $categoryByCaravanId the C/S each calf changed to, if any; an
      *        order that left the category for the chute keeps it on its line
+     * @param int[] $notWeighedCaravanIds calves weaned with the declaration that they were not weighed
      *
      * @throws WeaningOrderDomainException
      */
@@ -323,7 +324,8 @@ final class WeaningOrderEntity
         array $movementIdByCaravanId,
         array $batchByDestinationKey,
         DateTimeInterface $at,
-        array $categoryByCaravanId = []
+        array $categoryByCaravanId = [],
+        array $notWeighedCaravanIds = []
     ): void {
         if (!$this->status->isOpen()) {
             throw WeaningOrderDomainException::domainError(
@@ -339,7 +341,8 @@ final class WeaningOrderEntity
                 $animal->markWeaned(
                     $movementId,
                     $at,
-                    $this->categoryMode === TransferOrderCategoryMode::AT_CHUTE ? ($categoryByCaravanId[$animal->getCaravanId()] ?? null) : null
+                    $this->categoryMode === TransferOrderCategoryMode::AT_CHUTE ? ($categoryByCaravanId[$animal->getCaravanId()] ?? null) : null,
+                    in_array($animal->getCaravanId(), $notWeighedCaravanIds, true)
                 );
             }
         }
