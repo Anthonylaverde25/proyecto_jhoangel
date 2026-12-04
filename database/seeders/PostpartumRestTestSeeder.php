@@ -31,6 +31,11 @@ use Illuminate\Support\Facades\DB;
  *    pregnant, 2 empty, DESC-VC-20 still pending.
  *  - DESC-VQ-01..03 heifers, never calved: out of the comparison (2 pregnant, 1 empty).
  *
+ *  - "Descanso Rodeo Listo" (Cría, operational), no service yet: DESC-LS-01..05 calved in August,
+ *    DESC-LS-06..08 on 2026-11-10, 11-20 and 11-28. Asking "¿puedo largar el lunes 07/12?" answers
+ *    that it can start (DESC-TR-01 is free and fit) and that 3 cows lack the rest, all rested from
+ *    2027-01-12. The batch above answers that it cannot: SO-2026-951 is not closed.
+ *
  * Expected line: rested 12 of 14 scanned pregnant (86 %), not rested 3 of 5 (60 %), small sample,
  * 3 heifers left out.
  *
@@ -68,6 +73,18 @@ class PostpartumRestTestSeeder extends Seeder
         'DESC-VC-20' => ['2026-07-25', 'UNCHECKED'],
     ];
 
+    /** Tag => calving day: a batch ready to start a service. */
+    private const READY = [
+        'DESC-LS-01' => '2026-08-02',
+        'DESC-LS-02' => '2026-08-08',
+        'DESC-LS-03' => '2026-08-14',
+        'DESC-LS-04' => '2026-08-20',
+        'DESC-LS-05' => '2026-08-26',
+        'DESC-LS-06' => '2026-11-10',
+        'DESC-LS-07' => '2026-11-20',
+        'DESC-LS-08' => '2026-11-28',
+    ];
+
     /** Tag => verdict. */
     private const HEIFERS = [
         'DESC-VQ-01' => 'PREGNANT',
@@ -89,7 +106,8 @@ class PostpartumRestTestSeeder extends Seeder
 
         $rodeo = $this->batch($companyId, 'Descanso Rodeo Tacto');
         $paddock = $this->batch($companyId, 'Descanso Torada');
-        $this->reset([$rodeo->id, $paddock->id]);
+        $ready = $this->batch($companyId, 'Descanso Rodeo Listo');
+        $this->reset([$rodeo->id, $paddock->id, $ready->id]);
 
         $rodeoGeneral = AnimalSubcategory::withoutGlobalScopes()->where('code', 'RODEO_GENERAL')->value('id');
         $bullId = $this->bull($companyId, $paddock);
@@ -112,15 +130,13 @@ class PostpartumRestTestSeeder extends Seeder
 
         foreach (self::COWS as $tag => [$calvedOn, $verdict]) {
             $cowId = $this->animal($companyId, $tag, $rodeo, $this->category('VACA'), $rodeoGeneral);
-            CaravanGestation::create([
-                'caravan_id' => $cowId,
-                'start_date' => date('Y-m-d', strtotime("{$calvedOn} -283 days")),
-                'is_current' => false,
-                'success' => true,
-                'end_date' => $calvedOn,
-                'notes' => 'Parto de prueba (descanso posparto).',
-            ]);
+            $this->calving($cowId, $calvedOn);
             $this->exposed($companyId, $orderId, $roundId, $cowId, $verdict, $userId);
+        }
+
+        foreach (self::READY as $tag => $calvedOn) {
+            $cowId = $this->animal($companyId, $tag, $ready, $this->category('VACA'), $rodeoGeneral);
+            $this->calving($cowId, $calvedOn);
         }
 
         foreach (self::HEIFERS as $tag => $verdict) {
@@ -129,6 +145,18 @@ class PostpartumRestTestSeeder extends Seeder
         }
 
         $this->command?->info('PostpartumRestTestSeeder: ' . self::ORDER_CODE . ' en "Descanso Rodeo Tacto" (' . $company->name . ').');
+    }
+
+    private function calving(int $cowId, string $calvedOn): void
+    {
+        CaravanGestation::create([
+            'caravan_id' => $cowId,
+            'start_date' => date('Y-m-d', (int) strtotime("{$calvedOn} -283 days")),
+            'is_current' => false,
+            'success' => true,
+            'end_date' => $calvedOn,
+            'notes' => 'Parto de prueba (descanso posparto).',
+        ]);
     }
 
     /**

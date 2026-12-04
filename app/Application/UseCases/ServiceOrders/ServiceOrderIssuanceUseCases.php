@@ -12,7 +12,8 @@ final readonly class ServiceOrderIssuanceUseCases
         public RegisterServiceOrdersUseCase $register,
         public StartPlannedServiceOrderUseCase $startPlanned,
         public UpdatePlannedServiceOrderUseCase $updatePlanned,
-        public ReviewPostpartumRestUseCase $postpartumRest
+        public ReviewPostpartumRestUseCase $postpartumRest,
+        public ReviewServiceStartUseCase $startReview
     ) {
     }
 }

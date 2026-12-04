@@ -47,6 +47,7 @@ Route::middleware('permission:breeding.services.view,breeding.diagnosis.view')->
     Route::get('/service-orders/empties-to-confirm', [ServiceOrderAiController::class, 'emptiesToConfirm']);
     // Females that would enter a service without their rest after calving, for the sheets that start one.
     Route::get('/service-orders/postpartum-rest', [ServiceOrderIssuanceController::class, 'postpartumRest']);
+    Route::get('/service-orders/start-review', [ServiceOrderIssuanceController::class, 'startReview']);
     Route::get('/service-orders', [ServiceOrderController::class, 'index']);
     Route::get('/service-orders/{id}', [ServiceOrderController::class, 'show']);
     Route::get('/service-orders/{id}/whatsapp-share', ServiceOrderWhatsAppShareController::class)->whereNumber('id');

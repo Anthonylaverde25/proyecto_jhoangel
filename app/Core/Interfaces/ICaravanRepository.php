@@ -246,6 +246,14 @@ interface ICaravanRepository
     public function findBreedingExcludedFemaleIdsInBatch(int $batchId): array;
 
     /**
+     * Males of the company in a breeding category (torito, toro): the bulls a service could take,
+     * before the owner's decision and the veterinary verdict are applied.
+     *
+     * @return array<int, string> caravan id => identification
+     */
+    public function findBreedingMales(int $companyId): array;
+
+    /**
      * The owner's breeding decision for one animal; null when the caravan does not exist.
      */
     public function findBreedingEligibility(int $caravanId): ?\App\Core\ValueObjects\BreedingEligibility;

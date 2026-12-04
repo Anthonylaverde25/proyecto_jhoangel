@@ -71,6 +71,27 @@ class ServiceOrderIssuanceController extends Controller
         ));
     }
 
+    /**
+     * What would stop a service from starting on a batch on a day, and what only needs attention.
+     */
+    public function startReview(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'batch_id' => 'required|integer',
+            'start_date' => 'required|date',
+            'end_date' => 'nullable|date|after_or_equal:start_date',
+            'service_method' => 'sometimes|in:NATURAL,AI',
+        ]);
+
+        return response()->json(($this->useCases->startReview)(
+            (int) $validated['batch_id'],
+            $this->activeCompanyId(),
+            ServiceMethod::from($validated['service_method'] ?? ServiceMethod::NATURAL->value),
+            substr((string) $validated['start_date'], 0, 10),
+            isset($validated['end_date']) ? substr((string) $validated['end_date'], 0, 10) : null
+        ));
+    }
+
     public function startPlanned(Request $request, int $id): JsonResponse
     {
         $validated = $request->validate(['start_date' => 'required|date']);

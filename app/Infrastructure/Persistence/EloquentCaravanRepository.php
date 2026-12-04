@@ -923,6 +923,18 @@ class EloquentCaravanRepository implements ICaravanRepository
             ->all();
     }
 
+    public function findBreedingMales(int $companyId): array
+    {
+        return Caravan::inPossession()
+            ->where('caravans.company_id', $companyId)
+            ->where('caravans.sex', AnimalSex::MALE->value)
+            ->whereDoesntHave('categoryRelation', fn ($q) => $q->where('is_reproductive', false))
+            ->orderBy('caravans.identification')
+            ->pluck('caravans.identification', 'caravans.id')
+            ->mapWithKeys(fn ($tag, $id) => [(int) $id => (string) $tag])
+            ->all();
+    }
+
     public function findBreedingEligibility(int $caravanId): ?BreedingEligibility
     {
         $row = Caravan::withoutGlobalScopes()
