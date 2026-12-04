@@ -21,4 +21,7 @@ interface IEmployeeRepository
 
     /** Finds one staff member scoped strictly to the given company. */
     public function findForCompany(int $employeeId, int $companyId): ?EmployeeEntity;
+
+    /** Resolves the employee id linked to a signed-in user inside the given company, if any. */
+    public function findEmployeeIdForUser(int $userId, int $companyId): ?int;
 }

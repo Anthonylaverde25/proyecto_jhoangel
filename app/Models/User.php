@@ -36,7 +36,7 @@ class User extends Authenticatable
     public function companies(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
     {
         return $this->belongsToMany(Company::class, 'company_user')
-            ->withPivot('role_id')
+            ->withPivot('role_id', 'employee_id')
             ->withTimestamps();
     }
 }

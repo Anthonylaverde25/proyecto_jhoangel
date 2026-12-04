@@ -183,6 +183,22 @@ class EntryOrderResource extends JsonResource
             'requested_by' => $order->getRequestedByUserId() !== null
                 ? ['id' => $order->getRequestedByUserId(), 'name' => $order->name('requested_by')]
                 : null,
+            'assignee' => $order->getEmployeeId() !== null
+                ? ['id' => $order->getEmployeeId(), 'name' => $order->name('assignee') ?? $troop->responsable]
+                : null,
+            'completed_by' => $order->getCompletedByEmployeeId() !== null
+                ? ['id' => $order->getCompletedByEmployeeId(), 'name' => $order->name('completed_by')]
+                : null,
+            'last_notified' => $order->getNotifiedAt() !== null && $order->getNotifiedEmployeeId() !== null
+                ? [
+                    'employee' => [
+                        'id' => $order->getNotifiedEmployeeId(),
+                        'name' => $order->name('notified_employee'),
+                    ],
+                    'at' => $order->getNotifiedAt()->format(DATE_ATOM),
+                ]
+                : null,
+            'can_share_whatsapp' => $order->canShareWhatsApp(),
             'confirmed_at' => $order->getConfirmedAt()?->format(DATE_ATOM),
             'printed_at' => $order->getPrintedAt()?->format(DATE_ATOM),
             'first_dte_at' => $order->getFirstDteAt()?->format(DATE_ATOM),

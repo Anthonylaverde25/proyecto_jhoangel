@@ -47,6 +47,9 @@ Route::controller(EntryOrderController::class)->prefix('entry-orders')->group(fu
     Route::get('/by-code/{code}', 'byCode')->middleware('permission:commercial.purchases.view,herd.orders.view');
     Route::get('/{id}', 'show')->whereNumber('id')->middleware('permission:commercial.purchases.view,herd.orders.view');
     Route::put('/{id}', 'update')->whereNumber('id')->middleware('permission:commercial.purchases.write');
+    Route::patch('/{id}/assignee', 'assign')->whereNumber('id')->middleware('permission:commercial.purchases.write,herd.orders.execute');
+    Route::get('/{id}/whatsapp-share', 'whatsappShare')->whereNumber('id')->middleware('permission:commercial.purchases.write,herd.orders.execute');
+    Route::post('/{id}/whatsapp-notified', 'recordWhatsAppNotification')->whereNumber('id')->middleware('permission:commercial.purchases.write,herd.orders.execute');
     Route::post('/{id}/confirm', 'confirm')->whereNumber('id')->middleware('permission:commercial.purchases.write');
     Route::post('/{id}/printed', 'printed')->whereNumber('id')->middleware('permission:commercial.purchases.write,herd.orders.execute');
     Route::post('/{id}/dtes', 'loadDte')->whereNumber('id')->middleware('permission:herd.orders.execute');

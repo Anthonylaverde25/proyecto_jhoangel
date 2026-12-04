@@ -89,4 +89,14 @@ final class DatabaseEmployeeRepository implements IEmployeeRepository
             accessRole: $row->access_role !== null ? SystemRole::from((string) $row->access_role) : null,
         );
     }
+
+    public function findEmployeeIdForUser(int $userId, int $companyId): ?int
+    {
+        $employeeId = DB::table('company_user')
+            ->where('user_id', $userId)
+            ->where('company_id', $companyId)
+            ->value('employee_id');
+
+        return $employeeId !== null ? (int) $employeeId : null;
+    }
 }

@@ -55,7 +55,8 @@ final readonly class ReceiveDTO
          *
          * @var list<array{planned: int, actual: int, head: int}>
          */
-        public array $declaredDeviations = []
+        public array $declaredDeviations = [],
+        public ?int $completedByEmployeeId = null
     ) {
     }
 
@@ -126,7 +127,8 @@ final readonly class ReceiveDTO
             array_map(
                 fn (array $d) => $d['actual'] === self::TRANSIT_KEY ? [...$d, 'actual' => $transitBatchId ?? -1] : $d,
                 $this->declaredDeviations
-            )
+            ),
+            $this->completedByEmployeeId
         );
     }
 
@@ -161,7 +163,10 @@ final readonly class ReceiveDTO
                 'planned' => (int) $row['planned_batch_id'],
                 'actual' => isset($row['actual_batch_id']) && $row['actual_batch_id'] !== '' ? (int) $row['actual_batch_id'] : self::TRANSIT_KEY,
                 'head' => (int) $row['head_count'],
-            ], is_array($data['declared_deviations'] ?? null) ? $data['declared_deviations'] : []))
+            ], is_array($data['declared_deviations'] ?? null) ? $data['declared_deviations'] : [])),
+            completedByEmployeeId: isset($data['completed_by_employee_id']) && $data['completed_by_employee_id'] !== ''
+                ? (int) $data['completed_by_employee_id']
+                : null
         );
     }
 

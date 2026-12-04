@@ -10,7 +10,7 @@ use App\Models\Company;
 class CompanyMapper
 {
     /** @param string|null $roleCode the member's role code (OWNER, ADMIN…) when mapped from a membership */
-    public static function toEntity(Company $model, ?string $roleCode = null): CompanyEntity
+    public static function toEntity(Company $model, ?string $roleCode = null, ?int $employeeId = null): CompanyEntity
     {
         return new CompanyEntity(
             id: $model->id,
@@ -19,7 +19,8 @@ class CompanyMapper
             location: $model->location,
             isActive: (bool) $model->is_active,
             role: $roleCode,
-            cuit: $model->cuit
+            cuit: $model->cuit,
+            employeeId: $employeeId
         );
     }
 }

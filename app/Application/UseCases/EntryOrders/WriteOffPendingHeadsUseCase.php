@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\EntryOrders;
 
 use App\Application\DTOs\EntryOrders\WriteOffPendingHeadsDTO;
+use App\Application\Services\OrderCompletionResolver;
 use App\Core\Entities\EntryOrderEntity;
 use App\Core\Exceptions\EntryOrderDomainException;
 use App\Core\Interfaces\IEntryOrderRepository;
@@ -17,8 +18,10 @@ use Illuminate\Support\Facades\DB;
  */
 final class WriteOffPendingHeadsUseCase
 {
-    public function __construct(private readonly IEntryOrderRepository $repository)
-    {
+    public function __construct(
+        private readonly IEntryOrderRepository $repository,
+        private readonly OrderCompletionResolver $completionResolver
+    ) {
     }
 
     /**
@@ -28,8 +31,19 @@ final class WriteOffPendingHeadsUseCase
     {
         return DB::transaction(function () use ($id, $companyId, $userId, $dto): EntryOrderEntity {
             $order = $this->repository->findById($id, $companyId) ?? throw EntryOrderDomainException::notFound();
+            $wasOpen = $order->getStatus()->isOpen();
 
             $order->writeOffPending($dto->dteId, $dto->batchId, $dto->headCount, $dto->reason, $userId);
+
+            if ($wasOpen && !$order->getStatus()->isOpen()) {
+                $completedBy = $this->completionResolver->resolve(
+                    $companyId,
+                    $dto->completedByEmployeeId,
+                    $userId,
+                    $order->getEmployeeId()
+                );
+                $order->recordCompletedBy($completedBy);
+            }
 
             return $this->repository->save($order, $userId, $dto->reason, [
                 'action' => 'pending_heads_written_off',

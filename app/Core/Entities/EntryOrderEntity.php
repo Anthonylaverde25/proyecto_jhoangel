@@ -78,7 +78,11 @@ final class EntryOrderEntity
         private readonly array $names = [],
         private array $receiptSheets = [],
         ?EntryDestinationPlan $destinations = null,
-        private array $deviations = []
+        private array $deviations = [],
+        private ?int $employeeId = null,
+        private ?int $completedByEmployeeId = null,
+        private ?int $notifiedEmployeeId = null,
+        private ?DateTimeInterface $notifiedAt = null
     ) {
         $this->destinations = $destinations ?? EntryDestinationPlan::none();
     }
@@ -98,7 +102,8 @@ final class EntryOrderEntity
         ?string $batchName,
         BatchNameMode $batchNameMode,
         ?int $requestedByUserId,
-        ?EntryDestinationPlan $destinations = null
+        ?EntryDestinationPlan $destinations = null,
+        ?int $employeeId = null
     ): self {
         $destinations ??= EntryDestinationPlan::none();
         $destinations->assertValid($troop);
@@ -115,7 +120,8 @@ final class EntryOrderEntity
             batchNameMode: $batchNameMode,
             batchId: null,
             requestedByUserId: $requestedByUserId,
-            destinations: $destinations
+            destinations: $destinations,
+            employeeId: $employeeId
         );
     }
 
@@ -1730,6 +1736,75 @@ final class EntryOrderEntity
     public function getRequestedByUserId(): ?int
     {
         return $this->requestedByUserId;
+    }
+
+    public function getEmployeeId(): ?int
+    {
+        return $this->employeeId;
+    }
+
+    public function getCompletedByEmployeeId(): ?int
+    {
+        return $this->completedByEmployeeId;
+    }
+
+    public function getNotifiedEmployeeId(): ?int
+    {
+        return $this->notifiedEmployeeId;
+    }
+
+    public function getNotifiedAt(): ?DateTimeInterface
+    {
+        return $this->notifiedAt;
+    }
+
+    /** Only confirmed, still-open orders may be communicated to field staff via WhatsApp. */
+    public function canShareWhatsApp(): bool
+    {
+        return $this->status->isOpen() && !$this->status->isEditable();
+    }
+
+    /**
+     * Assigns or unassigns the responsible staff member on any open order (including drafts and
+     * in-progress orders) and syncs the text snapshot so printed sheets stay aligned.
+     *
+     * @throws EntryOrderDomainException
+     */
+    public function assign(?int $employeeId, ?string $responsableSnapshot): void
+    {
+        if (!$this->status->isOpen()) {
+            throw EntryOrderDomainException::invalid(
+                "La orden {$this->code} está {$this->status->label()}: no se puede cambiar el responsable.",
+                'ORDER_NOT_OPEN'
+            );
+        }
+
+        $this->employeeId = $employeeId;
+        $this->troop = $this->troop->withResponsable($responsableSnapshot);
+    }
+
+    /** Records which staff member completed/closed the order in the field. */
+    public function recordCompletedBy(?int $employeeId): void
+    {
+        $this->completedByEmployeeId = $employeeId;
+    }
+
+    /**
+     * Records that this firm order was communicated via WhatsApp to the given employee.
+     *
+     * @throws EntryOrderDomainException
+     */
+    public function recordWhatsAppNotification(int $employeeId, ?DateTimeInterface $at = null): void
+    {
+        if (!$this->canShareWhatsApp()) {
+            throw EntryOrderDomainException::invalid(
+                "La orden {$this->code} está {$this->status->label()}: sólo se comunican órdenes confirmadas abiertas.",
+                'ORDER_NOT_COMMUNICABLE'
+            );
+        }
+
+        $this->notifiedEmployeeId = $employeeId;
+        $this->notifiedAt = $at ?? new DateTimeImmutable();
     }
 
     public function getConfirmedAt(): ?DateTimeInterface

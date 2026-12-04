@@ -16,7 +16,8 @@ final class CompanyEntity
         private ?string $location,
         private bool $isActive = true,
         private ?string $role = null,
-        private ?string $cuit = null
+        private ?string $cuit = null,
+        private ?int $employeeId = null
     ) {}
 
     /** Digits only; null while the company has not loaded it. */
@@ -78,6 +79,12 @@ final class CompanyEntity
     public function setRole(?string $role): void
     {
         $this->role = $role;
+    }
+
+    /** Linked employee id of the signed-in user inside this company, when one exists. */
+    public function getEmployeeId(): ?int
+    {
+        return $this->employeeId;
     }
 
     /**

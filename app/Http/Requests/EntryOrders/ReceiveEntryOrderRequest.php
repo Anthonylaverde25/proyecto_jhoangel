@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\EntryOrders;
 
+use App\Core\Interfaces\ICompanyContext;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * A reception: by hand on one DTE (`dte_id`, caravans received and caravans that will not arrive)
@@ -51,6 +53,11 @@ final class ReceiveEntryOrderRequest extends FormRequest
             'receipt_sheet_id' => 'nullable|required_if:method,SHEET,sheet|integer',
             'pages' => 'nullable|array|max:100',
             'pages.*' => 'integer|min:1',
+            'completed_by_employee_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('employees', 'id')->where('company_id', app(ICompanyContext::class)->getCompanyId()),
+            ],
         ];
     }
 

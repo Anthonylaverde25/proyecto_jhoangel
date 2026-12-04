@@ -31,7 +31,9 @@ final readonly class StoreEntryOrderDTO
         public array $troop,
         public ?string $batchName,
         public BatchNameMode $batchNameMode,
-        public bool $confirm
+        public bool $confirm,
+        public ?int $employeeId = null,
+        public bool $hasEmployeeId = false
     ) {
     }
 
@@ -46,7 +48,9 @@ final readonly class StoreEntryOrderDTO
             troop: $data,
             batchName: isset($data['batch_name']) && trim((string) $data['batch_name']) !== '' ? trim((string) $data['batch_name']) : null,
             batchNameMode: BatchNameMode::tryFrom((string) ($data['batch_name_mode'] ?? '')) ?? BatchNameMode::CUSTOM,
-            confirm: (bool) ($data['confirm'] ?? false)
+            confirm: (bool) ($data['confirm'] ?? false),
+            employeeId: isset($data['employee_id']) && $data['employee_id'] !== '' ? (int) $data['employee_id'] : null,
+            hasEmployeeId: array_key_exists('employee_id', $data)
         );
     }
 

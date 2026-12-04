@@ -9,6 +9,7 @@ use App\Core\Entities\EntryOrderEntity;
 use App\Core\Enums\BatchNameMode;
 use App\Core\Enums\TransferOrderKind;
 use App\Core\Exceptions\EntryOrderDomainException;
+use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\ValueObjects\EntryTroop;
 
 /**
@@ -28,7 +29,8 @@ final class EntryOrderFactory
         private readonly EntryOrderCodeGenerator $codes,
         private readonly EntryOrderBatchNamer $namer,
         private readonly EntryOrderBatchFactory $batchFactory,
-        private readonly EntryOrderDestinationValidator $destinationValidator
+        private readonly EntryOrderDestinationValidator $destinationValidator,
+        private readonly IEmployeeRepository $employees
     ) {
     }
 
@@ -40,6 +42,10 @@ final class EntryOrderFactory
     public function build(StoreEntryOrderDTO $dto, TransferOrderKind $kind, bool $confirm): array
     {
         $troop = $this->troopOf($dto);
+        [$employeeId, $responsable] = $this->resolveAssignee($dto->employeeId, $dto->companyId, $troop->responsable);
+        if ($employeeId !== null) {
+            $troop = $troop->withResponsable($responsable);
+        }
         $destinations = $dto->toDestinations();
         $this->destinationValidator->assertUsable($destinations->batchIds());
         $number = $this->codes->nextNumber($dto->companyId);
@@ -53,12 +59,39 @@ final class EntryOrderFactory
             batchName: $this->nameFor($dto, $troop, $number),
             batchNameMode: $dto->batchNameMode,
             requestedByUserId: $dto->userId,
-            destinations: $destinations
+            destinations: $destinations,
+            employeeId: $employeeId
         );
 
         $warnings = $confirm ? $this->confirm($order) : $this->draftNameWarnings($order);
 
         return ['order' => $order, 'warnings' => $warnings];
+    }
+
+    /**
+     * Resolves an optional staff assignee for the company and builds the text snapshot kept in
+     * `responsable` for printed sheets and legacy readers.
+     *
+     * @return array{0: ?int, 1: ?string}
+     *
+     * @throws EntryOrderDomainException
+     */
+    public function resolveAssignee(?int $employeeId, int $companyId, ?string $fallbackResponsable): array
+    {
+        if ($employeeId === null) {
+            return [null, $fallbackResponsable];
+        }
+
+        $employee = $this->employees->findForCompany($employeeId, $companyId);
+        if ($employee === null) {
+            throw EntryOrderDomainException::invalid(
+                'El responsable no es un empleado de esta empresa.',
+                'EMPLOYEE_NOT_FOUND',
+                'employee_id'
+            );
+        }
+
+        return [$employee->id, trim($employee->firstName . ' ' . $employee->lastName)];
     }
 
     /**

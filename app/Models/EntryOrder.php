@@ -43,6 +43,10 @@ class EntryOrder extends Model
         'max_weight',
         'purchase_date',
         'requested_by_user_id',
+        'employee_id',
+        'completed_by_employee_id',
+        'notified_employee_id',
+        'notified_at',
         'confirmed_at',
         'printed_at',
         'first_dte_at',
@@ -74,6 +78,10 @@ class EntryOrder extends Model
         'max_weight' => 'float',
         'purchase_date' => 'date:Y-m-d',
         'requested_by_user_id' => 'integer',
+        'employee_id' => 'integer',
+        'completed_by_employee_id' => 'integer',
+        'notified_employee_id' => 'integer',
+        'notified_at' => 'datetime',
         'confirmed_at' => 'datetime',
         'printed_at' => 'datetime',
         'first_dte_at' => 'datetime',
@@ -111,6 +119,21 @@ class EntryOrder extends Model
     public function requestedByUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by_user_id');
+    }
+
+    public function assignee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'employee_id');
+    }
+
+    public function completedByEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'completed_by_employee_id');
+    }
+
+    public function notifiedEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'notified_employee_id');
     }
 
     public function breeds(): HasMany

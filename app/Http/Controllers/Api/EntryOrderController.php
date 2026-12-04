@@ -18,11 +18,14 @@ use App\Core\Exceptions\EntryDteValidationException;
 use App\Core\Exceptions\EntryOrderDomainException;
 use App\Core\Interfaces\ICompanyContext;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\EntryOrders\AssignEntryOrderRequest;
 use App\Http\Requests\EntryOrders\AttachEntryOrderDteDocumentRequest;
+use App\Http\Requests\EntryOrders\CloseIncompleteEntryOrderRequest;
 use App\Http\Requests\EntryOrders\CorrectEntryOrderDteHeadCountRequest;
 use App\Http\Requests\EntryOrders\LoadEntryOrderDteRequest;
 use App\Http\Requests\EntryOrders\ReadTriRequest;
 use App\Http\Requests\EntryOrders\ReceiveEntryOrderRequest;
+use App\Http\Requests\EntryOrders\RecordEntryOrderNotificationRequest;
 use App\Http\Requests\EntryOrders\RedistributeEntryOrderRequest;
 use App\Http\Requests\EntryOrders\RegisterEntryRequest;
 use App\Http\Requests\EntryOrders\RegisterEntryTripRequest;
@@ -31,7 +34,6 @@ use App\Http\Requests\EntryOrders\ReviewEntryOrderDeviationRequest;
 use App\Http\Requests\EntryOrders\StoreEntryOrderRequest;
 use App\Http\Requests\EntryOrders\WriteOffPendingHeadsRequest;
 use App\Http\Requests\TransferOrders\CancelTransferOrderRequest;
-use App\Http\Requests\TransferOrders\TransferOrderReasonRequest;
 use App\Http\Resources\EntryOrderResource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -442,10 +444,66 @@ final class EntryOrderController extends Controller
         return response()->json(new EntryOrderResource($order));
     }
 
-    public function closeIncomplete(TransferOrderReasonRequest $request, int $id): JsonResponse
+    public function assign(AssignEntryOrderRequest $request, int $id): JsonResponse
     {
         try {
-            $order = ($this->useCases->closeIncomplete)($id, $this->companyId(), $request->user()?->id, (string) $request->validated('reason'));
+            $employeeId = $request->validated('employee_id');
+            $order = ($this->useCases->assign)(
+                $id,
+                $this->companyId(),
+                $request->user()?->id,
+                $employeeId !== null ? (int) $employeeId : null
+            );
+        } catch (EntryOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(new EntryOrderResource($order));
+    }
+
+    public function whatsappShare(Request $request, int $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'employee_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        try {
+            $employeeId = isset($validated['employee_id']) ? (int) $validated['employee_id'] : null;
+            $payload = ($this->useCases->whatsappShare)($id, $this->companyId(), $employeeId);
+        } catch (EntryOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json($payload);
+    }
+
+    public function recordWhatsAppNotification(RecordEntryOrderNotificationRequest $request, int $id): JsonResponse
+    {
+        try {
+            $order = ($this->useCases->recordWhatsAppNotification)(
+                $id,
+                $this->companyId(),
+                $request->user()?->id,
+                (int) $request->validated('employee_id')
+            );
+        } catch (EntryOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(new EntryOrderResource($order));
+    }
+
+    public function closeIncomplete(CloseIncompleteEntryOrderRequest $request, int $id): JsonResponse
+    {
+        try {
+            $completedBy = $request->validated('completed_by_employee_id');
+            $order = ($this->useCases->closeIncomplete)(
+                $id,
+                $this->companyId(),
+                $request->user()?->id,
+                (string) $request->validated('reason'),
+                $completedBy !== null ? (int) $completedBy : null
+            );
         } catch (EntryOrderDomainException $e) {
             return $this->domainError($e);
         }

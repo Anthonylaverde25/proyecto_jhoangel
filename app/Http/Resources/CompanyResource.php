@@ -30,6 +30,7 @@ class CompanyResource extends JsonResource
             'is_active' => $this->resource->isActive(),
             'role' => $this->resource->getRole(),
             'role_name' => SystemRole::tryFrom((string) $this->resource->getRole())?->label(),
+            'employee_id' => $this->resource->getEmployeeId(),
             'permissions' => $this->resource->getPermissions(),
         ];
     }

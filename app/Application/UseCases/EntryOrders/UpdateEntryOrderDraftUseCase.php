@@ -41,6 +41,11 @@ final class UpdateEntryOrderDraftUseCase
 
             $dropped = $order->updateDraft($troop, $this->factory->nameFor($dto, $troop, $order->getNumber()), $dto->batchNameMode, $destinations);
 
+            if ($dto->hasEmployeeId) {
+                [$employeeId, $snapshot] = $this->factory->resolveAssignee($dto->employeeId, $dto->companyId, $troop->responsable);
+                $order->assign($employeeId, $snapshot);
+            }
+
             $warnings = $dto->confirm ? $this->factory->confirm($order) : $this->factory->draftNameWarnings($order);
 
             if ($dropped !== []) {

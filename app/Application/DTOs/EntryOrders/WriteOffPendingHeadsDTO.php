@@ -14,7 +14,8 @@ final readonly class WriteOffPendingHeadsDTO
         public int $dteId,
         public int $batchId,
         public int $headCount,
-        public string $reason
+        public string $reason,
+        public ?int $completedByEmployeeId = null
     ) {
     }
 
@@ -27,7 +28,10 @@ final readonly class WriteOffPendingHeadsDTO
             dteId: (int) $data['dte_id'],
             batchId: (int) $data['batch_id'],
             headCount: (int) $data['head_count'],
-            reason: trim((string) $data['reason'])
+            reason: trim((string) $data['reason']),
+            completedByEmployeeId: isset($data['completed_by_employee_id']) && $data['completed_by_employee_id'] !== ''
+                ? (int) $data['completed_by_employee_id']
+                : null
         );
     }
 }

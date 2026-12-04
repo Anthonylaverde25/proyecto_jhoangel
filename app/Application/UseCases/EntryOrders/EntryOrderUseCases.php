@@ -31,6 +31,9 @@ final class EntryOrderUseCases
         public readonly FindEntryOrderByCodeUseCase $findByCode,
         public readonly ListEntryOrdersUseCase $list,
         public readonly PeekNextEntryOrderNumberUseCase $peekNextNumber,
+        public readonly AssignEntryOrderUseCase $assign,
+        public readonly BuildEntryOrderWhatsAppShareUseCase $whatsappShare,
+        public readonly RecordEntryOrderWhatsAppNotificationUseCase $recordWhatsAppNotification,
     ) {
     }
 }

@@ -27,7 +27,9 @@ class EloquentCompanyRepository implements ICompanyRepository
         $roleCodes = DB::table('roles')->pluck('code', 'id');
 
         return $user->companies->map(function ($company) use ($roleCodes) {
-            return CompanyMapper::toEntity($company, $roleCodes[$company->pivot?->role_id] ?? null);
+            $employeeId = $company->pivot?->employee_id !== null ? (int) $company->pivot->employee_id : null;
+
+            return CompanyMapper::toEntity($company, $roleCodes[$company->pivot?->role_id] ?? null, $employeeId);
         })->toArray();
     }
 

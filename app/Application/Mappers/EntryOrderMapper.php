@@ -307,6 +307,10 @@ class EntryOrderMapper
             receiptSheets: $receiptSheets,
             destinations: EntryDestinationPlan::of($destinations),
             deviations: $deviations,
+            employeeId: $model->employee_id !== null ? (int) $model->employee_id : null,
+            completedByEmployeeId: $model->completed_by_employee_id !== null ? (int) $model->completed_by_employee_id : null,
+            notifiedEmployeeId: $model->notified_employee_id !== null ? (int) $model->notified_employee_id : null,
+            notifiedAt: $model->notified_at,
             names: [
                 'provider' => $model->relationLoaded('provider') ? $model->provider?->name : null,
                 'provider_cuit' => $model->relationLoaded('provider') ? $model->provider?->cuit : null,
@@ -314,6 +318,9 @@ class EntryOrderMapper
                 'farm_renspa' => $farm?->renspa,
                 'batch' => $model->relationLoaded('batch') ? $model->batch?->name : null,
                 'requested_by' => $model->relationLoaded('requestedByUser') ? $model->requestedByUser?->name : null,
+                'assignee' => $model->relationLoaded('assignee') ? $model->assignee?->fullName() : null,
+                'completed_by' => $model->relationLoaded('completedByEmployee') ? $model->completedByEmployee?->fullName() : null,
+                'notified_employee' => $model->relationLoaded('notifiedEmployee') ? $model->notifiedEmployee?->fullName() : null,
             ]
         );
     }

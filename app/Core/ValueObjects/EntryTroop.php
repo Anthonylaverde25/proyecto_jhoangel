@@ -554,4 +554,33 @@ final readonly class EntryTroop
             }
         }
     }
+
+    /** Returns a copy with an updated text snapshot of the responsible person. */
+    public function withResponsable(?string $responsable): self
+    {
+        $clean = $responsable !== null ? trim($responsable) : '';
+
+        return new self(
+            providerId: $this->providerId,
+            farmId: $this->farmId,
+            auctionNumber: $this->auctionNumber,
+            categories: $this->categories,
+            sexComposition: $this->sexComposition,
+            maleCount: $this->maleCount,
+            femaleCount: $this->femaleCount,
+            condition: $this->condition,
+            ageMinMonths: $this->ageMinMonths,
+            ageMaxMonths: $this->ageMaxMonths,
+            knowsToEat: $this->knowsToEat,
+            tickVaccinated: $this->tickVaccinated,
+            shrinkPercent: $this->shrinkPercent,
+            estimatedWeight: $this->estimatedWeight,
+            minWeight: $this->minWeight,
+            maxWeight: $this->maxWeight,
+            purchaseDate: $this->purchaseDate,
+            responsable: $clean !== '' ? $clean : null,
+            observations: $this->observations,
+            breeds: $this->breeds
+        );
+    }
 }
