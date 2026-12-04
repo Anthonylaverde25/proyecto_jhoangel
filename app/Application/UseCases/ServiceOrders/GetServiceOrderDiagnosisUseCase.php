@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\Services\AiServiceOrderClosingPolicy;
+use App\Application\Services\PostpartumRestOutcome;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\GestationStage;
 use App\Core\Exceptions\ServiceOrderDomainException;
@@ -24,7 +25,8 @@ final class GetServiceOrderDiagnosisUseCase
         private readonly IServiceOrderRepository $serviceOrderRepository,
         private readonly IServiceOrderIncidentRepository $incidentRepository,
         private readonly AiServiceOrderClosingPolicy $aiClosingPolicy,
-        private readonly IServiceOrderInseminationRepository $inseminations
+        private readonly IServiceOrderInseminationRepository $inseminations,
+        private readonly PostpartumRestOutcome $postpartumRest
     ) {
     }
 
@@ -153,6 +155,8 @@ final class GetServiceOrderDiagnosisUseCase
             'sole_bull_id' => $order->getSoleBullId(),
             'summary' => $order->getDiagnosisSummary()->toArray(),
             'pending_if_closed_today' => $pendingIfClosedToday,
+            // Cows rested after calving against cows that were not, at the tacto; null when all were.
+            'postpartum_rest' => $this->postpartumRest->compare($order),
             // Why an AI client (assistant, MCP) cannot close it; null when it can.
             'ai_close_blocker' => $this->aiClosingPolicy->blocker($order, $pendingIfClosedToday),
             'rounds' => $detail['rounds'],

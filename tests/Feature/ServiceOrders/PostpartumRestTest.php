@@ -122,6 +122,75 @@ class PostpartumRestTest extends VeterinaryTestCase
             ->assertJsonPath('order.status', 'APPROVED');
     }
 
+    public function test_the_tacto_compares_rested_cows_with_cows_that_were_not(): void
+    {
+        $rested = $this->cow('PP-RESTED');
+        $short = $this->cow('PP-SHORT');
+        $shortPending = $this->cow('PP-SHORT-PENDING');
+        $this->cow('PP-HEIFER');
+        $this->calved($rested, now()->subDays(150)->toDateString());
+        $this->calved($short, now()->subDays(100)->toDateString());
+        $this->calved($shortPending, now()->subDays(95)->toDateString());
+
+        $orderId = $this->startNinetyDaysAgo();
+
+        // Compressed test data: a calving of this very service, on its first day. It is not the
+        // calving before the service and must not count.
+        CaravanGestation::create([
+            'caravan_id' => $rested->id,
+            'service_order_id' => $orderId,
+            'start_date' => now()->subDays(90)->toDateString(),
+            'is_current' => false,
+            'success' => true,
+            'end_date' => now()->subDays(90)->toDateString(),
+        ]);
+
+        $this->pregnantIn($orderId, $rested);
+        $this->pregnantIn($orderId, $short);
+
+        $comparison = $this->apiAs('GET', "/service-orders/{$orderId}/diagnosis")->assertOk()->json('postpartum_rest');
+
+        $this->assertSame(45, $comparison['rest_days']);
+        $this->assertSame(['cows' => 1, 'diagnosed' => 1, 'pregnant' => 1, 'empty' => 0, 'pending' => 0, 'pregnancy_rate' => 100, 'female_ids' => [$rested->id]], $comparison['rested']);
+        $this->assertSame(2, $comparison['not_rested']['cows']);
+        $this->assertSame(1, $comparison['not_rested']['pregnant']);
+        $this->assertSame(1, $comparison['not_rested']['pending']);
+        $this->assertSame(['PP-SHORT', 'PP-SHORT-PENDING'], array_column($comparison['not_rested']['females'], 'identification'));
+        $this->assertSame([10, 5], array_column($comparison['not_rested']['females'], 'days_since_calving'));
+        $this->assertSame([35, 40], array_column($comparison['not_rested']['females'], 'missing_rest_days'));
+        $this->assertSame(1, $comparison['without_previous_calving']);
+        $this->assertTrue($comparison['small_sample']);
+    }
+
+    public function test_no_comparison_when_every_cow_was_rested(): void
+    {
+        $this->calved($this->cow('PP-RESTED'), now()->subDays(150)->toDateString());
+
+        $orderId = $this->startNinetyDaysAgo();
+
+        $this->assertNull($this->apiAs('GET', "/service-orders/{$orderId}/diagnosis")->assertOk()->json('postpartum_rest'));
+    }
+
+    private function startNinetyDaysAgo(): int
+    {
+        return (int) $this->apiAs('POST', "/batches/{$this->rodeo->id}/start-service", [
+            'male_caravan_ids' => [$this->bullIn('ANTHONY-TORO-TEST-004')->id],
+            'planned_start_date' => now()->subDays(90)->toDateString(),
+            'planned_end_date' => now()->toDateString(),
+            'service_type' => 'single',
+        ])->assertStatus(201)->json('id');
+    }
+
+    private function pregnantIn(int $orderId, Caravan $cow): void
+    {
+        $this->apiAs('POST', "/caravans/{$cow->id}/gestation-diagnosis", [
+            'service_order_id' => $orderId,
+            'is_pregnant' => true,
+            'gestation_stage' => 'head',
+            'diagnosis_date' => now()->subDays(5)->toDateString(),
+        ])->assertStatus(200);
+    }
+
     private function issue(int $endInDays, bool $accept = false, int $startInDays = 0)
     {
         return $this->apiAs('POST', '/service-orders/issue', [

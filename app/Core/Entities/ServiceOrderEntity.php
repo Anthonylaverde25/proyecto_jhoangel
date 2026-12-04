@@ -208,6 +208,24 @@ final class ServiceOrderEntity
             : ServiceOrderDiagnosisSummary::fromFemales($this->femaleExposures, $exposureEndsOn);
     }
 
+    /**
+     * The same tally as getDiagnosisSummary(), over some of the order's females only.
+     *
+     * @param int[] $femaleIds
+     */
+    public function getDiagnosisSummaryFor(array $femaleIds): ServiceOrderDiagnosisSummary
+    {
+        $wanted = array_flip(array_map('intval', $femaleIds));
+        $exposures = array_values(array_filter(
+            $this->femaleExposures,
+            static fn (array $exposure): bool => isset($wanted[(int) $exposure['female_caravan_id']])
+        ));
+
+        return $this->isInsemination()
+            ? ServiceOrderDiagnosisSummary::fromInseminatedFemales($exposures, $this->hadRepasoBulls())
+            : ServiceOrderDiagnosisSummary::fromFemales($exposures);
+    }
+
     public function getServiceMethod(): ServiceMethod
     {
         return $this->serviceMethod;

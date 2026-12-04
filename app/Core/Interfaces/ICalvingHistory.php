@@ -15,4 +15,13 @@ interface ICalvingHistory
      * @return array<int, array{identification: string, last_calving: string}> Only females that calved.
      */
     public function lastCalvings(array $caravanIds): array;
+
+    /**
+     * The last calving of each female on or before a day, leaving out the gestations of one service
+     * order: the calving she had before that service, never one the service itself produced.
+     *
+     * @param int[] $caravanIds
+     * @return array<int, array{identification: string, last_calving: string}> Only females that calved.
+     */
+    public function calvingsBefore(array $caravanIds, string $onOrBefore, int $exceptServiceOrderId): array;
 }

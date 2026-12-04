@@ -14,6 +14,20 @@ final class DatabaseCalvingHistory implements ICalvingHistory
 
     public function lastCalvings(array $caravanIds): array
     {
+        return $this->query($caravanIds, null, null);
+    }
+
+    public function calvingsBefore(array $caravanIds, string $onOrBefore, int $exceptServiceOrderId): array
+    {
+        return $this->query($caravanIds, $onOrBefore, $exceptServiceOrderId);
+    }
+
+    /**
+     * @param int[] $caravanIds
+     * @return array<int, array{identification: string, last_calving: string}>
+     */
+    private function query(array $caravanIds, ?string $onOrBefore, ?int $exceptServiceOrderId): array
+    {
         if ($caravanIds === []) {
             return [];
         }
@@ -26,6 +40,10 @@ final class DatabaseCalvingHistory implements ICalvingHistory
             ->where(static fn (Builder $calved) => $calved
                 ->where('g.success', true)
                 ->orWhere('loss.code', self::STILLBORN_REASON))
+            ->when($onOrBefore !== null, static fn (Builder $q) => $q->whereDate('g.end_date', '<=', $onOrBefore))
+            ->when($exceptServiceOrderId !== null, static fn (Builder $q) => $q->where(static fn (Builder $other) => $other
+                ->whereNull('g.service_order_id')
+                ->orWhere('g.service_order_id', '!=', $exceptServiceOrderId)))
             ->groupBy('c.id', 'c.identification')
             ->selectRaw('c.id, c.identification, MAX(DATE(g.end_date)) as last_calving')
             ->get()

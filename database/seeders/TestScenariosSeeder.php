@@ -59,6 +59,9 @@ class TestScenariosSeeder extends Seeder
             OrderCycleTestCowsSeeder::class,
             // Muertes MORT-* repartidas en el año para la consulta de mortandad (asistente, MCP, WhatsApp).
             MortalityTestSeeder::class,
+            // Servicio SO-2026-951 ya tactado con vacas que entraron con y sin los 45 días de descanso
+            // posparto (DESC-*): la comparación del diagnóstico de la orden.
+            PostpartumRestTestSeeder::class,
         ]);
     }
 }
