@@ -41,7 +41,7 @@ Route::get('/service-orders/bull-locations', [ServiceOrderIssuanceController::cl
 Route::get('/service-orders/busy-bulls', [ServiceOrderIssuanceController::class, 'busyBulls']);
 
 // ─── Servicio (breeding.services) ────────────────────────────────────────────
-Route::middleware('permission:breeding.services.view,breeding.diagnosis.view')->group(function (): void {
+Route::middleware('permission:breeding.services.view,breeding.diagnosis.view,herd.orders.view')->group(function (): void {
     // The tacto tray lists and opens the same orders.
     Route::get('/service-orders/pending-tacto-females', [ServiceOrderIssuanceController::class, 'pendingTactoFemales']);
     // Suggested re-checks of the tacto (empties scanned too early), for the screens and the AI clients.
@@ -124,7 +124,7 @@ Route::middleware('permission:breeding.diagnosis.write')->group(function (): voi
 });
 
 // ─── Parición (breeding.births) ──────────────────────────────────────────────
-Route::middleware('permission:breeding.births.view')->group(function (): void {
+Route::middleware('permission:breeding.births.view,herd.orders.view')->group(function (): void {
     Route::get('/birth-orders', [BirthOrderController::class, 'index']);
     Route::get('/birth-orders/by-code/{code}', [BirthOrderController::class, 'byCode']);
     Route::get('/birth-orders/open-mothers', [BirthOrderController::class, 'openMothers']);
@@ -173,7 +173,7 @@ Route::middleware('permission:breeding.births.write,breeding.weaning.write')->gr
 });
 
 // ─── Destete (breeding.weaning) ──────────────────────────────────────────────
-Route::middleware('permission:breeding.weaning.view')->group(function (): void {
+Route::middleware('permission:breeding.weaning.view,herd.orders.view')->group(function (): void {
     Route::get('/weaning-orders', [WeaningOrderController::class, 'index']);
     Route::get('/weaning-orders/by-code/{code}', [WeaningOrderController::class, 'byCode']);
     Route::get('/weaning-orders/{id}', [WeaningOrderController::class, 'show'])->whereNumber('id');
