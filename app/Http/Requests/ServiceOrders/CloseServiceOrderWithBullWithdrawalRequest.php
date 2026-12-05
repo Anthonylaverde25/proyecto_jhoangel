@@ -22,6 +22,7 @@ class CloseServiceOrderWithBullWithdrawalRequest extends FormRequest
         return [
             'withdrawal_date'                          => 'required|date',
             'observations'                             => 'nullable|string|max:1000',
+            'completed_by_employee_id'                 => ['nullable', 'integer', 'min:1'],
             'default_destination_batch_id'             => 'nullable|integer|exists:batches,id',
             'bull_destinations'                        => 'nullable|array',
             'bull_destinations.*.male_caravan_id'      => 'required_with:bull_destinations|integer|exists:caravans,id',
@@ -49,7 +50,8 @@ class CloseServiceOrderWithBullWithdrawalRequest extends FormRequest
             withdrawalDate: (string) $validated['withdrawal_date'],
             defaultDestinationBatchId: isset($validated['default_destination_batch_id']) ? (int) $validated['default_destination_batch_id'] : null,
             bullDestinations: $destinations,
-            observations: $validated['observations'] ?? null
+            observations: $validated['observations'] ?? null,
+            completedByEmployeeId: isset($validated['completed_by_employee_id']) ? (int) $validated['completed_by_employee_id'] : null
         );
     }
 }

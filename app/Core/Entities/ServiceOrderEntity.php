@@ -62,7 +62,14 @@ final class ServiceOrderEntity
         private ?string $diagnosisCompletedAt = null,
         private ?int $parentServiceOrderId = null,
         private ServiceMethod $serviceMethod = ServiceMethod::NATURAL,
-        private ServiceOrderKind $kind = ServiceOrderKind::ISSUED
+        private ServiceOrderKind $kind = ServiceOrderKind::ISSUED,
+        private ?int $employeeId = null,
+        private ?string $assigneeName = null,
+        private ?int $completedByEmployeeId = null,
+        private ?string $completedByEmployeeName = null,
+        private ?int $notifiedEmployeeId = null,
+        private ?string $notifiedEmployeeName = null,
+        private ?DateTimeInterface $notifiedAt = null
     ) {
         if (empty($this->allMaleCaravanIds)) {
             $this->allMaleCaravanIds = $this->maleCaravanIds;
@@ -531,6 +538,89 @@ final class ServiceOrderEntity
     public function getUpdatedAt(): ?DateTimeInterface
     {
         return $this->updatedAt;
+    }
+
+    public function getEmployeeId(): ?int
+    {
+        return $this->employeeId;
+    }
+
+    public function getAssigneeName(): ?string
+    {
+        return $this->assigneeName;
+    }
+
+    public function getCompletedByEmployeeId(): ?int
+    {
+        return $this->completedByEmployeeId;
+    }
+
+    public function getCompletedByEmployeeName(): ?string
+    {
+        return $this->completedByEmployeeName;
+    }
+
+    public function getNotifiedEmployeeId(): ?int
+    {
+        return $this->notifiedEmployeeId;
+    }
+
+    public function getNotifiedEmployeeName(): ?string
+    {
+        return $this->notifiedEmployeeName;
+    }
+
+    public function getNotifiedAt(): ?DateTimeInterface
+    {
+        return $this->notifiedAt;
+    }
+
+    /** Only firm, still-open orders (in service or awaiting diagnosis) can be shared via WhatsApp. */
+    public function canShareWhatsApp(): bool
+    {
+        return $this->status->isOpen();
+    }
+
+    /**
+     * Assigns, reassigns, or clears (`null`) the responsible employee on an active service order.
+     *
+     * @throws ServiceOrderDomainException
+     */
+    public function assign(?int $employeeId, ?string $employeeName = null): void
+    {
+        if (!$this->status->isActive()) {
+            throw ServiceOrderDomainException::domainError(
+                "La orden {$this->code} está {$this->status->label()}: no se puede cambiar el responsable.",
+                'NOT_ASSIGNABLE'
+            );
+        }
+
+        $this->employeeId = $employeeId;
+        $this->assigneeName = $employeeId !== null ? $employeeName : null;
+    }
+
+    /** Records which staff member completed the service/closure in the field (handover support). */
+    public function recordCompletedBy(?int $employeeId): void
+    {
+        $this->completedByEmployeeId = $employeeId;
+    }
+
+    /**
+     * Records that this firm, still-open service order was communicated via WhatsApp.
+     *
+     * @throws ServiceOrderDomainException
+     */
+    public function recordWhatsAppNotification(int $employeeId, ?DateTimeInterface $at = null): void
+    {
+        if (!$this->canShareWhatsApp()) {
+            throw ServiceOrderDomainException::domainError(
+                "La orden {$this->code} está {$this->status->label()}: sólo se comunican órdenes de servicio abiertas.",
+                'ORDER_NOT_COMMUNICABLE'
+            );
+        }
+
+        $this->notifiedEmployeeId = $employeeId;
+        $this->notifiedAt = $at ?? new DateTimeImmutable();
     }
 
     /**

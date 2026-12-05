@@ -9,6 +9,7 @@ use App\Application\DTOs\ServiceOrders\MarkFemalesNotDiagnosedDTO;
 use App\Application\DTOs\ServiceOrders\StartBatchServiceOrderDTO;
 use App\Application\DTOs\TransferOrders\EmitTransferOrderDTO;
 use App\Application\Services\CaravanBatchRelocation;
+use App\Application\Services\OrderCompletionResolver;
 use App\Application\Services\ServiceBullWithdrawal;
 use App\Application\UseCases\Batches\StartBatchServiceOrderUseCase;
 use App\Application\UseCases\Caravans\RegisterGestationDiagnosisUseCase;
@@ -49,7 +50,8 @@ final class CloseServiceOrderDiagnosisUseCase
         private readonly CaravanBatchRelocation $relocation,
         private readonly StartBatchServiceOrderUseCase $startServiceOrder,
         private readonly CreateTransferOrderUseCase $createTransferOrder,
-        private readonly IServiceOrderInseminationRepository $inseminations
+        private readonly IServiceOrderInseminationRepository $inseminations,
+        private readonly OrderCompletionResolver $completionResolver
     ) {
     }
 
@@ -172,7 +174,14 @@ final class CloseServiceOrderDiagnosisUseCase
 
         // 4. Close.
         $order = $this->loadOrder($dto);
+        $completedBy = $this->completionResolver->resolve(
+            $dto->companyId,
+            $dto->completedByEmployeeId,
+            $dto->userId,
+            $order->getCompletedByEmployeeId() ?? $order->getEmployeeId()
+        );
         $order->closeDiagnosis($closingDate, $dto->observations !== null && trim($dto->observations) !== '' ? "Cierre: {$dto->observations}" : null);
+        $order->recordCompletedBy($completedBy);
         $closed = $this->serviceOrderRepository->save(
             $order,
             (int) $dto->userId,
@@ -275,7 +284,8 @@ final class CloseServiceOrderDiagnosisUseCase
             isControlledService: $parent->isControlledService(),
             femaleSireAssignments: $assignments,
             observations: "Continuación de la orden {$parent->getCode()}: los toros siguen con los vientres no preñados.",
-            parentServiceOrderId: (int) $parent->getId()
+            parentServiceOrderId: (int) $parent->getId(),
+            employeeId: $parent->getEmployeeId()
         ));
     }
 

@@ -67,7 +67,8 @@ final class RegisterWeaningUseCase
                     Dest01SubmissionDTO::ORIGIN_REGISTRATION,
                     $dto->requestedByUserId,
                     $fieldDataByCaravanId,
-                    weighingIncident: $weighingIncident
+                    weighingIncident: $weighingIncident,
+                    completedByEmployeeId: $dto->completedByEmployeeId
                 ));
 
                 $orders[] = $this->repository->findById((int) $order->getId(), $dto->companyId)

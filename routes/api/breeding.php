@@ -88,6 +88,11 @@ Route::middleware('permission:breeding.services.write')->group(function (): void
     Route::post('/work-templates/lser-01/process', ProcessLser01Controller::class)->middleware('dry.run');
 });
 
+Route::middleware('permission:breeding.services.write,breeding.diagnosis.write,herd.orders.execute')->group(function (): void {
+    Route::patch('/service-orders/{id}/assignee', [ServiceOrderController::class, 'assign'])->whereNumber('id');
+    Route::post('/service-orders/{id}/whatsapp-notified', [ServiceOrderController::class, 'recordWhatsAppNotification'])->whereNumber('id');
+});
+
 Route::post('/service-orders/{id}/inseminations/{inseminationId}/void', [ServiceOrderInseminationController::class, 'void'])
     ->whereNumber(['id', 'inseminationId'])
     ->middleware('permission:breeding.services.void');
@@ -149,6 +154,12 @@ Route::middleware('permission:breeding.births.write')->group(function (): void {
     Route::post('/work-templates/par-01/order', ObtainPar01OrderController::class);
 });
 
+Route::middleware('permission:breeding.births.write,herd.orders.execute')->group(function (): void {
+    Route::patch('/birth-orders/{id}/assignee', [BirthOrderController::class, 'assign'])->whereNumber('id');
+    Route::get('/birth-orders/{id}/whatsapp-share', [BirthOrderController::class, 'whatsappShare'])->whereNumber('id');
+    Route::post('/birth-orders/{id}/whatsapp-notified', [BirthOrderController::class, 'recordWhatsAppNotification'])->whereNumber('id');
+});
+
 // ─── Pesadas de nacimiento y destete ──────────────────────────────────────────
 Route::middleware('permission:breeding.births.view,breeding.weaning.view')->group(function (): void {
     // Calves born or weaned without weight that are still in time, and the problems raised.
@@ -177,6 +188,9 @@ Route::middleware('permission:breeding.weaning.write')->group(function (): void 
     Route::post('/weaning-orders/ai-register', [WeaningOrderAiController::class, 'register']);
     Route::post('/weaning-orders/ai-execute', [WeaningOrderAiController::class, 'execute']);
     Route::put('/weaning-orders/{id}', [WeaningOrderController::class, 'update'])->whereNumber('id');
+    Route::patch('/weaning-orders/{id}/assignee', [WeaningOrderController::class, 'assign'])->whereNumber('id');
+    Route::get('/weaning-orders/{id}/whatsapp-share', [WeaningOrderController::class, 'whatsappShare'])->whereNumber('id');
+    Route::post('/weaning-orders/{id}/whatsapp-notified', [WeaningOrderController::class, 'recordWhatsAppNotification'])->whereNumber('id');
     Route::post('/weaning-orders/{id}/issue', [WeaningOrderController::class, 'issue'])->whereNumber('id');
     Route::post('/weaning-orders/{id}/printed', [WeaningOrderController::class, 'printed'])->whereNumber('id');
     Route::post('/weaning-orders/{id}/execute', [WeaningOrderController::class, 'execute'])->whereNumber('id');

@@ -18,6 +18,9 @@ final class WeaningOrderUseCases
         public readonly CancelWeaningOrderUseCase $cancel,
         public readonly ExecuteWeaningOrderUseCase $execute,
         public readonly RegisterWeaningUseCase $register,
+        public readonly AssignWeaningOrderUseCase $assign,
+        public readonly BuildWeaningOrderWhatsAppShareUseCase $whatsappShare,
+        public readonly RecordWeaningOrderWhatsAppNotificationUseCase $recordWhatsAppNotification,
     ) {
     }
 }

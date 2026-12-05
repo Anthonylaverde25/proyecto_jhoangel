@@ -76,7 +76,8 @@ final class RegisterBirthsUseCase
                     $dto->requestedByUserId,
                     $dto->periodStart,
                     $dto->responsable,
-                    $dto->observations
+                    $dto->observations,
+                    $dto->employeeId
                 );
                 $code = $order->getCode();
 
@@ -144,7 +145,8 @@ final class RegisterBirthsUseCase
             $created ? Par01SubmissionDTO::ORIGIN_REGISTRATION : Par01SubmissionDTO::ORIGIN_SCREEN,
             $dto->requestedByUserId,
             array_intersect_key($fieldDataByMotherId, array_flip($motherIds)),
-            weighingIncident: $weighingIncident
+            weighingIncident: $weighingIncident,
+            completedByEmployeeId: $dto->completedByEmployeeId
         ));
 
         return ['order' => $this->reload($order, $dto->companyId), 'result' => $result, 'created' => $created];

@@ -37,6 +37,8 @@ class RegisterBatchWeighingRequest extends FormRequest
                 'prohibited_unless:shrunk_condition,' . ShrunkCondition::CALCULATED->value,
             ],
             'responsable' => ['nullable', 'string', 'max:255'],
+            'employee_id' => ['nullable', 'integer', 'min:1'],
+            'completed_by_employee_id' => ['nullable', 'integer', 'min:1'],
             'observations' => ['nullable', 'string', 'max:2000'],
             'entry' => ['required', Rule::in([BatchWeighingEntry::LOADS->value, BatchWeighingEntry::BY_CATEGORY->value])],
             'averages' => ['required_if:entry,BY_CATEGORY', 'prohibited_unless:entry,BY_CATEGORY', 'array', 'min:1', 'max:50'],

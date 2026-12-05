@@ -10,6 +10,7 @@ use App\Core\Enums\AnimalSex;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IBatchRepository;
+use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Services\BullServiceFitnessPolicy;
@@ -25,7 +26,8 @@ final class CreateServiceOrderUseCase
         private readonly BullServiceFitnessPolicy $fitnessPolicy,
         private readonly ServiceStartPolicy $startPolicy,
         private readonly ServiceOrderCodeGenerator $codeGenerator,
-        private readonly ICaravanRepository $caravanRepository
+        private readonly ICaravanRepository $caravanRepository,
+        private readonly IEmployeeRepository $employees
     ) {
     }
 
@@ -34,6 +36,10 @@ final class CreateServiceOrderUseCase
      */
     public function __invoke(CreateServiceOrderDTO $dto): ServiceOrderEntity
     {
+        if ($dto->employeeId !== null && $this->employees->findForCompany($dto->employeeId, $dto->companyId) === null) {
+            throw ServiceOrderDomainException::domainError('El responsable seleccionado no pertenece a esta empresa.', 'EMPLOYEE_NOT_FOUND');
+        }
+
         // 0. The batch must be an own Cría batch without another active service, and the
         // females must already be in it: approving the order only brings the bulls in.
         $targetBatch = $this->batchRepository->findById($dto->batchId);
@@ -149,7 +155,8 @@ final class CreateServiceOrderUseCase
                 femaleCaravanIds: $femaleCaravanIds,
                 serviceType: $dto->serviceType,
                 isControlledService: $dto->isControlledService,
-                femaleSireAssignments: $dto->femaleSireAssignments
+                femaleSireAssignments: $dto->femaleSireAssignments,
+                employeeId: $dto->employeeId
             );
 
             $saved = $this->repository->save($entity, $dto->requestedByUserId);

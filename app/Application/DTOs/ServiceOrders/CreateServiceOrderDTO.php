@@ -22,7 +22,8 @@ final readonly class CreateServiceOrderDTO
         public array $femaleCaravanIds = [],
         public string $serviceType = 'single',
         public bool $isControlledService = false,
-        public array $femaleSireAssignments = []
+        public array $femaleSireAssignments = [],
+        public ?int $employeeId = null
     ) {
     }
 
@@ -39,7 +40,8 @@ final readonly class CreateServiceOrderDTO
             (array) ($data['female_caravan_ids'] ?? []),
             (string) ($data['service_type'] ?? 'single'),
             (bool) ($data['is_controlled_service'] ?? false),
-            (array) ($data['female_sire_assignments'] ?? [])
+            (array) ($data['female_sire_assignments'] ?? []),
+            isset($data['employee_id']) ? (int) $data['employee_id'] : null
         );
     }
 }

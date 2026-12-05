@@ -75,7 +75,8 @@ class ServiceOrderMapper
                     (int) $h->action_user_id,
                     $h->action_reason,
                     $h->action_metadata,
-                    $h->created_at
+                    $h->created_at,
+                    $h->relationLoaded('actionUser') ? $h->actionUser?->name : null
                 );
             }
         }
@@ -173,7 +174,14 @@ class ServiceOrderMapper
             diagnosisCompletedAt: self::dateOrNull($model->diagnosis_completed_at),
             parentServiceOrderId: $model->parent_service_order_id !== null ? (int) $model->parent_service_order_id : null,
             serviceMethod: ServiceMethod::tryFrom((string) ($model->service_method ?? '')) ?? ServiceMethod::NATURAL,
-            kind: ServiceOrderKind::tryFrom((string) ($model->kind ?? '')) ?? ServiceOrderKind::ISSUED
+            kind: ServiceOrderKind::tryFrom((string) ($model->kind ?? '')) ?? ServiceOrderKind::ISSUED,
+            employeeId: $model->employee_id !== null ? (int) $model->employee_id : null,
+            assigneeName: $model->relationLoaded('assignee') ? $model->assignee?->fullName() : null,
+            completedByEmployeeId: $model->completed_by_employee_id !== null ? (int) $model->completed_by_employee_id : null,
+            completedByEmployeeName: $model->relationLoaded('completedByEmployee') ? $model->completedByEmployee?->fullName() : null,
+            notifiedEmployeeId: $model->notified_employee_id !== null ? (int) $model->notified_employee_id : null,
+            notifiedEmployeeName: $model->relationLoaded('notifiedEmployee') ? $model->notifiedEmployee?->fullName() : null,
+            notifiedAt: $model->notified_at
         );
 
     }
@@ -189,6 +197,10 @@ class ServiceOrderMapper
         $model->code = $entity->getCode();
         $model->status = $entity->getStatus()->value;
         $model->requested_by_user_id = $entity->getRequestedByUserId();
+        $model->employee_id = $entity->getEmployeeId();
+        $model->completed_by_employee_id = $entity->getCompletedByEmployeeId();
+        $model->notified_employee_id = $entity->getNotifiedEmployeeId();
+        $model->notified_at = $entity->getNotifiedAt();
         $model->reviewed_by_user_id = $entity->getReviewedByUserId();
         $model->approved_by_user_id = $entity->getApprovedByUserId();
         $model->reviewed_at = $entity->getReviewedAt();

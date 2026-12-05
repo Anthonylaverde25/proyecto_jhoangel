@@ -14,10 +14,21 @@ use App\Models\WeighingOrderCategoryAverage;
 use App\Models\WeighingOrderGroup;
 use App\Models\WeighingOrderHistory;
 use App\Models\WeighingType;
+use Illuminate\Support\Facades\DB;
 
 class EloquentWeighingOrderRepository implements IWeighingOrderRepository
 {
-    private const RELATIONS = ['weighingType', 'batch', 'groups.category', 'categoryAverages.category', 'animals.caravan'];
+    private const RELATIONS = [
+        'weighingType',
+        'batch',
+        'assignee',
+        'completedByEmployee',
+        'notifiedEmployee',
+        'groups.category',
+        'categoryAverages.category',
+        'animals.caravan',
+        'histories.user',
+    ];
 
     public function create(WeighingOrderEntity $order, ?int $userId): WeighingOrderEntity
     {
@@ -41,6 +52,10 @@ class EloquentWeighingOrderRepository implements IWeighingOrderRepository
             'weighing_time' => $order->getWeighingTime(),
             'planned_head_count' => $order->getPlannedHeadCount(),
             'requested_by_user_id' => $order->getRequestedByUserId(),
+            'employee_id' => $order->getEmployeeId(),
+            'completed_by_employee_id' => $order->getCompletedByEmployeeId(),
+            'notified_employee_id' => $order->getNotifiedEmployeeId(),
+            'notified_at' => $order->getNotifiedAt(),
             'emitted_at' => $order->getEmittedAt(),
             'first_executed_at' => $order->getFirstExecutedAt(),
             'closed_at' => $order->getClosedAt(),
@@ -95,6 +110,49 @@ class EloquentWeighingOrderRepository implements IWeighingOrderRepository
         $order->assignId((int) $model->id);
 
         return $order;
+    }
+
+    public function save(
+        WeighingOrderEntity $order,
+        ?int $userId,
+        ?string $notes = null,
+        ?array $metadata = null
+    ): WeighingOrderEntity {
+        $id = DB::transaction(function () use ($order, $userId, $notes, $metadata): int {
+            $model = WeighingOrder::where('company_id', $order->getCompanyId())
+                ->findOrFail($order->getId());
+            $oldStatus = (string) $model->status;
+
+            $model->fill([
+                'status' => $order->getStatus()->value,
+                'employee_id' => $order->getEmployeeId(),
+                'completed_by_employee_id' => $order->getCompletedByEmployeeId(),
+                'notified_employee_id' => $order->getNotifiedEmployeeId(),
+                'notified_at' => $order->getNotifiedAt(),
+                'responsable' => $order->getResponsable(),
+                'emitted_at' => $order->getEmittedAt(),
+                'first_executed_at' => $order->getFirstExecutedAt(),
+                'closed_at' => $order->getClosedAt(),
+            ]);
+            $model->save();
+
+            if ($oldStatus !== $model->status || $notes !== null || $metadata !== null) {
+                WeighingOrderHistory::create([
+                    'company_id' => $model->company_id,
+                    'weighing_order_id' => $model->id,
+                    'from_status' => $oldStatus,
+                    'to_status' => $model->status,
+                    'user_id' => $userId,
+                    'notes' => $notes,
+                    'action_metadata' => $metadata,
+                ]);
+            }
+
+            return (int) $model->id;
+        });
+
+        return $this->findById($id, $order->getCompanyId())
+            ?? throw new \RuntimeException('The weighing order could not be read back after saving.');
     }
 
     public function saveAnimalLines(WeighingOrderEntity $order): void

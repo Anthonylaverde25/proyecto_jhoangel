@@ -69,7 +69,14 @@ final class WeaningOrderEntity
         private readonly array $history = [],
         private readonly ?DateTimeInterface $createdAt = null,
         private readonly ?string $destinationActivityName = null,
-        private readonly ?string $requestedByUserName = null
+        private readonly ?string $requestedByUserName = null,
+        private ?int $employeeId = null,
+        private ?int $completedByEmployeeId = null,
+        private ?int $notifiedEmployeeId = null,
+        private ?DateTimeInterface $notifiedAt = null,
+        private readonly ?string $assigneeName = null,
+        private readonly ?string $completedByEmployeeName = null,
+        private readonly ?string $notifiedEmployeeName = null
     ) {
     }
 
@@ -95,7 +102,8 @@ final class WeaningOrderEntity
         ?string $responsable,
         ?string $observations,
         array $destinations,
-        array $animals
+        array $animals,
+        ?int $employeeId = null
     ): self {
         self::assertRoster($destinationMode, $destinations, $animals);
         self::assertCategoryTargets($categoryMode, $animals);
@@ -117,7 +125,8 @@ final class WeaningOrderEntity
             responsable: $responsable,
             observations: $observations,
             destinations: $destinations,
-            animals: $animals
+            animals: $animals,
+            employeeId: $employeeId
         );
     }
 
@@ -138,7 +147,9 @@ final class WeaningOrderEntity
         ?string $responsable,
         ?string $observations,
         array $destinations,
-        array $animals
+        array $animals,
+        ?int $employeeId = null,
+        bool $updateResponsibility = false
     ): void {
         if (!$this->status->isEditable()) {
             throw WeaningOrderDomainException::domainError(
@@ -155,12 +166,63 @@ final class WeaningOrderEntity
         $this->categoryMode = $categoryMode;
         $this->weaningType = $weaningType;
         $this->weaningDate = $weaningDate;
+        if ($updateResponsibility) {
+            $this->employeeId = $employeeId;
+        }
         $this->responsable = $responsable;
         $this->observations = $observations;
         $this->destinations = $destinations;
         $this->animals = $animals;
         $this->plannedHeadCount = count($animals);
         $this->rosterReplaced = true;
+    }
+
+    /**
+     * Assigns, reassigns, or clears (`null`) the responsible employee on an active (draft or open) order.
+     *
+     * @throws WeaningOrderDomainException
+     */
+    public function assign(?int $employeeId, ?string $employeeName = null): void
+    {
+        if (!$this->status->isActive()) {
+            throw WeaningOrderDomainException::domainError(
+                "La orden {$this->code} está {$this->status->label()}: no se puede cambiar el responsable.",
+                'NOT_ASSIGNABLE'
+            );
+        }
+
+        $this->employeeId = $employeeId;
+        $this->responsable = $employeeId !== null ? $employeeName : null;
+    }
+
+    /** Records which staff member completed the order in the field (handover support). */
+    public function recordCompletedBy(?int $employeeId): void
+    {
+        $this->completedByEmployeeId = $employeeId;
+    }
+
+    /**
+     * Records that this firm, still-open weaning order was communicated via WhatsApp.
+     *
+     * @throws WeaningOrderDomainException
+     */
+    public function recordWhatsAppNotification(int $employeeId, ?DateTimeInterface $at = null): void
+    {
+        if (!$this->canShareWhatsApp()) {
+            throw WeaningOrderDomainException::domainError(
+                "La orden {$this->code} está {$this->status->label()}: sólo se comunican órdenes emitidas abiertas.",
+                'ORDER_NOT_COMMUNICABLE'
+            );
+        }
+
+        $this->notifiedEmployeeId = $employeeId;
+        $this->notifiedAt = $at ?? new DateTimeImmutable();
+    }
+
+    /** Only firm, still-open orders (ISSUED or PARTIAL) can be communicated via WhatsApp; never drafts. */
+    public function canShareWhatsApp(): bool
+    {
+        return $this->status->isOpen();
     }
 
     /**
@@ -692,5 +754,40 @@ final class WeaningOrderEntity
     public function getRequestedByUserName(): ?string
     {
         return $this->requestedByUserName;
+    }
+
+    public function getEmployeeId(): ?int
+    {
+        return $this->employeeId;
+    }
+
+    public function getCompletedByEmployeeId(): ?int
+    {
+        return $this->completedByEmployeeId;
+    }
+
+    public function getNotifiedEmployeeId(): ?int
+    {
+        return $this->notifiedEmployeeId;
+    }
+
+    public function getNotifiedAt(): ?DateTimeInterface
+    {
+        return $this->notifiedAt;
+    }
+
+    public function getAssigneeName(): ?string
+    {
+        return $this->assigneeName;
+    }
+
+    public function getCompletedByEmployeeName(): ?string
+    {
+        return $this->completedByEmployeeName;
+    }
+
+    public function getNotifiedEmployeeName(): ?string
+    {
+        return $this->notifiedEmployeeName;
     }
 }

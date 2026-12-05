@@ -97,6 +97,7 @@ final class PlanServiceOrderUseCase
                 'planned_start_date'    => $dto->startDate,
                 'planned_end_date'      => $dto->endDate,
                 'requested_by_user_id'  => $dto->userId,
+                'employee_id'           => $dto->employeeId,
                 'observations'          => $dto->observations,
             ],
             $femaleIds,

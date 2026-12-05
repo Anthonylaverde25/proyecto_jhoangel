@@ -14,7 +14,9 @@ class WeighingOrder extends Model
         'company_id', 'code', 'status', 'kind', 'mode', 'weighing_type_id', 'batch_id',
         'batch_entry', 'declared_head_count', 'declared_average_weight',
         'shrunk_condition', 'shrink_pct', 'weighing_date', 'weighing_time', 'planned_head_count',
-        'requested_by_user_id', 'emitted_at', 'printed_at', 'first_executed_at', 'closed_at',
+        'requested_by_user_id', 'employee_id', 'completed_by_employee_id',
+        'notified_employee_id', 'notified_at',
+        'emitted_at', 'printed_at', 'first_executed_at', 'closed_at',
         'responsable', 'observations', 'closing_reason',
     ];
 
@@ -28,11 +30,30 @@ class WeighingOrder extends Model
         'weighing_date' => 'date',
         'planned_head_count' => 'integer',
         'requested_by_user_id' => 'integer',
+        'employee_id' => 'integer',
+        'completed_by_employee_id' => 'integer',
+        'notified_employee_id' => 'integer',
+        'notified_at' => 'datetime',
         'emitted_at' => 'datetime',
         'printed_at' => 'datetime',
         'first_executed_at' => 'datetime',
         'closed_at' => 'datetime',
     ];
+
+    public function assignee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'employee_id')->withoutGlobalScopes();
+    }
+
+    public function completedByEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'completed_by_employee_id')->withoutGlobalScopes();
+    }
+
+    public function notifiedEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'notified_employee_id')->withoutGlobalScopes();
+    }
 
     public function weighingType(): BelongsTo
     {

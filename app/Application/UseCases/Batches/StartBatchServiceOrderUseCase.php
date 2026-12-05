@@ -16,6 +16,7 @@ use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
+use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\BatchWeightService;
 use App\Core\Services\BullServiceFitnessPolicy;
@@ -52,7 +53,8 @@ final class StartBatchServiceOrderUseCase
         private readonly PlannedSemenGuard $plannedSemenGuard,
         private readonly PendingTactoFemales $pendingTacto,
         private readonly BullPresenceGuard $bullPresence,
-        private readonly PostpartumRestReview $postpartumRest
+        private readonly PostpartumRestReview $postpartumRest,
+        private readonly IEmployeeRepository $employees
     ) {
     }
 
@@ -61,6 +63,10 @@ final class StartBatchServiceOrderUseCase
      */
     public function __invoke(StartBatchServiceOrderDTO $dto): ServiceOrderEntity
     {
+        if ($dto->employeeId !== null && $this->employees->findForCompany($dto->employeeId, $dto->companyId) === null) {
+            throw ServiceOrderDomainException::domainError('El responsable seleccionado no pertenece a esta empresa.', 'EMPLOYEE_NOT_FOUND');
+        }
+
         // 1. The batch: own, Cría, without another active service.
         $batch = $this->batchRepository->findById($dto->batchId);
         if ($batch === null) {
@@ -183,6 +189,7 @@ final class StartBatchServiceOrderUseCase
                         'code'                    => $this->codeGenerator->next($dto->companyId, $dto->plannedStartDate),
                         'planned_start_date'      => $dto->plannedStartDate,
                         'requested_by_user_id'    => $dto->userId,
+                        'employee_id'             => $dto->employeeId,
                     ]);
                 $orderCode = (string) $order->code;
 

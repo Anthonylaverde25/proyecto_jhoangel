@@ -4,21 +4,22 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\ServiceOrders;
 
+use App\Application\Services\OrderWhatsAppRecipientResolver;
+use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
-use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\ServiceOrderWhatsAppMessageBuilder;
-use App\Core\Services\WhatsAppPhoneNormalizer;
 
 /**
- * Resolves a service order and a company staff member to build a WhatsApp message and deep link
- * without exposing the staff directory's phone numbers in open selectors.
+ * Resolves a firm, still-open service order and a company staff member to build a WhatsApp message
+ * and deep link without exposing the staff directory's phone numbers in open selectors.
+ * Drafts, planned, closed, rejected, and voided orders cannot be communicated.
  */
 final class BuildServiceOrderWhatsAppShareUseCase
 {
     public function __construct(
         private readonly IServiceOrderRepository $serviceOrders,
-        private readonly IEmployeeRepository $employees,
+        private readonly OrderWhatsAppRecipientResolver $recipientResolver,
         private readonly ServiceOrderWhatsAppMessageBuilder $messageBuilder
     ) {
     }
@@ -37,37 +38,49 @@ final class BuildServiceOrderWhatsAppShareUseCase
      *
      * @throws ServiceOrderDomainException
      */
-    public function __invoke(int $orderId, int $employeeId, int $companyId): ?array
+    public function __invoke(int $orderId, ?int $employeeId, int $companyId): ?array
     {
         $order = $this->serviceOrders->findWhatsAppShareContext($orderId, $companyId);
         if ($order === null) {
             return null;
         }
 
-        $employee = $this->employees->findForCompany($employeeId, $companyId);
-        if ($employee === null) {
-            throw ServiceOrderDomainException::domainError('El miembro del personal seleccionado no pertenece a la empresa.');
-        }
+        $status = ServiceOrderStatus::tryFrom((string) $order['status']);
+        if ($status === null || !$status->isOpen()) {
+            $statusLabel = $status?->label() ?? (string) $order['status'];
 
-        $whatsappPhone = WhatsAppPhoneNormalizer::normalize($employee->phone);
-        if ($whatsappPhone === null) {
             throw ServiceOrderDomainException::domainError(
-                'El miembro del personal seleccionado no tiene un número de teléfono válido para WhatsApp.'
+                "La orden {$order['code']} está {$statusLabel}: sólo se comunican órdenes de servicio abiertas.",
+                'ORDER_NOT_COMMUNICABLE'
             );
         }
 
-        $message = $this->messageBuilder->build($order, $employee->firstName);
-        $whatsappUrl = 'https://api.whatsapp.com/send?phone=' . $whatsappPhone . '&text=' . rawurlencode($message);
+        $targetEmployeeId = $employeeId ?? ($order['employee_id'] ?? null);
+        if ($targetEmployeeId === null) {
+            throw ServiceOrderDomainException::domainError(
+                'Elegí un miembro del personal para enviar la orden por WhatsApp.',
+                'EMPLOYEE_REQUIRED'
+            );
+        }
+
+        try {
+            $recipient = $this->recipientResolver->resolve($targetEmployeeId, $companyId);
+        } catch (\DomainException $e) {
+            throw ServiceOrderDomainException::domainError($e->getMessage(), 'INVALID_RECIPIENT');
+        }
+
+        $message = $this->messageBuilder->build($order, $recipient['employee']->firstName);
+        $whatsappUrl = 'https://api.whatsapp.com/send?phone=' . $recipient['whatsapp_phone'] . '&text=' . rawurlencode($message);
 
         return [
             'order_id' => $order['id'],
             'order_code' => $order['code'],
             'employee' => [
-                'id' => $employee->id,
-                'name' => trim($employee->firstName . ' ' . $employee->lastName),
-                'phone' => $employee->phone,
+                'id' => $recipient['employee']->id,
+                'name' => $recipient['name'],
+                'phone' => $recipient['employee']->phone,
             ],
-            'whatsapp_phone' => $whatsappPhone,
+            'whatsapp_phone' => $recipient['whatsapp_phone'],
             'message' => $message,
             'whatsapp_url' => $whatsappUrl,
         ];

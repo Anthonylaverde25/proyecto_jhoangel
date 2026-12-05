@@ -10,6 +10,7 @@ use App\Core\Entities\BirthOrderEntity;
 use App\Core\Enums\TransferOrderKind;
 use App\Core\Exceptions\BirthOrderDomainException;
 use App\Core\Interfaces\IBirthOrderRepository;
+use App\Core\Interfaces\IEmployeeRepository;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
@@ -26,7 +27,8 @@ final class BirthOrderFactory
     public function __construct(
         private readonly IBirthOrderRepository $repository,
         private readonly BirthOrderRosterBuilder $roster,
-        private readonly BirthOrderCodeGenerator $codeGenerator
+        private readonly BirthOrderCodeGenerator $codeGenerator,
+        private readonly IEmployeeRepository $employees
     ) {
     }
 
@@ -53,9 +55,21 @@ final class BirthOrderFactory
             );
         }
 
+        $responsable = $dto->responsable;
+        if ($dto->employeeId !== null) {
+            $employee = $this->employees->findForCompany($dto->employeeId, $dto->companyId);
+            if ($employee === null) {
+                throw BirthOrderDomainException::domainError(
+                    'El responsable no es un empleado de esta empresa.',
+                    'EMPLOYEE_NOT_FOUND'
+                );
+            }
+            $responsable = trim($employee->firstName . ' ' . $employee->lastName);
+        }
+
         for ($attempt = 1; ; $attempt++) {
             try {
-                return DB::transaction(function () use ($dto, $animals, $kind, $reason): BirthOrderEntity {
+                return DB::transaction(function () use ($dto, $animals, $kind, $reason, $responsable): BirthOrderEntity {
                     $order = BirthOrderEntity::create(
                         issued: $dto->issue,
                         companyId: $dto->companyId,
@@ -64,9 +78,10 @@ final class BirthOrderFactory
                         periodStart: $dto->periodStart,
                         periodEnd: $dto->periodEnd,
                         requestedByUserId: $dto->requestedByUserId,
-                        responsable: $dto->responsable,
+                        responsable: $responsable,
                         observations: $dto->observations,
-                        animals: $animals
+                        animals: $animals,
+                        employeeId: $dto->employeeId
                     );
 
                     return $this->repository->save($order, $dto->requestedByUserId, $reason);

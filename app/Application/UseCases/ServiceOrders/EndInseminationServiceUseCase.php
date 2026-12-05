@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\ServiceOrders;
 
+use App\Application\Services\OrderCompletionResolver;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\NotInseminatedReason;
+use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IServiceOrderInseminationRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
@@ -21,6 +23,7 @@ final class EndInseminationServiceUseCase
     public function __construct(
         private readonly IServiceOrderRepository $orders,
         private readonly IServiceOrderInseminationRepository $inseminations,
+        private readonly OrderCompletionResolver $completionResolver,
     ) {
     }
 
@@ -29,15 +32,34 @@ final class EndInseminationServiceUseCase
      *
      * @throws ServiceOrderDomainException
      */
-    public function __invoke(int $orderId, int $companyId, int $userId, string $endDate, array $reasons = [], ?string $observations = null): ServiceOrderEntity
-    {
+    public function __invoke(
+        int $orderId,
+        int $companyId,
+        int $userId,
+        string $endDate,
+        array $reasons = [],
+        ?string $observations = null,
+        ?int $completedByEmployeeId = null
+    ): ServiceOrderEntity {
         $order = $this->orders->findById($orderId, $companyId)
             ?? throw ServiceOrderDomainException::domainError('La orden de servicio no existe.');
         if (substr($endDate, 0, 10) > now()->toDateString()) {
             throw ServiceOrderDomainException::domainError('La fecha de fin no puede ser futura.');
         }
 
+        try {
+            $completedBy = $this->completionResolver->resolve(
+                $companyId,
+                $completedByEmployeeId,
+                $userId,
+                $order->getEmployeeId()
+            );
+        } catch (DomainException $e) {
+            throw ServiceOrderDomainException::domainError($e->getMessage(), 'EMPLOYEE_NOT_FOUND');
+        }
+
         $order->endService($endDate, $observations);
+        $order->recordCompletedBy($completedBy);
 
         return DB::transaction(function () use ($order, $userId, $reasons): ServiceOrderEntity {
             $this->inseminations->setNotInseminatedReasons((int) $order->getId(), self::notInseminatedOnly($order, $reasons));

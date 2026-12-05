@@ -6,6 +6,7 @@ namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\DTOs\ServiceOrders\RegisterServiceOrdersDTO;
 use App\Application\Services\BullPresenceGuard;
+use App\Application\Services\OrderCompletionResolver;
 use App\Application\Services\RegisteredBullStayRecorder;
 use App\Application\Services\Stock\FieldErrorBag;
 use App\Core\Entities\ServiceOrderEntity;
@@ -16,6 +17,7 @@ use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Exceptions\ServiceOrderSheetException;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
+use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\ServiceOrderCodeGenerator;
 use App\Core\Services\ServiceStartPolicy;
@@ -38,7 +40,9 @@ final class RegisterServiceOrdersUseCase
         private readonly ServiceOrderCodeGenerator $codeGenerator,
         private readonly RegisteredBullStayRecorder $bullStays,
         private readonly BullPresenceGuard $bullPresence,
-        private readonly ICaravanRepository $caravans
+        private readonly ICaravanRepository $caravans,
+        private readonly IEmployeeRepository $employees,
+        private readonly OrderCompletionResolver $completionResolver
     ) {
     }
 
@@ -72,6 +76,12 @@ final class RegisterServiceOrdersUseCase
     {
         $natural = $dto->serviceMethod->needsBulls();
         $code = $this->codeGenerator->next($dto->companyId, $dto->startDate);
+        $completedBy = $this->completionResolver->resolve(
+            $dto->companyId,
+            $dto->completedByEmployeeId,
+            $dto->userId,
+            $dto->employeeId
+        );
 
         $orderId = $this->orders->createRegistered(
             [
@@ -87,6 +97,8 @@ final class RegisterServiceOrdersUseCase
                 'actual_start_date'     => $dto->startDate,
                 'actual_end_date'       => $dto->endDate,
                 'requested_by_user_id'  => $dto->userId,
+                'employee_id'           => $dto->employeeId,
+                'completed_by_employee_id' => $completedBy,
                 'approved_by_user_id'   => $dto->userId,
                 'approved_at'           => now(),
                 'executed_at'           => now(),
@@ -120,6 +132,12 @@ final class RegisterServiceOrdersUseCase
         }
         if ($dto->startDate > $dto->endDate) {
             $errors->add('start_date', 'La fecha de inicio no puede ser posterior a la de fin.');
+        }
+        if ($dto->employeeId !== null && $this->employees->findForCompany($dto->employeeId, $dto->companyId) === null) {
+            $errors->add('employee_id', 'El responsable seleccionado no pertenece a esta empresa.');
+        }
+        if ($dto->completedByEmployeeId !== null && $this->employees->findForCompany($dto->completedByEmployeeId, $dto->companyId) === null) {
+            $errors->add('completed_by_employee_id', 'El operario seleccionado no pertenece a esta empresa.');
         }
         $errors->throwIfAny(ServiceOrderSheetException::class);
 

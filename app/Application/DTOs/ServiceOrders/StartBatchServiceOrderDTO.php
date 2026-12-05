@@ -34,7 +34,8 @@ final class StartBatchServiceOrderDTO
         /** The planned order this start fulfils: it keeps its code instead of taking a new one. */
         public readonly ?int $plannedOrderId = null,
         /** The user includes the females that would not rest enough after calving before the service ends. */
-        public readonly bool $acceptNotRested = false
+        public readonly bool $acceptNotRested = false,
+        public readonly ?int $employeeId = null
     ) {
     }
 
@@ -62,7 +63,8 @@ final class StartBatchServiceOrderDTO
             observations: isset($data['observations']) ? (string) $data['observations'] : null,
             serviceMethod: ServiceMethod::tryFrom((string) ($data['service_method'] ?? '')) ?? ServiceMethod::NATURAL,
             plannedSemen: self::plannedSemen((array) ($data['planned_semen'] ?? [])),
-            acceptNotRested: (bool) ($data['accept_not_rested'] ?? false)
+            acceptNotRested: (bool) ($data['accept_not_rested'] ?? false),
+            employeeId: isset($data['employee_id']) ? (int) $data['employee_id'] : null
         );
     }
 

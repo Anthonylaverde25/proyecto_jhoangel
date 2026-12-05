@@ -26,6 +26,8 @@ final readonly class RegisterBatchWeighingDTO
         public ?string $responsable,
         public ?string $observations,
         public BatchWeighingMeasure $measure,
+        public ?int $employeeId = null,
+        public ?int $completedByEmployeeId = null,
     ) {
     }
 
@@ -52,6 +54,8 @@ final readonly class RegisterBatchWeighingDTO
             responsable: $data['responsable'] ?? null,
             observations: $data['observations'] ?? null,
             measure: self::measure($data),
+            employeeId: isset($data['employee_id']) ? (int) $data['employee_id'] : null,
+            completedByEmployeeId: isset($data['completed_by_employee_id']) ? (int) $data['completed_by_employee_id'] : null,
         );
     }
 

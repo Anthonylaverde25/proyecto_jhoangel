@@ -25,6 +25,7 @@ final class EmitBirthOrderRequest extends FormRequest
         return [
             'period_start' => 'nullable|date',
             'period_end' => 'nullable|date|after_or_equal:period_start',
+            'employee_id' => 'nullable|integer|min:1',
             'responsable' => 'nullable|string|max:255',
             'observations' => 'nullable|string|max:2000',
             // false (default) saves a draft; true creates the order already issued.

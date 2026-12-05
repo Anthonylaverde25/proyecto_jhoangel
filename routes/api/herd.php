@@ -135,12 +135,22 @@ Route::middleware('permission:herd.weighings.view')->group(function (): void {
     Route::get('/batches/{batchId}/weighing-orders', [WeighingOrderController::class, 'byBatch'])->whereNumber('batchId');
 });
 
+Route::get('/weighing-orders/{id}', [WeighingOrderController::class, 'show'])
+    ->whereNumber('id')
+    ->middleware('permission:herd.weighings.view,herd.orders.view');
+
 Route::middleware('permission:herd.weighings.write')->group(function (): void {
     Route::post('/caravans/{id}/weights', [CaravanController::class, 'recordWeight']);
     Route::post('/caravans/bulk-weights', [CaravanController::class, 'bulkRecordWeights']);
     Route::post('/weighing-orders/register-batch', [WeighingOrderController::class, 'registerBatch']);
     // The only weighing open to an AI client (see RestrictMcpTokenScope).
     Route::post('/caravans/{id}/ai-weighing', RecordAiWeighingController::class)->whereNumber('id');
+});
+
+Route::middleware('permission:herd.weighings.write,herd.orders.execute')->group(function (): void {
+    Route::patch('/weighing-orders/{id}/assignee', [WeighingOrderController::class, 'assign'])->whereNumber('id');
+    Route::get('/weighing-orders/{id}/whatsapp-share', [WeighingOrderController::class, 'whatsappShare'])->whereNumber('id');
+    Route::post('/weighing-orders/{id}/whatsapp-notified', [WeighingOrderController::class, 'recordWhatsAppNotification'])->whereNumber('id');
 });
 
 // ─── Traslados (herd.transfers) — transfer orders are in orders.php ──────────

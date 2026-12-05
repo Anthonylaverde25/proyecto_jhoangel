@@ -28,10 +28,13 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
 {
     private const RELATIONS = [
         'batch',
+        'assignee',
+        'completedByEmployee',
+        'notifiedEmployee',
         'males',
         'females',
         'lastInseminations',
-        'history',
+        'history.actionUser',
         'serviceOrderMales',
         'bullReplacements.retiredMaleCaravan.currentWeight',
         'bullReplacements.replacementMaleCaravan.currentWeight',
@@ -40,9 +43,9 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         'bullReplacements.user',
     ];
 
-    public function save(ServiceOrderEntity $entity, int $actionUserId, ?string $reason = null): ServiceOrderEntity
+    public function save(ServiceOrderEntity $entity, int $actionUserId, ?string $reason = null, ?array $metadata = null): ServiceOrderEntity
     {
-        return DB::transaction(function () use ($entity, $actionUserId, $reason) {
+        return DB::transaction(function () use ($entity, $actionUserId, $reason, $metadata) {
             $isNew = $entity->getId() === null;
             $oldStatus = null;
 
@@ -97,14 +100,15 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             }
             $model->females()->sync($femalePivotData);
 
-            // Check if status changed or it is a new record to log history
-            if ($isNew || $oldStatus !== $model->status) {
+            // Check if status changed, it is a new record, or explicit audit metadata was supplied
+            if ($isNew || $oldStatus !== $model->status || $metadata !== null) {
                 $model->history()->create([
                     'company_id' => $model->company_id,
                     'from_status' => $oldStatus,
                     'to_status' => $model->status,
                     'action_user_id' => $actionUserId,
                     'action_reason' => $reason,
+                    'action_metadata' => $metadata,
                 ]);
             }
 
@@ -1242,6 +1246,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             'id' => (int) $order->id,
             'code' => (string) $order->code,
             'status' => (string) $order->status,
+            'employee_id' => $order->employee_id !== null ? (int) $order->employee_id : null,
             'service_method' => (string) ($order->service_method ?? 'NATURAL'),
             'service_type' => (string) ($order->service_type ?? 'single'),
             'is_controlled_service' => (bool) ($order->is_controlled_service ?? false),

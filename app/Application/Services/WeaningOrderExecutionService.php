@@ -14,6 +14,7 @@ use App\Core\Enums\TransferOrderCategoryMode;
 use App\Core\Enums\TransferOrderKind;
 use App\Core\Enums\WeaningOrderAnimalStatus;
 use App\Core\Enums\WeaningType;
+use App\Core\Exceptions\EntryOrderDomainException;
 use App\Core\Exceptions\WeaningOrderDomainException;
 use App\Core\Interfaces\IWeaningOrderRepository;
 use App\Core\Services\AnimalCategoryTextResolver;
@@ -33,7 +34,8 @@ final class WeaningOrderExecutionService
 
     public function __construct(
         private readonly IWeaningOrderRepository $repository,
-        private readonly WeaningOrderFactory $factory
+        private readonly WeaningOrderFactory $factory,
+        private readonly OrderCompletionResolver $completionResolver
     ) {
     }
 
@@ -273,6 +275,18 @@ final class WeaningOrderExecutionService
         $weanedBefore = $order->weanedCount();
         $order->declareWeaningTypeIfMissing($weaningType);
         $order->recordExecution($movementIdByCaravanId, $this->batchByOrderKey($order, $resolvedByKey), $at, $categoryByCaravanId, $notWeighedCaravanIds);
+        if (!$order->getStatus()->isOpen()) {
+            try {
+                $order->recordCompletedBy($this->completionResolver->resolve(
+                    $dto->companyId,
+                    $dto->completedByEmployeeId,
+                    $dto->actionUserId,
+                    $order->getEmployeeId()
+                ));
+            } catch (EntryOrderDomainException $e) {
+                throw WeaningOrderDomainException::domainError($e->getMessage(), $e->getErrorCode());
+            }
+        }
         $weanedNow = $order->weanedCount() - $weanedBefore;
 
         $saved = $this->repository->save(

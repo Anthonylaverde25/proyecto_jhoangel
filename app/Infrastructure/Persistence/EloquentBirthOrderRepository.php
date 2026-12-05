@@ -18,6 +18,9 @@ class EloquentBirthOrderRepository implements IBirthOrderRepository
 {
     private const DETAIL_RELATIONS = [
         'requestedByUser',
+        'assignee',
+        'completedByEmployee',
+        'notifiedEmployee',
         'animals.sourceBatch',
         'animals.mother.batch',
         'animals.mother.categoryRelation',
@@ -48,6 +51,10 @@ class EloquentBirthOrderRepository implements IBirthOrderRepository
                 'period_end' => $order->getPeriodEnd(),
                 'planned_head_count' => $order->getPlannedHeadCount(),
                 'requested_by_user_id' => $order->getRequestedByUserId(),
+                'employee_id' => $order->getEmployeeId(),
+                'completed_by_employee_id' => $order->getCompletedByEmployeeId(),
+                'notified_employee_id' => $order->getNotifiedEmployeeId(),
+                'notified_at' => $order->getNotifiedAt(),
                 'emitted_at' => $order->getEmittedAt(),
                 'printed_at' => $order->getPrintedAt(),
                 'first_executed_at' => $order->getFirstExecutedAt(),
@@ -108,7 +115,7 @@ class EloquentBirthOrderRepository implements IBirthOrderRepository
         // the list needs how many calved and from where, not who.
         $relations = $withRoll
             ? array_values(array_diff(self::DETAIL_RELATIONS, ['history.actionUser']))
-            : ['requestedByUser', 'animals.sourceBatch'];
+            : ['requestedByUser', 'assignee', 'completedByEmployee', 'notifiedEmployee', 'animals.sourceBatch'];
 
         return BirthOrder::with($relations)
             ->where('company_id', $companyId)

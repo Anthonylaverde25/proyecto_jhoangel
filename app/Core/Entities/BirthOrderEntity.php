@@ -58,7 +58,14 @@ final class BirthOrderEntity
         private array $animals = [],
         private readonly array $history = [],
         private readonly ?DateTimeInterface $createdAt = null,
-        private readonly ?string $requestedByUserName = null
+        private readonly ?string $requestedByUserName = null,
+        private ?int $employeeId = null,
+        private ?int $completedByEmployeeId = null,
+        private ?int $notifiedEmployeeId = null,
+        private ?DateTimeInterface $notifiedAt = null,
+        private readonly ?string $assigneeName = null,
+        private readonly ?string $completedByEmployeeName = null,
+        private readonly ?string $notifiedEmployeeName = null
     ) {
     }
 
@@ -79,7 +86,8 @@ final class BirthOrderEntity
         ?int $requestedByUserId,
         ?string $responsable,
         ?string $observations,
-        array $animals
+        array $animals,
+        ?int $employeeId = null
     ): self {
         self::assertRoll($animals);
         self::assertPeriod($periodStart, $periodEnd);
@@ -97,7 +105,8 @@ final class BirthOrderEntity
             emittedAt: $issued ? new DateTimeImmutable() : null,
             responsable: $responsable,
             observations: $observations,
-            animals: $animals
+            animals: $animals,
+            employeeId: $employeeId
         );
     }
 
@@ -113,7 +122,9 @@ final class BirthOrderEntity
         ?string $periodEnd,
         ?string $responsable,
         ?string $observations,
-        array $animals
+        array $animals,
+        ?int $employeeId = null,
+        bool $updateResponsibility = false
     ): void {
         if (!$this->status->isEditable()) {
             throw BirthOrderDomainException::domainError(
@@ -127,11 +138,64 @@ final class BirthOrderEntity
 
         $this->periodStart = $periodStart;
         $this->periodEnd = $periodEnd;
-        $this->responsable = $responsable;
+        if ($updateResponsibility) {
+            $this->employeeId = $employeeId;
+            $this->responsable = $responsable;
+        } else {
+            $this->responsable = $responsable;
+        }
         $this->observations = $observations;
         $this->animals = $animals;
         $this->plannedHeadCount = count($animals);
         $this->rosterReplaced = true;
+    }
+
+    /**
+     * Assigns, reassigns, or clears (`null`) the responsible employee on an active (draft or open) order.
+     *
+     * @throws BirthOrderDomainException
+     */
+    public function assign(?int $employeeId, ?string $employeeName = null): void
+    {
+        if (!$this->status->isActive()) {
+            throw BirthOrderDomainException::domainError(
+                "La orden {$this->code} está {$this->status->label()}: no se puede cambiar el responsable.",
+                'NOT_ASSIGNABLE'
+            );
+        }
+
+        $this->employeeId = $employeeId;
+        $this->responsable = $employeeId !== null ? $employeeName : null;
+    }
+
+    /** Records which staff member completed the order in the field (handover support). */
+    public function recordCompletedBy(?int $employeeId): void
+    {
+        $this->completedByEmployeeId = $employeeId;
+    }
+
+    /**
+     * Records that this firm, still-open birth order was communicated via WhatsApp.
+     *
+     * @throws BirthOrderDomainException
+     */
+    public function recordWhatsAppNotification(int $employeeId, ?DateTimeInterface $at = null): void
+    {
+        if (!$this->canShareWhatsApp()) {
+            throw BirthOrderDomainException::domainError(
+                "La orden {$this->code} está {$this->status->label()}: sólo se comunican órdenes emitidas abiertas.",
+                'ORDER_NOT_COMMUNICABLE'
+            );
+        }
+
+        $this->notifiedEmployeeId = $employeeId;
+        $this->notifiedAt = $at ?? new DateTimeImmutable();
+    }
+
+    /** Only firm, still-open orders (ISSUED or PARTIAL) can be communicated via WhatsApp; never drafts. */
+    public function canShareWhatsApp(): bool
+    {
+        return $this->status->isOpen();
     }
 
     /**
@@ -548,6 +612,41 @@ final class BirthOrderEntity
     public function getResponsable(): ?string
     {
         return $this->responsable;
+    }
+
+    public function getEmployeeId(): ?int
+    {
+        return $this->employeeId;
+    }
+
+    public function getAssigneeName(): ?string
+    {
+        return $this->assigneeName;
+    }
+
+    public function getCompletedByEmployeeId(): ?int
+    {
+        return $this->completedByEmployeeId;
+    }
+
+    public function getCompletedByEmployeeName(): ?string
+    {
+        return $this->completedByEmployeeName;
+    }
+
+    public function getNotifiedEmployeeId(): ?int
+    {
+        return $this->notifiedEmployeeId;
+    }
+
+    public function getNotifiedEmployeeName(): ?string
+    {
+        return $this->notifiedEmployeeName;
+    }
+
+    public function getNotifiedAt(): ?DateTimeInterface
+    {
+        return $this->notifiedAt;
     }
 
     public function getObservations(): ?string

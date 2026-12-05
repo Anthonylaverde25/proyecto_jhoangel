@@ -28,6 +28,7 @@ final class ExecuteWeaningOrderRequest extends FormRequest
     {
         return [
             'weaning_date' => 'sometimes|date|before_or_equal:today',
+            'completed_by_employee_id' => 'nullable|integer|min:1',
             'caravan_ids' => 'sometimes|array|min:1',
             'caravan_ids.*' => 'integer|distinct',
             'weaning_type' => 'nullable|string|in:TRADITIONAL,ANTICIPATED,EARLY',

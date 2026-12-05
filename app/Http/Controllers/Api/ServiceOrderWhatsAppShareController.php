@@ -15,15 +15,19 @@ final class ServiceOrderWhatsAppShareController extends Controller
     public function __invoke(Request $request, int $id, BuildServiceOrderWhatsAppShareUseCase $useCase): JsonResponse
     {
         $validated = $request->validate([
-            'employee_id' => ['required', 'integer', 'min:1'],
+            'employee_id' => ['nullable', 'integer', 'min:1'],
         ]);
 
         $companyId = (int) $request->header('X-Company-ID');
+        $employeeId = isset($validated['employee_id']) ? (int) $validated['employee_id'] : null;
 
         try {
-            $payload = $useCase($id, (int) $validated['employee_id'], $companyId);
+            $payload = $useCase($id, $employeeId, $companyId);
         } catch (ServiceOrderDomainException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json(array_filter([
+                'message' => $e->getMessage(),
+                'code' => $e->getReasonCode(),
+            ], static fn ($value) => $value !== null), 422);
         }
 
         if ($payload === null) {

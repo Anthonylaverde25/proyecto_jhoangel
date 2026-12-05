@@ -31,6 +31,7 @@ class CloseServiceOrderDiagnosisRequest extends FormRequest
             'closing_date'                          => 'required|date_format:Y-m-d',
             'round_date'                            => 'nullable|date_format:Y-m-d',
             'observations'                          => 'nullable|string|max:1000',
+            'completed_by_employee_id'              => ['nullable', 'integer', 'min:1'],
 
             'diagnoses'                             => 'nullable|array',
             'diagnoses.*.caravan_id'                => 'required|integer|exists:caravans,id',
@@ -116,7 +117,8 @@ class CloseServiceOrderDiagnosisRequest extends FormRequest
                 : null,
             remainingFemalesTargetBatchId: isset($validated['remaining_females_target_batch_id']) ? (int) $validated['remaining_females_target_batch_id'] : null,
             observations: $validated['observations'] ?? null,
-            notInseminatedReasons: self::notInseminatedReasons((array) ($validated['not_inseminated_reasons'] ?? []))
+            notInseminatedReasons: self::notInseminatedReasons((array) ($validated['not_inseminated_reasons'] ?? [])),
+            completedByEmployeeId: isset($validated['completed_by_employee_id']) ? (int) $validated['completed_by_employee_id'] : null
         );
     }
 

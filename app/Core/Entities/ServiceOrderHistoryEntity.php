@@ -17,7 +17,8 @@ final class ServiceOrderHistoryEntity
         private readonly int $actionUserId,
         private readonly ?string $actionReason = null,
         private readonly ?array $actionMetadata = null,
-        private readonly ?DateTimeInterface $createdAt = null
+        private readonly ?DateTimeInterface $createdAt = null,
+        private readonly ?string $actionUserName = null
     ) {
     }
 
@@ -64,5 +65,10 @@ final class ServiceOrderHistoryEntity
     public function getCreatedAt(): ?DateTimeInterface
     {
         return $this->createdAt;
+    }
+
+    public function getActionUserName(): ?string
+    {
+        return $this->actionUserName;
     }
 }

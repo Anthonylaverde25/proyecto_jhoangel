@@ -25,6 +25,9 @@ class ServiceOrderHistoryResource extends JsonResource
             'from_status'      => $this->resource->getFromStatus(),
             'to_status'        => $this->resource->getToStatus(),
             'action_user_id'   => $this->resource->getActionUserId(),
+            'action_user'      => $this->resource->getActionUserId() > 0
+                ? ['id' => $this->resource->getActionUserId(), 'name' => $this->resource->getActionUserName()]
+                : null,
             'action_reason'    => $this->resource->getActionReason(),
             'action_metadata'  => $this->resource->getActionMetadata(),
             'created_at'       => $this->resource->getCreatedAt()?->format('Y-m-d H:i:s'),

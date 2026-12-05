@@ -8,6 +8,7 @@ use App\Application\DTOs\WeaningOrders\EmitWeaningOrderDTO;
 use App\Application\Services\WeaningOrderRosterBuilder;
 use App\Core\Entities\WeaningOrderEntity;
 use App\Core\Exceptions\WeaningOrderDomainException;
+use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IWeaningOrderRepository;
 
 /**
@@ -18,7 +19,8 @@ final class UpdateWeaningOrderDraftUseCase
 {
     public function __construct(
         private readonly IWeaningOrderRepository $repository,
-        private readonly WeaningOrderRosterBuilder $roster
+        private readonly WeaningOrderRosterBuilder $roster,
+        private readonly IEmployeeRepository $employees
     ) {
     }
 
@@ -33,16 +35,30 @@ final class UpdateWeaningOrderDraftUseCase
         $activityId = $this->roster->destinationActivityFor($dto->destinations, $dto->companyId);
         [$destinations, $animals] = $this->roster->build($dto, $activityId);
 
+        $responsable = $dto->responsable;
+        if ($dto->employeeId !== null) {
+            $employee = $this->employees->findForCompany($dto->employeeId, $dto->companyId);
+            if ($employee === null) {
+                throw WeaningOrderDomainException::domainError(
+                    'El responsable no es un empleado de esta empresa.',
+                    'EMPLOYEE_NOT_FOUND'
+                );
+            }
+            $responsable = trim($employee->firstName . ' ' . $employee->lastName);
+        }
+
         $order->updateDraft(
             $activityId,
             $dto->destinationMode,
             $dto->categoryMode,
             $dto->weaningType,
             $dto->weaningDate,
-            $dto->responsable,
+            $responsable,
             $dto->observations,
             $destinations,
-            $animals
+            $animals,
+            $dto->employeeId,
+            $dto->employeeIdProvided
         );
 
         return $this->repository->save($order, $dto->requestedByUserId);

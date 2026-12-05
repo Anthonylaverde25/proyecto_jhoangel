@@ -27,9 +27,17 @@ class ServiceOrderDomainException extends DomainException
         return new self("Animal with ID {$id} is not a {$expected}. Sex is {$actual}");
     }
 
-    public static function domainError(string $message): self
+    public static function domainError(string $message, ?string $reasonCode = null): self
     {
-        return new self($message);
+        $exception = new self($message);
+        $exception->reasonCode = $reasonCode;
+
+        return $exception;
+    }
+
+    public static function notFound(): self
+    {
+        return self::domainError('La orden de servicio no existe.', 'SERVICE_ORDER_NOT_FOUND');
     }
 
     /**

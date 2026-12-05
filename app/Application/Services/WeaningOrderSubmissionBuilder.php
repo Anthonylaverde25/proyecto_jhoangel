@@ -39,7 +39,8 @@ final class WeaningOrderSubmissionBuilder
         ?array $onlyCaravanIds = null,
         ?WeaningType $weaningType = null,
         bool $notWeighedRest = false,
-        ?array $weighingIncident = null
+        ?array $weighingIncident = null,
+        ?int $completedByEmployeeId = null
     ): Dest01SubmissionDTO {
         $pending = $order->pendingAnimals();
 
@@ -148,7 +149,8 @@ final class WeaningOrderSubmissionBuilder
             origin: $origin,
             weaningOrderId: $order->getId(),
             actionUserId: $userId,
-            weighingIncident: $weighingIncident
+            weighingIncident: $weighingIncident,
+            completedByEmployeeId: $completedByEmployeeId
         );
     }
 }

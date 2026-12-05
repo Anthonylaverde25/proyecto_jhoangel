@@ -17,7 +17,9 @@ final readonly class RegisterServiceOrdersDTO
         public string $startDate,
         public string $endDate,
         public ?string $observations,
-        public array $lots
+        public array $lots,
+        public ?int $employeeId = null,
+        public ?int $completedByEmployeeId = null
     ) {
     }
 
@@ -40,7 +42,9 @@ final readonly class RegisterServiceOrdersDTO
             startDate: substr((string) $data['start_date'], 0, 10),
             endDate: substr((string) $data['end_date'], 0, 10),
             observations: $data['observations'] ?? null,
-            lots: $lots
+            lots: $lots,
+            employeeId: isset($data['employee_id']) ? (int) $data['employee_id'] : null,
+            completedByEmployeeId: isset($data['completed_by_employee_id']) ? (int) $data['completed_by_employee_id'] : null
         );
     }
 }

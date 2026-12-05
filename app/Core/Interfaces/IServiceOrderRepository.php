@@ -14,8 +14,10 @@ interface IServiceOrderRepository
 {
     /**
      * Save/persist a service order.
+     *
+     * @param array<string, mixed>|null $metadata
      */
-    public function save(ServiceOrderEntity $entity, int $actionUserId, ?string $reason = null): ServiceOrderEntity;
+    public function save(ServiceOrderEntity $entity, int $actionUserId, ?string $reason = null, ?array $metadata = null): ServiceOrderEntity;
 
     /**
      * Find a service order by its ID and tenant company ID.
@@ -351,6 +353,7 @@ interface IServiceOrderRepository
      *   id: int,
      *   code: string,
      *   status: string,
+     *   employee_id: ?int,
      *   service_method: string,
      *   service_type: string,
      *   is_controlled_service: bool,

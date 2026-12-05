@@ -16,7 +16,8 @@ final readonly class CloseServiceOrderDTO
         public string $withdrawalDate,
         public ?int $defaultDestinationBatchId = null,
         public array $bullDestinations = [],
-        public ?string $observations = null
+        public ?string $observations = null,
+        public ?int $completedByEmployeeId = null
     ) {
     }
 }

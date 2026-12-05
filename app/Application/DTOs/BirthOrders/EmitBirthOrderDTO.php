@@ -23,7 +23,10 @@ final readonly class EmitBirthOrderDTO
         public ?string $observations,
         public array $motherIds,
         /** False (the default) creates a draft; true creates the order already issued. */
-        public bool $issue = false
+        public bool $issue = false,
+        public ?int $employeeId = null,
+        public bool $employeeIdProvided = false,
+        public ?int $completedByEmployeeId = null
     ) {
     }
 
@@ -45,7 +48,12 @@ final readonly class EmitBirthOrderDTO
             responsable: self::text($data['responsable'] ?? null),
             observations: self::text($data['observations'] ?? null),
             motherIds: $motherIds,
-            issue: filter_var($data['issue'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            issue: filter_var($data['issue'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            employeeId: isset($data['employee_id']) && $data['employee_id'] !== '' ? (int) $data['employee_id'] : null,
+            employeeIdProvided: array_key_exists('employee_id', $data),
+            completedByEmployeeId: isset($data['completed_by_employee_id']) && $data['completed_by_employee_id'] !== ''
+                ? (int) $data['completed_by_employee_id']
+                : null
         );
     }
 

@@ -103,6 +103,7 @@ class ServiceOrderIssuanceController extends Controller
     public function updatePlanned(UpdatePlannedServiceOrderRequest $request, int $id): JsonResponse
     {
         $validated = $request->validated();
+        $hasEmployeeId = array_key_exists('employee_id', $validated);
         $result = ($this->useCases->updatePlanned)(
             $id,
             $this->activeCompanyId(),
@@ -110,7 +111,9 @@ class ServiceOrderIssuanceController extends Controller
             $validated['start_date'],
             $validated['end_date'] ?? null,
             $validated['observations'] ?? null,
-            array_map('intval', $validated['male_caravan_ids'] ?? [])
+            array_map('intval', $validated['male_caravan_ids'] ?? []),
+            $hasEmployeeId,
+            $hasEmployeeId && $validated['employee_id'] !== null ? (int) $validated['employee_id'] : null
         );
 
         return response()->json(['order' => new ServiceOrderResource($result['order']), 'warnings' => $result['warnings']]);

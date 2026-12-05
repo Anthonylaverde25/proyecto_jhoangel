@@ -5,16 +5,19 @@ declare(strict_types=1);
 namespace App\Application\UseCases\WeighingOrders;
 
 use App\Application\DTOs\RegisterBatchWeighingDTO;
+use App\Application\Services\OrderCompletionResolver;
 use App\Application\Services\WeighingOrderCodeGenerator;
 use App\Core\Entities\WeighingOrderAnimalEntity;
 use App\Core\Entities\WeighingOrderEntity;
 use App\Core\Enums\BatchWeightCause;
 use App\Core\Enums\WeighingMethod;
 use App\Core\Enums\WeighingSource;
+use App\Core\Exceptions\EntryOrderDomainException;
 use App\Core\Exceptions\WeighingOrderDomainException;
 use App\Core\Interfaces\IAnimalCategoryRepository;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
+use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IWeighingOrderRepository;
 use App\Core\Services\BatchWeightService;
 use App\Core\Services\CaravanWeighingRecorder;
@@ -40,6 +43,8 @@ final class RegisterBatchWeighingUseCase
         private readonly CaravanWeighingRecorder $recorder,
         private readonly BatchWeightService $batchWeightService,
         private readonly IAnimalCategoryRepository $categories,
+        private readonly IEmployeeRepository $employees,
+        private readonly OrderCompletionResolver $completionResolver,
     ) {
     }
 
@@ -58,7 +63,30 @@ final class RegisterBatchWeighingUseCase
             throw WeighingOrderDomainException::domainError('La fecha del pesaje no puede ser futura.', 'FUTURE_DATE');
         }
 
-        return DB::transaction(function () use ($dto, $date): WeighingOrderEntity {
+        $responsable = $dto->responsable;
+        if ($dto->employeeId !== null) {
+            $employee = $this->employees->findForCompany($dto->employeeId, $dto->companyId);
+            if ($employee === null) {
+                throw WeighingOrderDomainException::domainError(
+                    'El responsable no es un empleado de esta empresa.',
+                    'EMPLOYEE_NOT_FOUND'
+                );
+            }
+            $responsable = trim($employee->firstName . ' ' . $employee->lastName);
+        }
+
+        try {
+            $completedByEmployeeId = $this->completionResolver->resolve(
+                $dto->companyId,
+                $dto->completedByEmployeeId,
+                $dto->userId,
+                $dto->employeeId
+            );
+        } catch (EntryOrderDomainException $e) {
+            throw WeighingOrderDomainException::domainError($e->getMessage(), 'EMPLOYEE_NOT_FOUND');
+        }
+
+        return DB::transaction(function () use ($dto, $date, $responsable, $completedByEmployeeId): WeighingOrderEntity {
             $categoryNames = [];
             foreach ($this->categories->all() as $category) {
                 $categoryNames[(int) $category->getId()] = $category->getName();
@@ -80,13 +108,15 @@ final class RegisterBatchWeighingUseCase
                 weighingDate: $dto->weighingDate,
                 weighingTime: $dto->weighingTime,
                 requestedByUserId: $dto->userId,
-                responsable: $dto->responsable,
+                responsable: $responsable,
                 observations: $dto->observations,
                 measure: $dto->measure,
                 animals: array_map(
                     static fn (int $id) => new WeighingOrderAnimalEntity(null, $id, $dto->batchId),
                     array_keys($weights)
                 ),
+                employeeId: $dto->employeeId,
+                completedByEmployeeId: $completedByEmployeeId,
             );
 
             $order = $this->orders->create($order, $dto->userId);

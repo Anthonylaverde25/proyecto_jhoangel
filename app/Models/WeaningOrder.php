@@ -28,6 +28,10 @@ class WeaningOrder extends Model
         'planned_head_count',
         'weaning_date',
         'requested_by_user_id',
+        'employee_id',
+        'completed_by_employee_id',
+        'notified_employee_id',
+        'notified_at',
         'emitted_at',
         'printed_at',
         'first_executed_at',
@@ -45,6 +49,10 @@ class WeaningOrder extends Model
         'destination_activity_id' => 'integer',
         'planned_head_count' => 'integer',
         'requested_by_user_id' => 'integer',
+        'employee_id' => 'integer',
+        'completed_by_employee_id' => 'integer',
+        'notified_employee_id' => 'integer',
+        'notified_at' => 'datetime',
         'weaning_date' => 'date:Y-m-d',
         'emitted_at' => 'datetime',
         'printed_at' => 'datetime',
@@ -60,6 +68,21 @@ class WeaningOrder extends Model
     public function requestedByUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by_user_id');
+    }
+
+    public function assignee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'employee_id')->withoutGlobalScopes();
+    }
+
+    public function completedByEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'completed_by_employee_id')->withoutGlobalScopes();
+    }
+
+    public function notifiedEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'notified_employee_id')->withoutGlobalScopes();
     }
 
     public function destinations(): HasMany

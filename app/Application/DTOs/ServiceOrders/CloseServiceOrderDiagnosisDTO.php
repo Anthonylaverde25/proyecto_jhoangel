@@ -37,7 +37,8 @@ final readonly class CloseServiceOrderDiagnosisDTO
         public ?ServiceClosureRemainingFemalesAction $remainingFemalesAction = null,
         public ?int $remainingFemalesTargetBatchId = null,
         public ?string $observations = null,
-        public array $notInseminatedReasons = []
+        public array $notInseminatedReasons = [],
+        public ?int $completedByEmployeeId = null
     ) {
     }
 }

@@ -15,8 +15,10 @@ use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\Par01ValidationException;
 use App\Core\Interfaces\ICompanyContext;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\BirthOrders\AssignBirthOrderRequest;
 use App\Http\Requests\BirthOrders\EmitBirthOrderRequest;
 use App\Http\Requests\BirthOrders\ExecuteBirthOrderRequest;
+use App\Http\Requests\BirthOrders\RecordBirthOrderNotificationRequest;
 use App\Http\Requests\BirthOrders\RegisterBirthsRequest;
 use App\Http\Requests\TransferOrders\CancelTransferOrderRequest;
 use App\Http\Requests\TransferOrders\TransferOrderReasonRequest;
@@ -197,7 +199,61 @@ final class BirthOrderController extends Controller
     public function closeIncomplete(TransferOrderReasonRequest $request, int $id): JsonResponse
     {
         try {
-            $order = ($this->useCases->closeIncomplete)($id, $this->companyId(), $request->user()?->id, (string) $request->validated('reason'));
+            $completedBy = $request->validated('completed_by_employee_id');
+            $order = ($this->useCases->closeIncomplete)(
+                $id,
+                $this->companyId(),
+                $request->user()?->id,
+                (string) $request->validated('reason'),
+                $completedBy !== null ? (int) $completedBy : null
+            );
+        } catch (BirthOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(new BirthOrderResource($order));
+    }
+
+    public function assign(AssignBirthOrderRequest $request, int $id): JsonResponse
+    {
+        try {
+            $employeeId = $request->validated('employee_id');
+            $order = ($this->useCases->assign)(
+                $id,
+                $this->companyId(),
+                $request->user()?->id,
+                $employeeId !== null ? (int) $employeeId : null
+            );
+        } catch (BirthOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(new BirthOrderResource($order));
+    }
+
+    public function whatsappShare(Request $request, int $id): JsonResponse
+    {
+        try {
+            $rawEmployeeId = $request->query('employee_id');
+            $employeeId = is_numeric($rawEmployeeId) ? (int) $rawEmployeeId : null;
+
+            $payload = ($this->useCases->whatsappShare)($id, $this->companyId(), $employeeId);
+        } catch (BirthOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json($payload);
+    }
+
+    public function recordWhatsAppNotification(RecordBirthOrderNotificationRequest $request, int $id): JsonResponse
+    {
+        try {
+            $order = ($this->useCases->recordWhatsAppNotification)(
+                $id,
+                $this->companyId(),
+                $request->user()?->id,
+                (int) $request->validated('employee_id')
+            );
         } catch (BirthOrderDomainException $e) {
             return $this->domainError($e);
         }
@@ -230,7 +286,8 @@ final class BirthOrderController extends Controller
                 $request->user()?->id,
                 BirthFieldData::mapFromAnimals($validated['animals'], (bool) ($validated['not_weighed_rest'] ?? false)),
                 $validated['round_date'] ?? null,
-                Dest01SubmissionDTO::weighingIncidentFrom($validated['weighing_incident'] ?? null)
+                Dest01SubmissionDTO::weighingIncidentFrom($validated['weighing_incident'] ?? null),
+                isset($validated['completed_by_employee_id']) ? (int) $validated['completed_by_employee_id'] : null
             );
         } catch (Par01ValidationException $e) {
             return $this->sheetError($e);

@@ -20,6 +20,9 @@ final class BirthOrderUseCases
         public readonly RegisterBirthsUseCase $register,
         public readonly ListOpenBirthOrderMothersUseCase $openMothers,
         public readonly ListMothersInOpenServiceOrderUseCase $mothersInOpenService,
+        public readonly AssignBirthOrderUseCase $assign,
+        public readonly BuildBirthOrderWhatsAppShareUseCase $whatsappShare,
+        public readonly RecordBirthOrderWhatsAppNotificationUseCase $recordWhatsAppNotification,
     ) {
     }
 }

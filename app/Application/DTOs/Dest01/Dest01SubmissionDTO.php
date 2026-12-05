@@ -70,7 +70,8 @@ final readonly class Dest01SubmissionDTO
          *
          * @var array{type: string, detail: ?string}|null
          */
-        public ?array $weighingIncident = null
+        public ?array $weighingIncident = null,
+        public ?int $completedByEmployeeId = null
     ) {
     }
 
@@ -117,7 +118,8 @@ final readonly class Dest01SubmissionDTO
             weaningOrderId: $this->weaningOrderId,
             actionUserId: $this->actionUserId,
             paperOrderCode: $this->paperOrderCode,
-            weighingIncident: $this->weighingIncident
+            weighingIncident: $this->weighingIncident,
+            completedByEmployeeId: $this->completedByEmployeeId
         );
     }
 
@@ -192,7 +194,10 @@ final readonly class Dest01SubmissionDTO
             weaningOrderId: isset($data['weaning_order_id']) ? (int) $data['weaning_order_id'] : null,
             actionUserId: $actionUserId,
             paperOrderCode: self::nullableString($data['orden_destete'] ?? null),
-            weighingIncident: self::weighingIncidentFrom($data['weighing_incident'] ?? null)
+            weighingIncident: self::weighingIncidentFrom($data['weighing_incident'] ?? null),
+            completedByEmployeeId: isset($data['completed_by_employee_id']) && $data['completed_by_employee_id'] !== ''
+                ? (int) $data['completed_by_employee_id']
+                : null
         );
     }
 

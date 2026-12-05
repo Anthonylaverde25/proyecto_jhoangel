@@ -42,6 +42,26 @@ enum ServiceOrderStatus: string
         return $this === self::APPROVED || $this->hasServiceEnded();
     }
 
+    /** Still active (planned, draft, or open): staff responsibility can be assigned or changed. */
+    public function isActive(): bool
+    {
+        return $this === self::PLANNED || $this === self::DRAFT || $this->isOpen();
+    }
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::PLANNED => 'Planificada',
+            self::DRAFT => 'Borrador',
+            self::APPROVED => 'En servicio',
+            self::BULLS_WITHDRAWN => 'Torada retirada',
+            self::SERVICE_ENDED => 'Servicio finalizado',
+            self::SUCCESS => 'Cerrada',
+            self::REJECTED => 'Rechazada',
+            self::CANCELLED => 'Anulada',
+        };
+    }
+
     /**
      * Holds the batch until it is closed: a batch cannot start another service meanwhile. A draft
      * counts because it is one approval away from running; a planned order takes nothing yet.

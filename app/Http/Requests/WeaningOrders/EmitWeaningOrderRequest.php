@@ -28,6 +28,7 @@ final class EmitWeaningOrderRequest extends FormRequest
             'category_mode' => 'sometimes|string|in:KEEP,DECLARED,AT_CHUTE',
             'weaning_date' => 'required|date',
             'weaning_type' => 'nullable|string|in:TRADITIONAL,ANTICIPATED,EARLY',
+            'employee_id' => 'nullable|integer|min:1',
             'responsable' => 'nullable|string|max:255',
             'observations' => 'nullable|string|max:2000',
             // false (default) saves a draft; true creates the order already issued.

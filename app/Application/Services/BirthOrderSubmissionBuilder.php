@@ -27,7 +27,8 @@ final class BirthOrderSubmissionBuilder
         ?int $actionUserId,
         array $fieldDataByMotherId,
         ?string $roundDate = null,
-        ?array $weighingIncident = null
+        ?array $weighingIncident = null,
+        ?int $completedByEmployeeId = null
     ): Par01SubmissionDTO {
         $rows = [];
 
@@ -67,7 +68,8 @@ final class BirthOrderSubmissionBuilder
             birthOrderId: $order->getId(),
             actionUserId: $actionUserId,
             paperOrderCode: $order->getCode(),
-            weighingIncident: $weighingIncident
+            weighingIncident: $weighingIncident,
+            completedByEmployeeId: $completedByEmployeeId
         );
     }
 }

@@ -27,6 +27,22 @@ class ServiceOrderResource extends JsonResource
             'status'               => $this->resource->getStatus()->value,
             'kind'                 => $this->resource->getKind()->value,
             'requested_by_user_id' => $this->resource->getRequestedByUserId(),
+            'assignee'             => $this->resource->getEmployeeId() !== null ? [
+                'id'   => $this->resource->getEmployeeId(),
+                'name' => $this->resource->getAssigneeName(),
+            ] : null,
+            'completed_by'         => $this->resource->getCompletedByEmployeeId() !== null ? [
+                'id'   => $this->resource->getCompletedByEmployeeId(),
+                'name' => $this->resource->getCompletedByEmployeeName(),
+            ] : null,
+            'last_notified'        => $this->resource->getNotifiedAt() !== null && $this->resource->getNotifiedEmployeeId() !== null ? [
+                'employee' => [
+                    'id'   => $this->resource->getNotifiedEmployeeId(),
+                    'name' => $this->resource->getNotifiedEmployeeName(),
+                ],
+                'at' => $this->resource->getNotifiedAt()->format(DATE_ATOM),
+            ] : null,
+            'can_share_whatsapp'   => $this->resource->canShareWhatsApp(),
             'reviewed_by_user_id'  => $this->resource->getReviewedByUserId(),
             'approved_by_user_id'  => $this->resource->getApprovedByUserId(),
             'reviewed_at'          => $this->resource->getReviewedAt()?->format('Y-m-d H:i:s'),

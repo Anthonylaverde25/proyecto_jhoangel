@@ -28,6 +28,7 @@ final class RegisterBirthsRequest extends FormRequest
         return [
             ...$rules,
             ...BirthFieldRules::rules(),
+            'completed_by_employee_id' => 'nullable|integer|min:1',
             'animals.*.outcome' => 'required|string|in:LIVE,STILLBORN,PERINATAL_DEATH',
         ];
     }

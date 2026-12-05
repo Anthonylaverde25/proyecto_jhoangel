@@ -19,7 +19,8 @@ final readonly class IssueServiceOrdersDTO
         public ?string $observations,
         public array $lots,
         /** The user includes the females that would not rest enough after calving before the service ends. */
-        public bool $acceptNotRested = false
+        public bool $acceptNotRested = false,
+        public ?int $employeeId = null
     ) {
     }
 
@@ -34,7 +35,8 @@ final readonly class IssueServiceOrdersDTO
             endDate: isset($data['end_date']) ? substr((string) $data['end_date'], 0, 10) : null,
             observations: $data['observations'] ?? null,
             lots: array_values(array_map(ServiceOrderLotDTO::fromArray(...), (array) $data['lots'])),
-            acceptNotRested: (bool) ($data['accept_not_rested'] ?? false)
+            acceptNotRested: (bool) ($data['accept_not_rested'] ?? false),
+            employeeId: isset($data['employee_id']) ? (int) $data['employee_id'] : null
         );
     }
 }

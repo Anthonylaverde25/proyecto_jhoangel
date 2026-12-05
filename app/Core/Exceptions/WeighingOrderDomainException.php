@@ -21,4 +21,9 @@ class WeighingOrderDomainException extends DomainException
     {
         return new self($message, $code);
     }
+
+    public static function notFound(): self
+    {
+        return new self('La orden de pesaje no existe.', 'WEIGHING_ORDER_NOT_FOUND');
+    }
 }

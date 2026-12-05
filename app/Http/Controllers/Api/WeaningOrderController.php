@@ -18,8 +18,10 @@ use App\Core\Interfaces\ICompanyContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\TransferOrders\CancelTransferOrderRequest;
 use App\Http\Requests\TransferOrders\TransferOrderReasonRequest;
+use App\Http\Requests\WeaningOrders\AssignWeaningOrderRequest;
 use App\Http\Requests\WeaningOrders\EmitWeaningOrderRequest;
 use App\Http\Requests\WeaningOrders\ExecuteWeaningOrderRequest;
+use App\Http\Requests\WeaningOrders\RecordWeaningOrderNotificationRequest;
 use App\Http\Requests\WeaningOrders\RegisterWeaningRequest;
 use App\Http\Resources\Dest01ResultResource;
 use App\Http\Resources\WeaningOrderResource;
@@ -156,7 +158,61 @@ final class WeaningOrderController extends Controller
     public function closeIncomplete(TransferOrderReasonRequest $request, int $id): JsonResponse
     {
         try {
-            $order = ($this->useCases->closeIncomplete)($id, $this->companyId(), $request->user()?->id, (string) $request->validated('reason'));
+            $completedBy = $request->validated('completed_by_employee_id');
+            $order = ($this->useCases->closeIncomplete)(
+                $id,
+                $this->companyId(),
+                $request->user()?->id,
+                (string) $request->validated('reason'),
+                $completedBy !== null ? (int) $completedBy : null
+            );
+        } catch (WeaningOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(new WeaningOrderResource($order));
+    }
+
+    public function assign(AssignWeaningOrderRequest $request, int $id): JsonResponse
+    {
+        try {
+            $employeeId = $request->validated('employee_id');
+            $order = ($this->useCases->assign)(
+                $id,
+                $this->companyId(),
+                $request->user()?->id,
+                $employeeId !== null ? (int) $employeeId : null
+            );
+        } catch (WeaningOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(new WeaningOrderResource($order));
+    }
+
+    public function whatsappShare(Request $request, int $id): JsonResponse
+    {
+        try {
+            $rawEmployeeId = $request->query('employee_id');
+            $employeeId = is_numeric($rawEmployeeId) ? (int) $rawEmployeeId : null;
+
+            $payload = ($this->useCases->whatsappShare)($id, $this->companyId(), $employeeId);
+        } catch (WeaningOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json($payload);
+    }
+
+    public function recordWhatsAppNotification(RecordWeaningOrderNotificationRequest $request, int $id): JsonResponse
+    {
+        try {
+            $order = ($this->useCases->recordWhatsAppNotification)(
+                $id,
+                $this->companyId(),
+                $request->user()?->id,
+                (int) $request->validated('employee_id')
+            );
         } catch (WeaningOrderDomainException $e) {
             return $this->domainError($e);
         }
@@ -192,7 +248,8 @@ final class WeaningOrderController extends Controller
                 isset($validated['caravan_ids']) ? array_map('intval', $validated['caravan_ids']) : null,
                 WeaningExecutionDeclarationDTO::fromArray($validated),
                 (bool) ($validated['not_weighed_rest'] ?? false),
-                Dest01SubmissionDTO::weighingIncidentFrom($validated['weighing_incident'] ?? null)
+                Dest01SubmissionDTO::weighingIncidentFrom($validated['weighing_incident'] ?? null),
+                isset($validated['completed_by_employee_id']) ? (int) $validated['completed_by_employee_id'] : null
             );
         } catch (Dest01ValidationException $e) {
             return $this->sheetError($e);

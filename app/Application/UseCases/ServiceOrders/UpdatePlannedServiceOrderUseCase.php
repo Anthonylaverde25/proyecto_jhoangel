@@ -8,6 +8,7 @@ use App\Application\Services\PlannedBullsReview;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
+use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\ServiceStartPolicy;
 
@@ -17,7 +18,8 @@ final class UpdatePlannedServiceOrderUseCase
     public function __construct(
         private readonly IServiceOrderRepository $orders,
         private readonly ServiceStartPolicy $startPolicy,
-        private readonly PlannedBullsReview $bullsReview
+        private readonly PlannedBullsReview $bullsReview,
+        private readonly IEmployeeRepository $employees
     ) {
     }
 
@@ -27,12 +29,25 @@ final class UpdatePlannedServiceOrderUseCase
      *
      * @throws ServiceOrderDomainException
      */
-    public function __invoke(int $orderId, int $companyId, int $userId, string $startDate, ?string $endDate, ?string $observations, array $maleIds): array
-    {
+    public function __invoke(
+        int $orderId,
+        int $companyId,
+        int $userId,
+        string $startDate,
+        ?string $endDate,
+        ?string $observations,
+        array $maleIds,
+        bool $hasEmployeeId = false,
+        ?int $employeeId = null
+    ): array {
         $order = $this->orders->findById($orderId, $companyId)
             ?? throw ServiceOrderDomainException::domainError('La orden de servicio no existe.');
         if ($order->getStatus() !== ServiceOrderStatus::PLANNED) {
             throw ServiceOrderDomainException::domainError("La orden {$order->getCode()} ya no está planificada: no se puede editar.");
+        }
+
+        if ($hasEmployeeId && $employeeId !== null && $this->employees->findForCompany($employeeId, $companyId) === null) {
+            throw ServiceOrderDomainException::domainError('El responsable seleccionado no pertenece a esta empresa.', 'EMPLOYEE_NOT_FOUND');
         }
 
         $day = substr($startDate, 0, 10);
@@ -46,17 +61,22 @@ final class UpdatePlannedServiceOrderUseCase
         }
         $warnings = $this->bullsReview->warnings($maleIds, $companyId);
 
+        $attributes = [
+            'planned_start_date' => $day,
+            'planned_end_date'   => $endDate !== null ? substr($endDate, 0, 10) : null,
+            'observations'       => $observations,
+            'service_type'       => $order->getServiceMethod()->needsBulls()
+                ? (count($maleIds) === 1 ? 'single' : ($order->getServiceType() === 'single' ? 'multi' : $order->getServiceType()))
+                : $order->getServiceType(),
+        ];
+        if ($hasEmployeeId) {
+            $attributes['employee_id'] = $employeeId;
+        }
+
         $this->orders->updatePlanned(
             $orderId,
             $companyId,
-            [
-                'planned_start_date' => $day,
-                'planned_end_date'   => $endDate !== null ? substr($endDate, 0, 10) : null,
-                'observations'       => $observations,
-                'service_type'       => $order->getServiceMethod()->needsBulls()
-                    ? (count($maleIds) === 1 ? 'single' : ($order->getServiceType() === 'single' ? 'multi' : $order->getServiceType()))
-                    : $order->getServiceType(),
-            ],
+            $attributes,
             $maleIds,
             $userId
         );

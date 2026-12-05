@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\DTOs\ServiceOrders\CloseServiceOrderDTO;
+use App\Application\Services\OrderCompletionResolver;
 use App\Application\Services\ServiceBullWithdrawal;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\ServiceOrderStatus;
+use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IServiceOrderRepository;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +25,8 @@ final class CloseServiceOrderWithBullWithdrawalUseCase
 {
     public function __construct(
         private readonly IServiceOrderRepository $serviceOrderRepository,
-        private readonly ServiceBullWithdrawal $bullWithdrawal
+        private readonly ServiceBullWithdrawal $bullWithdrawal,
+        private readonly OrderCompletionResolver $completionResolver
     ) {
     }
 
@@ -52,7 +55,18 @@ final class CloseServiceOrderWithBullWithdrawalUseCase
             );
         }
 
-        return DB::transaction(function () use ($dto, $order): array {
+        try {
+            $completedBy = $this->completionResolver->resolve(
+                $dto->companyId,
+                $dto->completedByEmployeeId,
+                $dto->userId,
+                $order->getEmployeeId()
+            );
+        } catch (DomainException $e) {
+            throw ServiceOrderDomainException::domainError($e->getMessage(), 'EMPLOYEE_NOT_FOUND');
+        }
+
+        return DB::transaction(function () use ($dto, $order, $completedBy): array {
             $bulls = $this->bullWithdrawal->withdraw(
                 orderId: (int) $order->getId(),
                 companyId: $dto->companyId,
@@ -76,6 +90,7 @@ final class CloseServiceOrderWithBullWithdrawalUseCase
                 $dto->withdrawalDate,
                 $dto->observations !== null && trim($dto->observations) !== '' ? "Retiro: {$dto->observations}" : null
             );
+            $fresh->recordCompletedBy($completedBy);
 
             $saved = $this->serviceOrderRepository->save(
                 $fresh,

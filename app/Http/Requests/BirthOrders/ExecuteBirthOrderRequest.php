@@ -24,6 +24,7 @@ final class ExecuteBirthOrderRequest extends FormRequest
     {
         return [
             'round_date' => 'sometimes|nullable|date|before_or_equal:today',
+            'completed_by_employee_id' => 'nullable|integer|min:1',
             'animals' => 'required|array|min:1',
             ...BirthFieldRules::rules(),
         ];

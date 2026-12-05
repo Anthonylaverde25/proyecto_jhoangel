@@ -9,6 +9,7 @@ use App\Core\Entities\WeaningOrderAnimalEntity;
 use App\Core\Entities\WeaningOrderEntity;
 use App\Core\Enums\TransferOrderKind;
 use App\Core\Exceptions\WeaningOrderDomainException;
+use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IWeaningOrderRepository;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +27,8 @@ final class WeaningOrderFactory
     public function __construct(
         private readonly IWeaningOrderRepository $repository,
         private readonly WeaningOrderRosterBuilder $roster,
-        private readonly WeaningOrderCodeGenerator $codeGenerator
+        private readonly WeaningOrderCodeGenerator $codeGenerator,
+        private readonly IEmployeeRepository $employees
     ) {
     }
 
@@ -53,9 +55,21 @@ final class WeaningOrderFactory
             );
         }
 
+        $responsable = $dto->responsable;
+        if ($dto->employeeId !== null) {
+            $employee = $this->employees->findForCompany($dto->employeeId, $dto->companyId);
+            if ($employee === null) {
+                throw WeaningOrderDomainException::domainError(
+                    'El responsable no es un empleado de esta empresa.',
+                    'EMPLOYEE_NOT_FOUND'
+                );
+            }
+            $responsable = trim($employee->firstName . ' ' . $employee->lastName);
+        }
+
         for ($attempt = 1; ; $attempt++) {
             try {
-                return DB::transaction(function () use ($dto, $destinations, $animals, $kind, $reason, $activityId): WeaningOrderEntity {
+                return DB::transaction(function () use ($dto, $destinations, $animals, $kind, $reason, $activityId, $responsable): WeaningOrderEntity {
                     $order = WeaningOrderEntity::create(
                         issued: $dto->issue,
                         companyId: $dto->companyId,
@@ -67,10 +81,11 @@ final class WeaningOrderFactory
                         weaningType: $dto->weaningType,
                         weaningDate: $dto->weaningDate,
                         requestedByUserId: $dto->requestedByUserId,
-                        responsable: $dto->responsable,
+                        responsable: $responsable,
                         observations: $dto->observations,
                         destinations: $destinations,
-                        animals: $animals
+                        animals: $animals,
+                        employeeId: $dto->employeeId
                     );
 
                     return $this->repository->save($order, $dto->requestedByUserId, $reason);

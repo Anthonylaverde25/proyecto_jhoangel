@@ -28,6 +28,7 @@ final class RegisterWeaningRequest extends FormRequest
         return [
             ...$rules,
             'weaning_date' => 'required|date|before_or_equal:today',
+            'completed_by_employee_id' => 'nullable|integer|min:1',
             'animals.*.weight' => 'nullable|numeric|gt:0|max:2000',
             // A calf without weight is declared not weighed: the weaning weight is never left out silently.
             'animals.*.not_weighed' => 'sometimes|boolean',

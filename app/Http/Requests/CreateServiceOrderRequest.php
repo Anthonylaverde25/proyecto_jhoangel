@@ -28,6 +28,7 @@ class CreateServiceOrderRequest extends FormRequest
             'code'                 => 'sometimes|nullable|string|max:255',
             'planned_start_date'   => 'required|date',
             'observations'         => 'nullable|string',
+            'employee_id'          => ['nullable', 'integer', 'min:1'],
             'male_caravan_ids'     => 'required|array|min:1',
             'male_caravan_ids.*'   => 'required|integer|exists:caravans,id',
             'female_caravan_ids'   => 'required|array|min:1',

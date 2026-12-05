@@ -69,13 +69,15 @@ class ServiceOrderInseminationController extends Controller
 
     public function endService(EndInseminationServiceRequest $request, int $id): JsonResponse
     {
+        $completedBy = $request->validated('completed_by_employee_id');
         $order = ($this->inseminations->endService)(
             $id,
             $this->activeCompanyId(),
             (int) $request->user()?->id,
             (string) $request->validated('end_date'),
             CloseServiceOrderDiagnosisRequest::notInseminatedReasons((array) $request->validated('not_inseminated_reasons', [])),
-            $request->validated('observations')
+            $request->validated('observations'),
+            $completedBy !== null ? (int) $completedBy : null
         );
 
         return response()->json(new ServiceOrderResource($order));

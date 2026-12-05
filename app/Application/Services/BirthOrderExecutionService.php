@@ -33,7 +33,8 @@ final class BirthOrderExecutionService
 
     public function __construct(
         private readonly IBirthOrderRepository $repository,
-        private readonly BirthOrderFactory $factory
+        private readonly BirthOrderFactory $factory,
+        private readonly OrderCompletionResolver $completionResolver
     ) {
     }
 
@@ -221,6 +222,14 @@ final class BirthOrderExecutionService
 
         $resolvedBefore = $order->resolvedCount();
         $order->recordExecution($resultByMotherId, $at, $overdueByMotherId);
+        if (!$order->getStatus()->isOpen()) {
+            $order->recordCompletedBy($this->completionResolver->resolve(
+                $dto->companyId,
+                $dto->completedByEmployeeId,
+                $dto->actionUserId,
+                $order->getEmployeeId()
+            ));
+        }
         $resolvedNow = $order->resolvedCount() - $resolvedBefore;
 
         $saved = $this->repository->save(

@@ -24,6 +24,7 @@ final class WeighingOrderEntity
 {
     /**
      * @param WeighingOrderAnimalEntity[] $animals
+     * @param WeighingOrderHistoryEntity[] $history
      */
     public function __construct(
         private ?int $id,
@@ -43,12 +44,20 @@ final class WeighingOrderEntity
         private ?DateTimeInterface $emittedAt = null,
         private ?DateTimeInterface $firstExecutedAt = null,
         private ?DateTimeInterface $closedAt = null,
-        private readonly ?string $responsable = null,
+        private ?string $responsable = null,
         private readonly ?string $observations = null,
         private readonly ?BatchWeighingMeasure $measure = null,
         private array $animals = [],
         private readonly ?string $batchName = null,
         private readonly ?DateTimeInterface $createdAt = null,
+        private ?int $employeeId = null,
+        private ?int $completedByEmployeeId = null,
+        private ?int $notifiedEmployeeId = null,
+        private ?DateTimeInterface $notifiedAt = null,
+        private readonly ?string $assigneeName = null,
+        private readonly ?string $completedByEmployeeName = null,
+        private readonly ?string $notifiedEmployeeName = null,
+        private readonly array $history = [],
     ) {
     }
 
@@ -73,6 +82,8 @@ final class WeighingOrderEntity
         ?string $observations,
         BatchWeighingMeasure $measure,
         array $animals,
+        ?int $employeeId = null,
+        ?int $completedByEmployeeId = null,
     ): self {
         if (!$type->allowsGroupWeighing()) {
             throw WeighingOrderDomainException::domainError(
@@ -116,7 +127,57 @@ final class WeighingOrderEntity
             observations: $observations,
             measure: $measure,
             animals: $animals,
+            employeeId: $employeeId,
+            completedByEmployeeId: $completedByEmployeeId,
         );
+    }
+
+    /**
+     * Assigns, reassigns, or clears (`null`) the responsible employee on an active (draft or open) order.
+     *
+     * @throws WeighingOrderDomainException
+     */
+    public function assign(?int $employeeId, ?string $employeeName = null): void
+    {
+        if (!$this->status->isActive()) {
+            throw WeighingOrderDomainException::domainError(
+                "La orden {$this->code} está {$this->status->label()}: no se puede cambiar el responsable.",
+                'NOT_ASSIGNABLE'
+            );
+        }
+
+        $this->employeeId = $employeeId;
+        $this->responsable = $employeeId !== null ? $employeeName : null;
+    }
+
+    /** Records which staff member completed the order in the field (handover support). */
+    public function recordCompletedBy(?int $employeeId): void
+    {
+        $this->completedByEmployeeId = $employeeId;
+    }
+
+    /**
+     * Records that this firm, still-open weighing order was communicated via WhatsApp.
+     *
+     * @throws WeighingOrderDomainException
+     */
+    public function recordWhatsAppNotification(int $employeeId, ?DateTimeInterface $at = null): void
+    {
+        if (!$this->canShareWhatsApp()) {
+            throw WeighingOrderDomainException::domainError(
+                "La orden {$this->code} está {$this->status->label()}: sólo se comunican órdenes emitidas abiertas.",
+                'ORDER_NOT_COMMUNICABLE'
+            );
+        }
+
+        $this->notifiedEmployeeId = $employeeId;
+        $this->notifiedAt = $at ?? new DateTimeImmutable();
+    }
+
+    /** Only firm, still-open orders (ISSUED or PARTIAL) can be communicated via WhatsApp; never drafts, closed, or cancelled. */
+    public function canShareWhatsApp(): bool
+    {
+        return $this->status->isOpen();
     }
 
     public function assignId(int $id): void
@@ -272,5 +333,46 @@ final class WeighingOrderEntity
     public function getAnimals(): array
     {
         return $this->animals;
+    }
+
+    public function getEmployeeId(): ?int
+    {
+        return $this->employeeId;
+    }
+
+    public function getCompletedByEmployeeId(): ?int
+    {
+        return $this->completedByEmployeeId;
+    }
+
+    public function getNotifiedEmployeeId(): ?int
+    {
+        return $this->notifiedEmployeeId;
+    }
+
+    public function getNotifiedAt(): ?DateTimeInterface
+    {
+        return $this->notifiedAt;
+    }
+
+    public function getAssigneeName(): ?string
+    {
+        return $this->assigneeName;
+    }
+
+    public function getCompletedByEmployeeName(): ?string
+    {
+        return $this->completedByEmployeeName;
+    }
+
+    public function getNotifiedEmployeeName(): ?string
+    {
+        return $this->notifiedEmployeeName;
+    }
+
+    /** @return WeighingOrderHistoryEntity[] */
+    public function getHistory(): array
+    {
+        return $this->history;
     }
 }

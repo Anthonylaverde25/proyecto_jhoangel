@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Core\Entities\WeighingOrderHistoryEntity;
 use App\Core\ValueObjects\CageGroupWeighing;
 use App\Core\ValueObjects\CategoryAverageWeighing;
 use Illuminate\Http\Request;
@@ -25,6 +26,8 @@ class WeighingOrderResource extends JsonResource
             'code' => $order->getCode(),
             'status' => $order->getStatus()->value,
             'status_label' => $order->getStatus()->label(),
+            'is_open' => $order->getStatus()->isOpen(),
+            'is_editable' => $order->getStatus()->isEditable(),
             'kind' => $order->getKind()->value,
             'mode' => $order->getMode()->value,
             'weighing_type' => $order->getType()->value,
@@ -58,7 +61,34 @@ class WeighingOrderResource extends JsonResource
                 'average_weight' => round($a->averageWeight, 2),
             ], $order->getMeasure()?->averagesByCategory() ?? []),
             'responsable' => $order->getResponsable(),
+            'assignee' => $order->getEmployeeId() !== null ? [
+                'id' => $order->getEmployeeId(),
+                'name' => $order->getAssigneeName() ?? $order->getResponsable(),
+            ] : null,
+            'completed_by' => $order->getCompletedByEmployeeId() !== null ? [
+                'id' => $order->getCompletedByEmployeeId(),
+                'name' => $order->getCompletedByEmployeeName(),
+            ] : null,
+            'last_notified' => $order->getNotifiedAt() !== null && $order->getNotifiedEmployeeId() !== null ? [
+                'employee' => [
+                    'id' => $order->getNotifiedEmployeeId(),
+                    'name' => $order->getNotifiedEmployeeName(),
+                ],
+                'at' => $order->getNotifiedAt()->format(DATE_ATOM),
+            ] : null,
+            'can_share_whatsapp' => $order->canShareWhatsApp(),
             'observations' => $order->getObservations(),
+            'history' => array_map(static fn (WeighingOrderHistoryEntity $h): array => [
+                'id' => $h->id,
+                'from_status' => $h->fromStatus,
+                'to_status' => $h->toStatus,
+                'action_user' => $h->actionUserId !== null
+                    ? ['id' => $h->actionUserId, 'name' => $h->actionUserName]
+                    : null,
+                'notes' => $h->notes,
+                'metadata' => $h->metadata,
+                'created_at' => $h->createdAt?->format(DATE_ATOM),
+            ], $order->getHistory()),
             'created_at' => $order->getCreatedAt()?->format(DATE_ATOM),
         ];
     }

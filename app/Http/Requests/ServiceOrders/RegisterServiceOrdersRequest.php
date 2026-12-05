@@ -21,6 +21,8 @@ class RegisterServiceOrdersRequest extends FormRequest
             'start_date'                      => 'required|date',
             'end_date'                        => 'required|date',
             'observations'                    => 'nullable|string|max:1000',
+            'employee_id'                     => ['nullable', 'integer', 'min:1'],
+            'completed_by_employee_id'        => ['nullable', 'integer', 'min:1'],
             'lots'                            => 'required|array|min:1',
             'lots.*.batch_id'                 => 'required|integer|distinct',
             'lots.*.female_caravan_ids'       => 'nullable|array',

@@ -66,7 +66,8 @@ final class StartPlannedServiceOrderUseCase
             plannedSemen: $this->plannedSemen($order, $picked ?? []),
             plannedOrderId: $orderId,
             // Whoever planned it saw the postpartum rest and confirmed it then.
-            acceptNotRested: true
+            acceptNotRested: true,
+            employeeId: $order->getEmployeeId()
         ));
 
         $warnings = $dropped > 0 ? ["{$dropped} vientre(s) planificado(s) ya no están disponibles o tienen el tacto pendiente en otra orden, y quedaron afuera."] : [];

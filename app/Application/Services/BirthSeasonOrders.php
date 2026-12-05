@@ -90,12 +90,13 @@ final class BirthSeasonOrders
         ?int $userId,
         ?string $periodStart = null,
         ?string $responsable = null,
-        ?string $observations = null
+        ?string $observations = null,
+        ?int $employeeId = null
     ): array {
         $code = $this->openOrderCode($season, $companyId);
 
         if ($code === null) {
-            return ['order' => $this->open($season, $companyId, $userId, $periodStart, $responsable, $observations), 'created' => true];
+            return ['order' => $this->open($season, $companyId, $userId, $periodStart, $responsable, $observations, $employeeId), 'created' => true];
         }
 
         $order = $this->repository->findByCode($code, $companyId) ?? throw BirthOrderDomainException::notFound();
@@ -136,7 +137,8 @@ final class BirthSeasonOrders
         ?int $userId,
         ?string $periodStart,
         ?string $responsable,
-        ?string $observations
+        ?string $observations,
+        ?int $employeeId = null
     ): BirthOrderEntity {
         $roll = array_values(array_unique([
             ...$season['mother_ids'],
@@ -152,7 +154,8 @@ final class BirthSeasonOrders
                 responsable: $responsable,
                 observations: $observations,
                 motherIds: $roll,
-                issue: true
+                issue: true,
+                employeeId: $employeeId
             ),
             TransferOrderKind::REGISTERED,
             $season['service_order_code'] !== null

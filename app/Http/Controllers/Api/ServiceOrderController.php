@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Application\DTOs\ServiceOrders\CreateServiceOrderDTO;
 use App\Application\UseCases\ServiceOrders\CreateServiceOrderUseCase;
 use App\Application\UseCases\ServiceOrders\ApproveServiceOrderUseCase;
+use App\Application\UseCases\ServiceOrders\AssignServiceOrderUseCase;
 use App\Application\UseCases\ServiceOrders\CloseServiceOrderDiagnosisUseCase;
 use App\Application\UseCases\ServiceOrders\GetServiceOrderBullHistoryUseCase;
 use App\Application\UseCases\ServiceOrders\GetServiceOrderBullOriginsUseCase;
@@ -17,14 +18,17 @@ use App\Application\UseCases\ServiceOrders\CloseServiceOrderWithBullWithdrawalUs
 use App\Application\UseCases\ServiceOrders\UpdateServiceOrderStatusUseCase;
 use App\Application\UseCases\ServiceOrders\GetServiceOrderUseCase;
 use App\Application\UseCases\ServiceOrders\ListServiceOrdersUseCase;
+use App\Application\UseCases\ServiceOrders\RecordServiceOrderWhatsAppNotificationUseCase;
 use App\Application\UseCases\ServiceOrders\ReplaceServiceBullUseCase;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CreateServiceOrderRequest;
 use App\Http\Requests\ReviewServiceOrderRequest;
+use App\Http\Requests\ServiceOrders\AssignServiceOrderRequest;
 use App\Http\Requests\ServiceOrders\CloseServiceOrderDiagnosisRequest;
 use App\Http\Requests\ServiceOrders\MarkNotDiagnosedRequest;
+use App\Http\Requests\ServiceOrders\RecordServiceOrderNotificationRequest;
 use App\Http\Requests\ServiceOrders\ResolveServiceOrderIncidentRequest;
 use App\Http\Requests\ServiceOrders\CloseServiceOrderWithBullWithdrawalRequest;
 use App\Http\Requests\ServiceOrders\ReplaceServiceBullRequest;
@@ -209,10 +213,44 @@ class ServiceOrderController extends Controller
 
     private function domainError(ServiceOrderDomainException $e): JsonResponse
     {
+        $status = $e->getReasonCode() === 'SERVICE_ORDER_NOT_FOUND' ? 404 : 422;
+
         return response()->json(array_filter([
             'message' => $e->getMessage(),
             'code' => $e->getReasonCode(),
-        ] + $e->getContext(), static fn ($value) => $value !== null), 422);
+        ] + $e->getContext(), static fn ($value) => $value !== null), $status);
+    }
+
+    public function assign(AssignServiceOrderRequest $request, int $id, AssignServiceOrderUseCase $useCase): JsonResponse
+    {
+        $companyId = (int) $request->header('X-Company-ID');
+        $userId = (int) Auth::id();
+        $employeeId = $request->validated('employee_id');
+
+        try {
+            $entity = $useCase($id, $companyId, $userId, $employeeId !== null ? (int) $employeeId : null);
+
+            return response()->json(new ServiceOrderResource($entity));
+        } catch (ServiceOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+    }
+
+    public function recordWhatsAppNotification(
+        RecordServiceOrderNotificationRequest $request,
+        int $id,
+        RecordServiceOrderWhatsAppNotificationUseCase $useCase
+    ): JsonResponse {
+        $companyId = (int) $request->header('X-Company-ID');
+        $userId = (int) Auth::id();
+
+        try {
+            $entity = $useCase($id, $companyId, $userId, (int) $request->validated('employee_id'));
+
+            return response()->json(new ServiceOrderResource($entity));
+        } catch (ServiceOrderDomainException $e) {
+            return $this->domainError($e);
+        }
     }
 
     public function updateStatus(UpdateServiceOrderStatusRequest $request, int $id): JsonResponse

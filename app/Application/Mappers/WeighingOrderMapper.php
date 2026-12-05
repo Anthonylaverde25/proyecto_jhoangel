@@ -6,6 +6,7 @@ namespace App\Application\Mappers;
 
 use App\Core\Entities\WeighingOrderAnimalEntity;
 use App\Core\Entities\WeighingOrderEntity;
+use App\Core\Entities\WeighingOrderHistoryEntity;
 use App\Core\Enums\BatchWeighingEntry;
 use App\Core\Enums\ShrunkCondition;
 use App\Core\Enums\TransferOrderKind;
@@ -19,6 +20,7 @@ use App\Models\WeighingOrder;
 use App\Models\WeighingOrderAnimal;
 use App\Models\WeighingOrderCategoryAverage;
 use App\Models\WeighingOrderGroup;
+use App\Models\WeighingOrderHistory;
 
 final class WeighingOrderMapper
 {
@@ -56,6 +58,31 @@ final class WeighingOrderMapper
             ))->all(),
             batchName: $model->batch?->name,
             createdAt: $model->created_at,
+            employeeId: $model->employee_id,
+            completedByEmployeeId: $model->completed_by_employee_id,
+            notifiedEmployeeId: $model->notified_employee_id,
+            notifiedAt: $model->notified_at,
+            assigneeName: $model->relationLoaded('assignee') && $model->assignee !== null
+                ? trim($model->assignee->first_name . ' ' . $model->assignee->last_name)
+                : null,
+            completedByEmployeeName: $model->relationLoaded('completedByEmployee') && $model->completedByEmployee !== null
+                ? trim($model->completedByEmployee->first_name . ' ' . $model->completedByEmployee->last_name)
+                : null,
+            notifiedEmployeeName: $model->relationLoaded('notifiedEmployee') && $model->notifiedEmployee !== null
+                ? trim($model->notifiedEmployee->first_name . ' ' . $model->notifiedEmployee->last_name)
+                : null,
+            history: $model->relationLoaded('histories')
+                ? $model->histories->map(static fn (WeighingOrderHistory $h): WeighingOrderHistoryEntity => new WeighingOrderHistoryEntity(
+                    id: (int) $h->id,
+                    fromStatus: $h->from_status,
+                    toStatus: (string) $h->to_status,
+                    actionUserId: $h->user_id,
+                    actionUserName: $h->relationLoaded('user') ? $h->user?->name : null,
+                    notes: $h->notes,
+                    metadata: is_array($h->action_metadata) ? $h->action_metadata : null,
+                    createdAt: $h->created_at,
+                ))->all()
+                : [],
         );
     }
 

@@ -25,6 +25,10 @@ class ServiceOrder extends Model
         'status',
         'kind',
         'requested_by_user_id',
+        'employee_id',
+        'completed_by_employee_id',
+        'notified_employee_id',
+        'notified_at',
         'reviewed_by_user_id',
         'approved_by_user_id',
         'reviewed_at',
@@ -51,6 +55,10 @@ class ServiceOrder extends Model
         'company_id' => 'integer',
         'batch_id' => 'integer',
         'requested_by_user_id' => 'integer',
+        'employee_id' => 'integer',
+        'completed_by_employee_id' => 'integer',
+        'notified_employee_id' => 'integer',
+        'notified_at' => 'datetime',
         'reviewed_by_user_id' => 'integer',
         'approved_by_user_id' => 'integer',
         'reviewed_at' => 'datetime',
@@ -78,6 +86,21 @@ class ServiceOrder extends Model
     public function requestedByUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by_user_id');
+    }
+
+    public function assignee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'employee_id')->withoutGlobalScopes();
+    }
+
+    public function completedByEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'completed_by_employee_id')->withoutGlobalScopes();
+    }
+
+    public function notifiedEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'notified_employee_id')->withoutGlobalScopes();
     }
 
     public function reviewedByUser(): BelongsTo

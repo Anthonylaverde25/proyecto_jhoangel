@@ -17,6 +17,7 @@ use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Exceptions\ServiceOrderSheetException;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
+use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use Illuminate\Support\Facades\DB;
 
@@ -35,7 +36,8 @@ final class IssueServiceOrdersUseCase
         private readonly ICaravanRepository $caravans,
         private readonly IBatchRepository $batches,
         private readonly PendingTactoFemales $pendingTacto,
-        private readonly PostpartumRestReview $postpartumRest
+        private readonly PostpartumRestReview $postpartumRest,
+        private readonly IEmployeeRepository $employees
     ) {
     }
 
@@ -47,6 +49,9 @@ final class IssueServiceOrdersUseCase
     public function __invoke(IssueServiceOrdersDTO $dto): array
     {
         $this->assertBullsInOneBatch($dto);
+        if ($dto->employeeId !== null && $this->employees->findForCompany($dto->employeeId, $dto->companyId) === null) {
+            throw ServiceOrderSheetException::on('employee_id', 'El responsable seleccionado no pertenece a esta empresa.');
+        }
         $planned = $dto->startDate > now()->toDateString();
 
         return DB::transaction(function () use ($dto, $planned): array {
@@ -101,7 +106,8 @@ final class IssueServiceOrdersUseCase
             observations: $dto->observations,
             serviceMethod: $dto->serviceMethod,
             plannedSemen: $lot->plannedSemen,
-            acceptNotRested: $dto->acceptNotRested
+            acceptNotRested: $dto->acceptNotRested,
+            employeeId: $dto->employeeId
         );
     }
 
