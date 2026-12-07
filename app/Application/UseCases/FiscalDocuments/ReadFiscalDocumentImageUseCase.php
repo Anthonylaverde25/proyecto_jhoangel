@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\FiscalDocuments;
 
 use App\Application\DTOs\ProviderRecognition;
+use App\Application\Services\FiscalDocuments\FiscalHeaderResolver;
 use App\Core\Interfaces\ICompanyRepository;
 use App\Core\Interfaces\IFiscalDocumentReader;
 use App\Core\Interfaces\IPartnerRepository;
@@ -27,6 +28,7 @@ final class ReadFiscalDocumentImageUseCase
         private readonly IPartnerRepository $providers,
         private readonly ICompanyRepository $companies,
         private readonly ResolveFiscalLinesUseCase $resolveLines,
+        private readonly FiscalHeaderResolver $header,
     ) {
     }
 
@@ -35,7 +37,11 @@ final class ReadFiscalDocumentImageUseCase
         $read = $this->reader->readIssuer($contents, $fileName, $mimeType, $companyId);
         $recognition = $this->recognize($read, $companyId);
 
-        return $recognition->withLines(($this->resolveLines)($read->lines, $recognition->knownProviderId(), $companyId));
+        return $recognition
+            ->withLines(($this->resolveLines)($read->lines, $recognition->knownProviderId(), $companyId))
+            // Delivery H: the header per field and source; the duplicate is looked for with the
+            // provider recognized from the QR's CUIT, or the printed one without QR.
+            ->withHeader($this->header->resolve($read, $recognition->provider?->getId(), $companyId));
     }
 
     private function recognize(FiscalIssuerRead $read, int $companyId): ProviderRecognition

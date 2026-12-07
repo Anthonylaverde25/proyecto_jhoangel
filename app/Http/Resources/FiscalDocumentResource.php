@@ -65,6 +65,7 @@ class FiscalDocumentResource extends JsonResource
             'document_taxes_amount' => $document->getDocumentTaxesAmount(),
             'total_amount' => $document->getTotalAmount(),
             'declared_total' => $document->getDeclaredTotal(),
+            'read_discrepancies' => $document->getReadDiscrepancies(),
             'total_difference' => $document->totalDifference(),
             'lines_count' => count($document->getLines()),
             'status' => $document->getStatus()->value,

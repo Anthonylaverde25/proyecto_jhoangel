@@ -40,6 +40,7 @@ class FiscalDocument extends Model
         'created_by',
         'is_valued',
         'invoiced_by_document_id',
+        'read_discrepancies',
     ];
 
     protected $casts = [
@@ -55,6 +56,7 @@ class FiscalDocument extends Model
         'invoiced_by_document_id' => 'integer',
         'issued_at' => 'date:Y-m-d',
         'voided_at' => 'datetime',
+        'read_discrepancies' => 'array',
     ];
 
     public function type(): BelongsTo

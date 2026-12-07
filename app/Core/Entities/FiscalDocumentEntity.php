@@ -59,6 +59,11 @@ final class FiscalDocumentEntity
         /** Read only, for the digital sheet of the detail. */
         private readonly ?string $providerCuit = null,
         private readonly ?string $providerLocation = null,
+        /**
+         * Delivery H (D8): header fields whose printed value and ARCA QR disagreed, with the user's choice.
+         * @var list<array{field: string, printed: ?string, qr: ?string, chosen: ?string}>
+         */
+        private readonly array $readDiscrepancies = [],
     ) {
         if ($lines === []) {
             throw FiscalDocumentException::on('lines', 'El comprobante no tiene renglones.');
@@ -126,6 +131,8 @@ final class FiscalDocumentEntity
     /** @return list<int> */
     public function getDeliveryNoteIds(): array { return $this->deliveryNoteIds; }
     public function getDeclaredTotal(): ?string { return $this->declaredTotal; }
+    /** @return list<array{field: string, printed: ?string, qr: ?string, chosen: ?string}> */
+    public function getReadDiscrepancies(): array { return $this->readDiscrepancies; }
     /** @return list<FiscalDocumentLineEntity> */
     public function getLines(): array { return $this->lines; }
     /** @return list<FiscalDocumentTaxEntity> */

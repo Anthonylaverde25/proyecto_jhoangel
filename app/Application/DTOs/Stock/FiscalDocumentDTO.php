@@ -31,6 +31,11 @@ final readonly class FiscalDocumentDTO
         public ?bool $isValued = null,
         /** Invoices only: the delivery notes it is converted from (DC5). @var list<int> */
         public array $deliveryNoteIds = [],
+        /**
+         * Delivery H (D8): header fields that differed between the paper and its QR, with the choice.
+         * @var list<array{field: string, printed: ?string, qr: ?string, chosen: ?string}>
+         */
+        public array $readDiscrepancies = [],
     ) {
     }
 
@@ -55,6 +60,23 @@ final readonly class FiscalDocumentDTO
             $createdBy,
             isset($data['is_valued']) ? (bool) $data['is_valued'] : null,
             array_values(array_map('intval', $data['delivery_note_ids'] ?? [])),
+            self::readDiscrepancies($data['read_discrepancies'] ?? []),
         );
+    }
+
+    /**
+     * @param mixed $raw
+     * @return list<array{field: string, printed: ?string, qr: ?string, chosen: ?string}>
+     */
+    private static function readDiscrepancies(mixed $raw): array
+    {
+        $value = static fn (mixed $v): ?string => is_scalar($v) && trim((string) $v) !== '' ? trim((string) $v) : null;
+
+        return array_values(array_map(fn (array $entry) => [
+            'field' => (string) $entry['field'],
+            'printed' => $value($entry['printed'] ?? null),
+            'qr' => $value($entry['qr'] ?? null),
+            'chosen' => $value($entry['chosen'] ?? null),
+        ], array_filter(is_array($raw) ? $raw : [], 'is_array')));
     }
 }

@@ -168,6 +168,7 @@ class EloquentFiscalDocumentRepository implements IFiscalDocumentRepository
             'idempotency_key' => $document->getIdempotencyKey(),
             'created_by' => $document->getCreatedBy(),
             'is_valued' => $document->isValued(),
+            'read_discrepancies' => $document->getReadDiscrepancies() === [] ? null : $document->getReadDiscrepancies(),
         ]);
 
         foreach ($document->getLines() as $line) {

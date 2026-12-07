@@ -124,6 +124,7 @@ final class FiscalDocumentBuilder
             createdBy: $dto->createdBy,
             isValued: $isDeliveryNote ? $dto->isValued : null,
             deliveryNoteIds: $isDeliveryNote ? [] : array_values(array_unique($dto->deliveryNoteIds)),
+            readDiscrepancies: $dto->readDiscrepancies,
         );
     }
 

@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Application\DTOs\ProviderRecognition;
+use App\Application\DTOs\ReadFiscalHeader;
+use App\Core\ValueObjects\PaperUnit;
+use App\Core\ValueObjects\ReadHeaderField;
 use App\Application\DTOs\ResolvedFiscalLine;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -58,11 +61,58 @@ class ProviderRecognitionResource extends JsonResource
                     'suggested_item_id' => $line->suggestedItemId,
                     'note' => $line->note,
                 ],
+                'paper_unit' => $this->paperUnit($line->read->paperUnit),
+                'input' => $line->unit !== null ? [
+                    'status' => $line->unit->status,
+                    'basis' => $line->unit->basis,
+                    'kind' => $line->unit->kind,
+                    'id' => $line->unit->id,
+                    'reason' => $line->unit->reason,
+                    'candidates' => $line->unit->candidates,
+                ] : null,
             ], $recognition->lines),
+            'header' => $recognition->header !== null ? $this->header($recognition->header, $request) : null,
             'qr' => $read->qr,
             'vision_error' => $read->visionError,
             'model' => $read->model,
             'latency_ms' => $read->latencyMs,
+        ];
+    }
+
+    /** @return array<string, mixed>|null What the paper says about the unit (Delivery I). */
+    private function paperUnit(?PaperUnit $unit): ?array
+    {
+        if ($unit === null) {
+            return null;
+        }
+
+        return [
+            'printed' => $unit->printedText,
+            'described' => $unit->describedText,
+            'content' => $unit->contentQuantity !== null
+                ? ['quantity' => $unit->contentQuantity, 'code' => $unit->contentCode]
+                : null,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function header(ReadFiscalHeader $header, Request $request): array
+    {
+        $field = static fn (ReadHeaderField $f): array => ['qr' => $f->qr, 'printed' => $f->printed, 'status' => $f->status];
+
+        return [
+            'type' => $field($header->type) + ['qr_code' => $header->qrTypeCode, 'printed_text' => $header->printedTypeText],
+            'point_of_sale' => $field($header->pointOfSale),
+            'number' => $field($header->number),
+            'issued_at' => $field($header->issuedAt),
+            'issuer_cuit' => $field($header->issuerCuit) + [
+                'printed_provider' => $header->printedIssuerProvider !== null
+                    ? (new PartnerResource($header->printedIssuerProvider))->resolve($request)
+                    : null,
+            ],
+            'receiver_cuit' => $field($header->receiverCuit),
+            'qr_total' => $header->qrTotal,
+            'duplicate' => $header->duplicate,
         ];
     }
 }

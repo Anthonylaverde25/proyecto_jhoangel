@@ -37,6 +37,8 @@ final readonly class ProviderRecognition
         public bool $receiverMismatch = false,
         /** @var list<ResolvedFiscalLine> */
         public array $lines = [],
+        /** Delivery H: the header per field and source; null when neither the QR nor the paper gave one. */
+        public ?ReadFiscalHeader $header = null,
     ) {
     }
 
@@ -45,7 +47,15 @@ final readonly class ProviderRecognition
     {
         return new self(
             $this->status, $this->reason, $this->provider, $this->read, $this->companyCuit,
-            $this->suggestedCuit, $this->receiverMismatch, $lines,
+            $this->suggestedCuit, $this->receiverMismatch, $lines, $this->header,
+        );
+    }
+
+    public function withHeader(?ReadFiscalHeader $header): self
+    {
+        return new self(
+            $this->status, $this->reason, $this->provider, $this->read, $this->companyCuit,
+            $this->suggestedCuit, $this->receiverMismatch, $this->lines, $header,
         );
     }
 

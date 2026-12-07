@@ -38,6 +38,12 @@ final class FiscalIssuerRead
         public readonly ?string $model,
         public readonly ?int $latencyMs,
         public readonly array $lines = [],
+        /** Delivery H: the issuer CUIT as printed (the vision read), whatever the QR says. */
+        public readonly ?string $printedIssuerCuit = null,
+        /** Delivery H: the receiver CUIT as printed, whatever the QR says. */
+        public readonly ?string $printedReceiverCuit = null,
+        /** Delivery H: the printed header; null when the vision read failed. */
+        public readonly ?PrintedFiscalHeader $printedHeader = null,
     ) {
     }
 
@@ -78,6 +84,9 @@ final class FiscalIssuerRead
             model: is_string($payload['model'] ?? null) ? $payload['model'] : null,
             latencyMs: isset($payload['latency_ms']) ? (int) $payload['latency_ms'] : null,
             lines: $lines,
+            printedIssuerCuit: $digits($issuer['cuit']['value'] ?? null),
+            printedReceiverCuit: $digits(is_array($payload['receiver'] ?? null) ? ($payload['receiver']['cuit']['value'] ?? null) : null),
+            printedHeader: is_array($payload['document'] ?? null) ? PrintedFiscalHeader::fromAgentBlock($payload['document']) : null,
         );
     }
 }

@@ -38,6 +38,12 @@ class StoreFiscalDocumentRequest extends FormRequest
             'delivery_note_ids.*' => ['integer', 'distinct'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'idempotency_key' => ['required', 'string', 'max:64'],
+            // Delivery H (D8): what the paper and its QR said when they disagreed, and the choice.
+            'read_discrepancies' => ['sometimes', 'nullable', 'array', 'max:10'],
+            'read_discrepancies.*.field' => ['required', 'string', Rule::in(['type', 'point_of_sale', 'number', 'issued_at', 'issuer_cuit'])],
+            'read_discrepancies.*.printed' => ['nullable', 'string', 'max:64'],
+            'read_discrepancies.*.qr' => ['nullable', 'string', 'max:64'],
+            'read_discrepancies.*.chosen' => ['nullable', 'string', 'max:64'],
 
             'lines' => ['required', 'array', 'min:1', 'max:200'],
             'lines.*.item_id' => ['required', 'integer'],

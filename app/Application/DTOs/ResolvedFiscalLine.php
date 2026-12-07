@@ -31,6 +31,16 @@ final readonly class ResolvedFiscalLine
         public ?int $suggestedItemId,
         public ?int $vatTaxRateId,
         public ?string $note = null,
+        /** Delivery I: the unit or presentation for the item; null without item. */
+        public ?PaperUnitResolution $unit = null,
     ) {
+    }
+
+    public function withUnit(?PaperUnitResolution $unit): self
+    {
+        return new self(
+            $this->read, $this->source, $this->level, $this->itemId, $this->reason,
+            $this->suggestedItemId, $this->vatTaxRateId, $this->note, $unit,
+        );
     }
 }

@@ -70,6 +70,7 @@ final class FiscalDocumentMapper
             [],
             $model->relationLoaded('provider') ? $model->provider?->cuit : null,
             $model->relationLoaded('provider') ? $model->provider?->location : null,
+            is_array($model->read_discrepancies) ? array_values($model->read_discrepancies) : [],
         );
     }
 

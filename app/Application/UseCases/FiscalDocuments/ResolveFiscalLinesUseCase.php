@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\FiscalDocuments;
 
 use App\Application\DTOs\ResolvedFiscalLine;
+use App\Application\Services\FiscalDocuments\PaperUnitResolver;
 use App\Core\Exceptions\FiscalReaderUnavailableException;
 use App\Core\Interfaces\IFiscalItemMatcher;
 use App\Core\Interfaces\IFiscalLineCatalogReader;
@@ -24,6 +25,7 @@ final class ResolveFiscalLinesUseCase
     public function __construct(
         private readonly IFiscalItemMatcher $matcher,
         private readonly IFiscalLineCatalogReader $catalog,
+        private readonly PaperUnitResolver $units,
     ) {
     }
 
@@ -70,7 +72,32 @@ final class ResolveFiscalLinesUseCase
             );
         }
 
-        return array_map(fn (FiscalLineRead $line) => $resolved[$line->position], $lines);
+        return $this->withUnits(array_map(fn (FiscalLineRead $line) => $resolved[$line->position], $lines), $companyId);
+    }
+
+    /**
+     * Delivery I: the unit or presentation of each line with an item, from what the paper says.
+     *
+     * @param list<ResolvedFiscalLine> $lines
+     * @return list<ResolvedFiscalLine>
+     */
+    private function withUnits(array $lines, int $companyId): array
+    {
+        $itemIds = array_values(array_unique(array_filter(array_map(fn (ResolvedFiscalLine $l) => $l->itemId, $lines))));
+
+        if ($itemIds === []) {
+            return $lines;
+        }
+
+        $choices = $this->catalog->inputChoices($itemIds, $companyId);
+        $units = $this->catalog->units($companyId);
+
+        return array_map(
+            fn (ResolvedFiscalLine $line) => $line->itemId !== null && isset($choices[$line->itemId])
+                ? $line->withUnit($this->units->resolve($line->read->paperUnit, $choices[$line->itemId], $units))
+                : $line,
+            $lines,
+        );
     }
 
     /**

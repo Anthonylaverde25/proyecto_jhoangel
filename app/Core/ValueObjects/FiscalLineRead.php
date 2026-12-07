@@ -21,6 +21,8 @@ final readonly class FiscalLineRead
         public ?string $unitPrice = null,
         /** VAT_21, VAT_10_5, VAT_EXEMPT…: the tax_rates code, never a bare percentage. */
         public ?string $vatRateCode = null,
+        /** Delivery I: what the paper says about the unit; null when it says nothing. */
+        public ?PaperUnit $paperUnit = null,
     ) {
     }
 
@@ -46,6 +48,7 @@ final readonly class FiscalLineRead
             quantity: $decimal($line['quantity'] ?? null, 4),
             unitPrice: $decimal($line['unit_price'] ?? null, 6),
             vatRateCode: $text($line['vat_rate'] ?? null),
+            paperUnit: PaperUnit::fromAgent($line['paper_unit'] ?? null),
         );
     }
 }
