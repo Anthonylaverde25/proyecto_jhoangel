@@ -212,6 +212,61 @@ final class EloquentAssistantConversationRepository implements IAssistantConvers
         ])->all();
     }
 
+    public function takePendingConfirmation(int $conversationId, bool $confirmed): ?array
+    {
+        return DB::transaction(function () use ($conversationId, $confirmed): ?array {
+            $last = AssistantMessage::query()
+                ->where('assistant_conversation_id', $conversationId)
+                ->orderByDesc('id')
+                ->lockForUpdate()
+                ->first();
+
+            if ($last === null || $last->role !== MessageEntity::ROLE_ASSISTANT || !is_array($last->blocks)) {
+                return null;
+            }
+
+            $blocks = array_values($last->blocks);
+            foreach ($blocks as $index => $block) {
+                $actions = is_array($block) ? ($block['actions'] ?? null) : null;
+                if (($block['type'] ?? null) !== 'confirmation' || isset($block['status']) || !is_array($actions) || $actions === []) {
+                    continue;
+                }
+
+                $status = $confirmed ? 'confirmed' : 'dismissed';
+                $blocks[$index]['status'] = $status;
+                $last->blocks = $blocks;
+                $last->save();
+
+                return ['message_id' => (string) $last->uuid, 'status' => $status, 'actions' => array_values($actions)];
+            }
+
+            return null;
+        });
+    }
+
+    public function markConfirmationFailed(int $conversationId, string $messageUuid): void
+    {
+        $message = AssistantMessage::query()
+            ->where('assistant_conversation_id', $conversationId)
+            ->where('uuid', $messageUuid)
+            ->first();
+
+        if ($message === null || !is_array($message->blocks)) {
+            return;
+        }
+
+        $blocks = array_values($message->blocks);
+        foreach ($blocks as $index => $block) {
+            if (is_array($block) && ($block['type'] ?? null) === 'confirmation' && ($block['status'] ?? null) === 'confirmed') {
+                $blocks[$index]['status'] = 'failed';
+                $message->blocks = $blocks;
+                $message->save();
+
+                return;
+            }
+        }
+    }
+
     private function toConversationEntity(
         AssistantConversation $model,
         bool $withMessages = false,

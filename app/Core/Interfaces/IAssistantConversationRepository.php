@@ -75,4 +75,21 @@ interface IAssistantConversationRepository
      * @return list<array{role: string, content: string}>
      */
     public function recentHistoryForLlm(int $conversationId, int $limit = 20): array;
+
+    /**
+     * The write a drawer confirmation is waiting for: that of the conversation's last message, only if it is
+     * the assistant's and carries an unresolved confirmation block. The block is marked confirmed or
+     * dismissed in the same transaction (row locked), so it runs at most once and an old card never
+     * records anything later.
+     *
+     * @return array{message_id: string, status: 'confirmed'|'dismissed', actions: list<array<string, mixed>>}|null
+     *         The card resolved (message uuid, outcome and its stored writes), or null when there was none.
+     */
+    public function takePendingConfirmation(int $conversationId, bool $confirmed): ?array;
+
+    /**
+     * Marks a confirmed card as failed: the system ran its write and api-laravel refused it, so nothing (or not all
+     * of it) was recorded. Only a card already stamped "confirmed" changes.
+     */
+    public function markConfirmationFailed(int $conversationId, string $messageUuid): void;
 }

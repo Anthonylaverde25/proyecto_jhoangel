@@ -20,6 +20,12 @@ class AssistantConversationApiTest extends VeterinaryTestCase
 {
     private string $token;
 
+    /** @var list<array{message_id: string, status: string}|null> What each reply resolved, in order. */
+    private array $resolved = [];
+
+    /** @var array<string, mixed> What ai-agent answers to every reply after the confirmation turn. */
+    private array $afterConfirmation = ['blocks' => [['type' => 'text', 'markdown' => 'Listo.']], 'tools_used' => [], 'grounded' => true];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -448,5 +454,119 @@ class AssistantConversationApiTest extends VeterinaryTestCase
             ->assertJsonPath('data.archived_at', null);
 
         Http::assertNothingSent();
+    }
+
+    /** @return array<string, mixed> A reply that leaves a weighing waiting for Confirmar / Cancelar. */
+    private function confirmationAnswer(): array
+    {
+        return [
+            'blocks' => [
+                ['type' => 'text', 'markdown' => 'Revisá el pesaje.'],
+                [
+                    'type' => 'confirmation',
+                    'summary' => 'Pesaje de 1234: 310 kg el 02/11.',
+                    'actions' => [[
+                        'tool' => 'registrar_peso_caravana',
+                        'arguments' => ['caravana' => '1234', 'peso_kg' => 310, 'fecha' => '2026-11-02'],
+                    ]],
+                ],
+            ],
+            'tools_used' => ['pedir_confirmacion'],
+            'grounded' => true,
+        ];
+    }
+
+    /**
+     * Sends the confirmation turn and then $reply; returns the conversation uuid and what reached ai-agent.
+     *
+     * @return array{0: string, 1: list<array<string, mixed>>}
+     */
+    private function answerTheConfirmation(string ...$replies): array
+    {
+        $sequence = Http::sequence()->push($this->confirmationAnswer());
+        foreach ($replies as $_) {
+            $sequence->push($this->afterConfirmation);
+        }
+        Http::fake(['ai-agent.test/api/v1/assistant/chat' => $sequence]);
+
+        $uuid = (string) $this->withHeaders($this->authHeaders())
+            ->postJson($this->conversationsUrl(''), [])
+            ->json('data.id');
+        $this->withHeaders($this->authHeaders())
+            ->postJson($this->conversationsUrl("/{$uuid}/messages"), ['message' => 'La 1234 pesó 310 kg hoy'])
+            ->assertOk()
+            ->assertJsonPath('data.assistant_message.blocks.1.type', 'confirmation');
+
+        $this->resolved = [];
+        foreach ($replies as $reply) {
+            $this->resolved[] = $this->withHeaders($this->authHeaders())
+                ->postJson($this->conversationsUrl("/{$uuid}/messages"), ['message' => $reply])
+                ->assertOk()
+                ->json('data.resolved_confirmation');
+        }
+
+        $sent = array_map(static fn (array $pair): array => $pair[0]->data(), Http::recorded()->all());
+
+        return [$uuid, $sent];
+    }
+
+    private function confirmationStatus(string $uuid): ?string
+    {
+        $message = AssistantMessage::query()
+            ->whereHas('conversation', static fn ($q) => $q->withoutGlobalScope('company')->where('uuid', $uuid))
+            ->where('role', 'assistant')
+            ->orderBy('id')
+            ->firstOrFail();
+
+        return $message->blocks[1]['status'] ?? null;
+    }
+
+    public function test_confirmar_runs_the_stored_write_once_and_marks_the_card_confirmed(): void
+    {
+        [$uuid, $sent] = $this->answerTheConfirmation('Confirmar', 'sí');
+
+        $this->assertArrayNotHasKey('confirmed_action', $sent[0]);
+        $this->assertSame([
+            'tool' => 'registrar_peso_caravana',
+            'arguments' => ['caravana' => '1234', 'peso_kg' => 310, 'fecha' => '2026-11-02'],
+        ], $sent[1]['confirmed_action']['actions'][0]);
+        // A later yes finds nothing to run: the card was consumed.
+        $this->assertArrayNotHasKey('confirmed_action', $sent[2]);
+        $this->assertSame('confirmed', $this->confirmationStatus($uuid));
+        $this->assertSame('confirmed', $this->resolved[0]['status']);
+        $this->assertNull($this->resolved[1]);
+    }
+
+    public function test_a_confirmed_write_the_system_refused_marks_the_card_failed(): void
+    {
+        $this->afterConfirmation = [
+            'blocks' => [['type' => 'text', 'markdown' => 'No se registró: TR-001 trabaja en el servicio SO-2026-001.']],
+            'tools_used' => ['registrar_muerte_caravana'],
+            'grounded' => true,
+            'confirmed_outcome' => 'failed',
+        ];
+
+        [$uuid] = $this->answerTheConfirmation('Confirmar');
+
+        $this->assertSame('failed', $this->confirmationStatus($uuid));
+        $this->assertSame('failed', $this->resolved[0]['status']);
+    }
+
+    public function test_a_plain_yes_confirms_like_the_button(): void
+    {
+        [$uuid, $sent] = $this->answerTheConfirmation('Sí');
+
+        $this->assertSame('registrar_peso_caravana', $sent[1]['confirmed_action']['actions'][0]['tool']);
+        $this->assertSame('confirmed', $this->confirmationStatus($uuid));
+    }
+
+    public function test_cancelar_or_anything_else_dismisses_the_card_without_running_it(): void
+    {
+        [$uuid, $sent] = $this->answerTheConfirmation('Cancelar', 'Confirmar');
+
+        $this->assertArrayNotHasKey('confirmed_action', $sent[1]);
+        $this->assertArrayNotHasKey('confirmed_action', $sent[2]);
+        $this->assertSame('dismissed', $this->confirmationStatus($uuid));
+        $this->assertSame('dismissed', $this->resolved[0]['status']);
     }
 }

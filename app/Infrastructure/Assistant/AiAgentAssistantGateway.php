@@ -23,6 +23,7 @@ final class AiAgentAssistantGateway implements IAssistantGateway
         int $companyId,
         array $messages,
         ?string $conversationId = null,
+        ?array $confirmedAction = null,
     ): array {
         $baseUrl = rtrim((string) config('services.ai_agent.url'), '/');
         $timeout = (int) config('services.ai_agent.assistant_timeout', 120);
@@ -38,6 +39,10 @@ final class AiAgentAssistantGateway implements IAssistantGateway
 
         if ($conversationId !== null && $conversationId !== '') {
             $payload['conversation_id'] = $conversationId;
+        }
+
+        if ($confirmedAction !== null) {
+            $payload['confirmed_action'] = $confirmedAction;
         }
 
         try {

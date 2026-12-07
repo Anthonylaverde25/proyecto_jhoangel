@@ -143,6 +143,7 @@ final class AssistantConversationController extends Controller
                     'conversation' => (new AssistantConversationResource($result->conversation))->resolve($request),
                     'user_message' => (new AssistantMessageResource($result->userMessage))->resolve($request),
                     'error_message' => (new AssistantMessageResource($result->errorMessage))->resolve($request),
+                    'resolved_confirmation' => $result->resolvedConfirmation,
                 ],
             ], 502);
         }
@@ -152,6 +153,7 @@ final class AssistantConversationController extends Controller
                 'conversation' => (new AssistantConversationResource($result->conversation))->resolve($request),
                 'user_message' => (new AssistantMessageResource($result->userMessage))->resolve($request),
                 'assistant_message' => (new AssistantMessageResource($result->assistantMessage))->resolve($request),
+                'resolved_confirmation' => $result->resolvedConfirmation,
             ],
         ]);
     }

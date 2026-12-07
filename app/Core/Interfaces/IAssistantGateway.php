@@ -16,6 +16,8 @@ interface IAssistantGateway
 {
     /**
      * @param array<int, array{role: string, content: string}> $messages Previous turns plus the question, oldest first.
+     * @param array{actions: list<array<string, mixed>>}|null $confirmedAction The write the user confirmed in the
+     *        drawer, as stored with the confirmation: ai-agent runs it as is before the model speaks.
      * @return array<string, mixed> The assistant response: blocks, tools_used, grounded.
      *
      * @throws AssistantUnavailableException
@@ -26,5 +28,6 @@ interface IAssistantGateway
         int $companyId,
         array $messages,
         ?string $conversationId = null,
+        ?array $confirmedAction = null,
     ): array;
 }

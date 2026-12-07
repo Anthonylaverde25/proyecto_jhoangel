@@ -13,11 +13,16 @@ use App\Core\Exceptions\AssistantUnavailableException;
 use App\Core\Exceptions\DomainException;
 use App\Core\Interfaces\IAssistantConversationRepository;
 use App\Core\Interfaces\IAssistantGateway;
+use App\Core\Services\WhatsAppConfirmationReply;
 
 /**
  * Executes one persisted conversational turn: validates ownership and active state, stores the
  * user's message, auto-titles on the first user message, replays the last 20 LLM turns to
  * ai-agent with conversation_id, and stores either the assistant reply or an error message.
+ *
+ * A confirmation card left by the previous reply is consumed by this message: the Confirmar button (sent as
+ * "Confirmar") or a plain yes runs its stored write as is; anything else dismisses it. When ai-agent reports that
+ * the confirmed write was refused, the card is stamped "failed".
  */
 final class SendAssistantMessageUseCase
 {
@@ -50,6 +55,16 @@ final class SendAssistantMessageUseCase
         }
 
         $trimmed = trim($dto->message);
+        $resolved = $this->conversations->takePendingConfirmation(
+            $conversation->getId(),
+            WhatsAppConfirmationReply::confirms('text', $trimmed),
+        );
+        $confirmedAction = $resolved !== null && $resolved['status'] === 'confirmed'
+            ? ['actions' => $resolved['actions']]
+            : null;
+        $resolvedConfirmation = $resolved !== null
+            ? ['message_id' => $resolved['message_id'], 'status' => $resolved['status']]
+            : null;
         $isFirstUserMessage = $this->conversations->countUserMessages($conversation->getId()) === 0;
 
         $userMessage = $this->conversations->appendMessage(
@@ -77,6 +92,7 @@ final class SendAssistantMessageUseCase
                 companyId: $dto->companyId,
                 messages: $history,
                 conversationId: $conversation->getUuid(),
+                confirmedAction: $confirmedAction,
             );
         } catch (AssistantUnavailableException $e) {
             $errorMessage = $this->conversations->appendMessage(
@@ -96,7 +112,15 @@ final class SendAssistantMessageUseCase
                 userMessage: $userMessage,
                 errorMessage: $errorMessage,
                 errorDetail: $e->getMessage(),
+                resolvedConfirmation: $resolvedConfirmation,
             );
+        }
+
+        // The confirmed write ran but api-laravel refused it: the card says so instead of "Confirmado".
+        if ($resolvedConfirmation !== null && $resolvedConfirmation['status'] === 'confirmed'
+            && ($answer['confirmed_outcome'] ?? null) === 'failed') {
+            $this->conversations->markConfirmationFailed($conversation->getId(), $resolvedConfirmation['message_id']);
+            $resolvedConfirmation['status'] = 'failed';
         }
 
         $blocks = is_array($answer['blocks'] ?? null) ? array_values($answer['blocks']) : [];
@@ -128,6 +152,7 @@ final class SendAssistantMessageUseCase
             conversation: $updated,
             userMessage: $userMessage,
             assistantMessage: $assistantMessage,
+            resolvedConfirmation: $resolvedConfirmation,
         );
     }
 }

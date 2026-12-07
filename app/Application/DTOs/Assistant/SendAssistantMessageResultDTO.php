@@ -10,7 +10,8 @@ use App\Core\Entities\AssistantMessage;
 /**
  * Result of executing one persisted turn against the assistant: always includes the updated
  * conversation summary and persisted user message, plus either the assistant reply or the
- * persisted error message when ai-agent was unavailable.
+ * persisted error message when ai-agent was unavailable. `resolvedConfirmation` names the previous reply's
+ * confirmation card this message consumed and how ({message_id, status}), so the drawer can show it.
  */
 final readonly class SendAssistantMessageResultDTO
 {
@@ -20,6 +21,8 @@ final readonly class SendAssistantMessageResultDTO
         public ?AssistantMessage $assistantMessage = null,
         public ?AssistantMessage $errorMessage = null,
         public ?string $errorDetail = null,
+        /** @var array{message_id: string, status: string}|null */
+        public ?array $resolvedConfirmation = null,
     ) {
     }
 }
