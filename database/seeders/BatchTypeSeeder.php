@@ -14,7 +14,7 @@ use App\Models\CompanyBatchType;
 use Illuminate\Database\Seeder;
 
 /**
- * Canonical batch type catalogue (thirteen types in four families).
+ * Canonical batch type catalogue (fifteen types in four families).
  *
  * `activity_id` is a CATALOGUE constraint, not an instance one: a type with an
  * activity is only offered inside that activity, and a type with NULL is
@@ -35,6 +35,9 @@ class BatchTypeSeeder extends Seeder
         // Novillito and novillo can share a recría batch; a batch of novillos only has its own type.
         'GROWING_STEERS' => [['NOVILLITO', null], ['NOVILLO', null]],
         'GROWING_ADULT_STEERS' => [['NOVILLO', null]],
+        // Calves carry no sex in their category: both calf types take Ternero and the operator picks.
+        'GROWING_MALE_CALVES' => [['TERNERO', null]],
+        'GROWING_FEMALE_CALVES' => [['TERNERO', null]],
         'GROWING_MIXED' => [['TERNERO', null], ['VAQUILLONA', null], ['NOVILLITO', null], ['NOVILLO', null], ['TORITO', null]],
     ];
 
@@ -107,6 +110,24 @@ class BatchTypeSeeder extends Seeder
                 'description' => 'Machos castrados adultos que siguen en recría antes de pasar a terminación',
                 'icon' => 'heroicons-outline:chart-bar-square',
                 'color' => '#1d4ed8',
+                'activity_id' => $recriaId,
+                'is_active' => true,
+            ],
+            [
+                'code' => 'GROWING_MALE_CALVES',
+                'name' => 'Ternero en Recría Macho',
+                'description' => 'Terneros machos recién destetados que inician la recría',
+                'icon' => 'heroicons-outline:arrow-up-right',
+                'color' => '#0ea5e9',
+                'activity_id' => $recriaId,
+                'is_active' => true,
+            ],
+            [
+                'code' => 'GROWING_FEMALE_CALVES',
+                'name' => 'Ternero en Recría Hembra',
+                'description' => 'Terneras hembras recién destetadas que inician la recría',
+                'icon' => 'heroicons-outline:arrow-up-right',
+                'color' => '#f472b6',
                 'activity_id' => $recriaId,
                 'is_active' => true,
             ],

@@ -71,10 +71,10 @@ class BatchClassificationTest extends TestCase
         return (int) BatchType::where('code', $code)->firstOrFail()->id;
     }
 
-    public function test_catalogue_has_thirteen_types_with_their_activities(): void
+    public function test_catalogue_has_fifteen_types_with_their_activities(): void
     {
         // No SERVICE type: a service is an order over an operational Cría batch.
-        $this->assertSame(13, BatchType::count());
+        $this->assertSame(15, BatchType::count());
         $this->assertNull(BatchType::where('code', 'SERVICE')->first());
         $this->assertNull(BatchType::where('code', 'GROWING_CONFINED')->first());
 
@@ -85,6 +85,8 @@ class BatchClassificationTest extends TestCase
             'GROWING_HEIFERS' => 'RECRIA',
             'GROWING_STEERS' => 'RECRIA',
             'GROWING_ADULT_STEERS' => 'RECRIA',
+            'GROWING_MALE_CALVES' => 'RECRIA',
+            'GROWING_FEMALE_CALVES' => 'RECRIA',
             'GROWING_REPLACEMENT_FEMALES' => 'RECRIA',
             'GROWING_REPLACEMENT_BULLS' => 'RECRIA',
             'GROWING_MIXED' => 'RECRIA',
