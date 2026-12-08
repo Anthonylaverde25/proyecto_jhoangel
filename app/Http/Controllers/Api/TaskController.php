@@ -8,9 +8,11 @@ use App\Application\DTOs\Task\CreateTaskDTO;
 use App\Application\DTOs\Task\UpdateTaskDTO;
 use App\Application\Services\AiClientWriteJournal;
 use App\Application\Services\AiWriteSubjects;
+use App\Application\UseCases\Task\BuildTaskWhatsAppShareUseCase;
 use App\Application\UseCases\Task\CreateTaskUseCase;
 use App\Application\UseCases\Task\DeleteTaskUseCase;
 use App\Application\UseCases\Task\ListTasksUseCase;
+use App\Application\UseCases\Task\RecordTaskWhatsAppNotificationUseCase;
 use App\Application\UseCases\Task\ShowTaskUseCase;
 use App\Application\UseCases\Task\UpdateTaskUseCase;
 use App\Core\Entities\TaskEntity;
@@ -18,10 +20,12 @@ use App\Core\Enums\AiWriteAction;
 use App\Core\Interfaces\ICompanyContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Task\ListTasksRequest;
+use App\Http\Requests\Task\RecordTaskWhatsAppNotificationRequest;
 use App\Http\Requests\Task\StoreTaskRequest;
 use App\Http\Requests\Task\UpdateTaskRequest;
 use App\Http\Resources\TaskResource;
 use App\Http\Support\AiClientOriginResolver;
+use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -116,6 +120,56 @@ class TaskController extends Controller
 
         return $deleted
             ? response()->json([], 204)
+            : response()->json(['message' => 'La tarea no existe.'], 404);
+    }
+
+    public function whatsappShare(
+        int $id,
+        Request $request,
+        BuildTaskWhatsAppShareUseCase $useCase,
+        ICompanyContext $companyContext,
+    ): JsonResponse {
+        $validated = $request->validate([
+            'employee_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $employeeId = isset($validated['employee_id']) ? (int) $validated['employee_id'] : null;
+
+        try {
+            $payload = $useCase(
+                $id,
+                (int) $companyContext->getCompanyId(),
+                (int) $request->user()->getAuthIdentifier(),
+                $employeeId,
+            );
+        } catch (DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return $payload !== null
+            ? response()->json($payload)
+            : response()->json(['message' => 'La tarea no existe.'], 404);
+    }
+
+    public function recordWhatsAppNotification(
+        int $id,
+        RecordTaskWhatsAppNotificationRequest $request,
+        RecordTaskWhatsAppNotificationUseCase $useCase,
+        ICompanyContext $companyContext,
+    ): JsonResponse {
+        try {
+            $task = $useCase(
+                $id,
+                (int) $companyContext->getCompanyId(),
+                (int) $request->user()->getAuthIdentifier(),
+                (int) $request->validated('employee_id'),
+            );
+        } catch (DomainException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return $task !== null
+            ? (new TaskResource($task))->response()
             : response()->json(['message' => 'La tarea no existe.'], 404);
     }
 

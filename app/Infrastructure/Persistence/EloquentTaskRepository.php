@@ -16,7 +16,11 @@ use Illuminate\Support\Facades\DB;
 
 class EloquentTaskRepository implements ITaskRepository
 {
-    private const RELATIONS = ['providers:id,name', 'employee:id,first_name,last_name'];
+    private const RELATIONS = [
+        'providers:id,name',
+        'employee:id,first_name,last_name',
+        'notifiedEmployee:id,first_name,last_name',
+    ];
 
     public function create(TaskEntity $task, array $providerIds): TaskEntity
     {
@@ -63,6 +67,8 @@ class EloquentTaskRepository implements ITaskRepository
                 'employee_id' => $task->getAssignee()?->id,
                 'scheduled_for' => $task->getScheduledFor()?->format('Y-m-d'),
                 'completed_at' => $task->getCompletedAt(),
+                'notified_employee_id' => $task->getNotifiedEmployee()?->id,
+                'notified_at' => $task->getNotifiedAt(),
             ]);
 
             if ($providerIds !== null) {

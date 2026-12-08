@@ -38,6 +38,10 @@ final class TaskMapper
             updatedAt: $model->updated_at ? new DateTimeImmutable((string) $model->updated_at) : null,
             status: TaskStatus::tryFrom((string) $model->status) ?? TaskStatus::default(),
             completedAt: $model->completed_at ? new DateTimeImmutable((string) $model->completed_at) : null,
+            notifiedEmployee: $model->notified_employee_id !== null
+                ? new TaskAssigneeRef((int) $model->notified_employee_id, (string) $model->notifiedEmployee?->fullName())
+                : null,
+            notifiedAt: $model->notified_at ? new DateTimeImmutable((string) $model->notified_at) : null,
         );
     }
 }

@@ -34,6 +34,10 @@ class TaskResource extends JsonResource
                 : null,
             'scheduled_for' => $this->getScheduledFor()?->format('Y-m-d'),
             'completed_at' => $this->getCompletedAt()?->format(DATE_ATOM),
+            'notified_employee' => $this->getNotifiedEmployee() !== null
+                ? ['id' => $this->getNotifiedEmployee()->id, 'name' => $this->getNotifiedEmployee()->name]
+                : null,
+            'notified_at' => $this->getNotifiedAt()?->format(DATE_ATOM),
             'created_at' => $this->getCreatedAt()?->format(DATE_ATOM),
             'updated_at' => $this->getUpdatedAt()?->format(DATE_ATOM),
         ];

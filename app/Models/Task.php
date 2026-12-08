@@ -26,6 +26,8 @@ class Task extends Model
         'employee_id',
         'scheduled_for',
         'completed_at',
+        'notified_employee_id',
+        'notified_at',
     ];
 
     protected $casts = [
@@ -33,11 +35,18 @@ class Task extends Model
         'employee_id' => 'integer',
         'scheduled_for' => 'date:Y-m-d',
         'completed_at' => 'datetime',
+        'notified_employee_id' => 'integer',
+        'notified_at' => 'datetime',
     ];
 
     public function employee(): \Illuminate\Database\Eloquent\Relations\BelongsTo
     {
         return $this->belongsTo(Employee::class, 'employee_id');
+    }
+
+    public function notifiedEmployee(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'notified_employee_id');
     }
 
     /** The pivot carries company_id: write it on attach (composite foreign keys). */

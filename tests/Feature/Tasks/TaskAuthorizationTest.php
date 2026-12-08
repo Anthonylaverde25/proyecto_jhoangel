@@ -11,10 +11,10 @@ use Tests\Feature\Mcp\McpTestCase;
 
 /**
  * Authorization rules for tasks:
- * - OWNER and ADMIN manage all tasks (create, edit, complete/reopen, delete).
- * - FOREMAN can create tasks assigned only to themselves and complete/reopen only their own tasks.
- * - FOREMAN cannot complete/reopen another foreman's or unassigned tasks, nor edit fields or delete.
- * - VETERINARIAN cannot write tasks at all.
+ * - OWNER and ADMIN manage all tasks (create, edit, complete/reopen, delete, WhatsApp notify).
+ * - FOREMAN receives tasks and can only complete/reopen tasks assigned to themselves.
+ * - FOREMAN cannot create tasks (even for themselves), edit fields, delete, or notify via WhatsApp.
+ * - VETERINARIAN cannot write or notify tasks at all.
  */
 class TaskAuthorizationTest extends McpTestCase
 {
@@ -87,19 +87,23 @@ class TaskAuthorizationTest extends McpTestCase
         $this->callWith($foreman1['token'], 'DELETE', '/tasks/' . $taskFor1)->assertForbidden();
     }
 
-    public function test_foreman_can_only_create_tasks_assigned_to_themselves(): void
+    public function test_foreman_cannot_create_tasks_even_for_themselves(): void
     {
         $emp1 = $this->createEmployee('Juan', 'Encargado', '+549110000001');
         $emp2 = $this->createEmployee('Pedro', 'Encargado', '+549110000002');
         $foreman1 = $this->createMember('foreman1@test.local', SystemRole::FOREMAN, $emp1);
 
-        // Allowed: assigned to self
+        // Forbidden: self, another employee, unassigned, and AI channel
         $this->callWith($foreman1['token'], 'POST', '/tasks', [
             'description' => 'Chequear molino potrero 3',
             'employee_id' => $emp1,
-        ])->assertCreated()->assertJsonPath('data.assignee.id', $emp1);
+        ])->assertForbidden();
 
-        // Forbidden: assigned to another employee or unassigned
+        $this->callWith($foreman1['token'], 'POST', '/tasks/ai', [
+            'description' => 'Chequear molino potrero 3',
+            'employee_id' => $emp1,
+        ])->assertForbidden();
+
         $this->callWith($foreman1['token'], 'POST', '/tasks', [
             'description' => 'Asignada a otro',
             'employee_id' => $emp2,

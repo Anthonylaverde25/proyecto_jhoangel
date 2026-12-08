@@ -28,6 +28,15 @@ enum TaskUrgency: string
         };
     }
 
+    public function label(): string
+    {
+        return match ($this) {
+            self::NOT_URGENT => 'No urgente',
+            self::URGENT => 'Urgente',
+            self::VERY_URGENT => 'Muy urgente',
+        };
+    }
+
     /** @return list<string> */
     public static function codes(): array
     {

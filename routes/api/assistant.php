@@ -57,6 +57,8 @@ Route::controller(TaskController::class)->prefix('tasks')->group(function (): vo
     Route::patch('/{id}', 'update')->whereNumber('id');
     Route::patch('/{id}/ai', 'updateFromAi')->whereNumber('id');
     Route::delete('/{id}', 'destroy')->whereNumber('id');
+    Route::get('/{id}/whatsapp-share', 'whatsappShare')->whereNumber('id');
+    Route::post('/{id}/whatsapp-notified', 'recordWhatsAppNotification')->whereNumber('id');
 });
 
 // Configuración → Registros de IA: what the AI channels recorded in the company.

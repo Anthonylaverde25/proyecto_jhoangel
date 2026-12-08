@@ -34,6 +34,8 @@ final class TaskEntity
         private readonly ?DateTimeImmutable $updatedAt = null,
         private readonly TaskStatus $status = TaskStatus::PENDING,
         private readonly ?DateTimeImmutable $completedAt = null,
+        private readonly ?TaskAssigneeRef $notifiedEmployee = null,
+        private readonly ?DateTimeImmutable $notifiedAt = null,
     ) {
     }
 
@@ -72,6 +74,8 @@ final class TaskEntity
             $this->updatedAt,
             $this->status,
             $this->completedAt,
+            $this->notifiedEmployee,
+            $this->notifiedAt,
         );
     }
 
@@ -98,6 +102,8 @@ final class TaskEntity
             $this->updatedAt,
             $status,
             $completedAt,
+            $this->notifiedEmployee,
+            $this->notifiedAt,
         );
     }
 
@@ -116,6 +122,8 @@ final class TaskEntity
             $this->updatedAt,
             $this->status,
             $this->completedAt,
+            $this->notifiedEmployee,
+            $this->notifiedAt,
         );
     }
 
@@ -134,7 +142,44 @@ final class TaskEntity
             $this->updatedAt,
             $this->status,
             $this->completedAt,
+            $this->notifiedEmployee,
+            $this->notifiedAt,
         );
+    }
+
+    /** Records that the task was communicated via WhatsApp to the given employee. */
+    public function withWhatsAppNotification(int $employeeId, ?DateTimeImmutable $now = null): self
+    {
+        return new self(
+            $this->id,
+            $this->companyId,
+            $this->description,
+            $this->urgency,
+            $this->providers,
+            $this->assignee,
+            $this->scheduledFor,
+            $this->createdAt,
+            $this->updatedAt,
+            $this->status,
+            $this->completedAt,
+            new TaskAssigneeRef($employeeId, ''),
+            $now ?? new DateTimeImmutable(),
+        );
+    }
+
+    public function canShareWhatsApp(): bool
+    {
+        return $this->status === TaskStatus::PENDING;
+    }
+
+    public function getNotifiedEmployee(): ?TaskAssigneeRef
+    {
+        return $this->notifiedEmployee;
+    }
+
+    public function getNotifiedAt(): ?DateTimeImmutable
+    {
+        return $this->notifiedAt;
     }
 
     public function getAssignee(): ?TaskAssigneeRef

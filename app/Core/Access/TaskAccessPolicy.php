@@ -11,9 +11,9 @@ use App\Core\Interfaces\IAccessControl;
 
 /**
  * Pure authorization policy for company tasks:
- * - OWNER and ADMIN manage all tasks (create for anyone, edit, complete/reopen, delete).
- * - FOREMAN can create tasks assigned only to themselves, and complete/reopen only tasks assigned to them.
- * - VETERINARIAN (external) cannot create, edit, complete, or delete internal tasks.
+ * - OWNER and ADMIN manage all tasks (create for anyone, edit, complete/reopen, delete, WhatsApp notify).
+ * - FOREMAN receives tasks and can only complete/reopen tasks assigned to themselves.
+ * - VETERINARIAN (external) cannot create, edit, complete, delete, or notify internal tasks.
  */
 final class TaskAccessPolicy
 {
@@ -44,18 +44,16 @@ final class TaskAccessPolicy
             return;
         }
 
-        if ($this->role === SystemRole::FOREMAN) {
-            if ($this->actorEmployeeId !== null && $targetEmployeeId === $this->actorEmployeeId) {
-                return;
-            }
+        throw AccessDeniedException::missing([], 'Solo un dueño o administrador puede crear tareas.');
+    }
 
-            throw AccessDeniedException::missing(
-                [],
-                'Como encargado solo podés crear tareas asignadas a vos mismo.'
-            );
+    public function assertCanNotifyWhatsApp(): void
+    {
+        if ($this->canManageAll()) {
+            return;
         }
 
-        throw AccessDeniedException::missing([], 'No tenés permiso para crear tareas.');
+        throw AccessDeniedException::missing([], 'Solo un dueño o administrador puede notificar tareas por WhatsApp.');
     }
 
     public function assertCanUpdate(TaskEntity $task, bool $changesStatus, bool $changesOtherFields): void
