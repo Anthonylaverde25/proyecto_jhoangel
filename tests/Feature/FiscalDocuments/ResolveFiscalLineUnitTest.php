@@ -134,6 +134,25 @@ class ResolveFiscalLineUnitTest extends StockTestCase
         $this->assertSame([R::SINGLE_OPTION, $this->unitId('SERVICE')], [$unit->status, $unit->id]);
     }
 
+    public function test_a_generic_unit_on_a_service_is_one_of_it(): void
+    {
+        $name = 'Descuento ' . Str::random(6);
+        $this->serviceItem($name);
+
+        $unit = $this->unitOf($name, new PaperUnit(printedText: 'u.', printedCode: 'UNIT'));
+
+        $this->assertSame([R::MATCHED, R::BASIS_PRINTED, $this->unitId('SERVICE')], [$unit->status, $unit->basis, $unit->id]);
+    }
+
+    public function test_a_generic_unit_on_an_item_counted_otherwise_is_not_set(): void
+    {
+        $name = $this->item('DOSE');
+
+        $unit = $this->unitOf($name, new PaperUnit(printedText: 'u.', printedCode: 'UNIT'));
+
+        $this->assertSame([R::NO_MATCH, R::REASON_INCOMPATIBLE_UNIT], [$unit->status, $unit->reason]);
+    }
+
     public function test_an_unknown_word_on_an_item_with_options_is_not_set(): void
     {
         $name = $this->item('TN');

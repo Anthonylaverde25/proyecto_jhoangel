@@ -18,6 +18,11 @@ use App\Core\ValueObjects\PaperUnit;
  */
 final class PaperUnitResolver
 {
+    /** "u.", "unidad", "unid." on the paper (app/services/fiscal/paper_unit.py). */
+    private const GENERIC_UNIT = 'UNIT';
+
+    private const SERVICE_UNIT = 'SERVICE';
+
     /** Tolerance when a content is compared with a presentation's factor (4 decimals). */
     private const EPSILON = 0.00005;
 
@@ -78,6 +83,12 @@ final class PaperUnitResolver
 
         if ($unit !== null && $item->unit !== null && ($unit->id === $item->unit->id || $unit->convertsWith($item->unit))) {
             return new R(R::MATCHED, $basis, R::KIND_UNIT, $unit->id);
+        }
+
+        // H2-F2: "1 u." on a service or a concept (a discount, a freight) is one of it. Only for services:
+        // "10 u." of a vaccine counted in doses may be bottles, so it keeps asking.
+        if ($code === self::GENERIC_UNIT && $item->unit?->code === self::SERVICE_UNIT && $item->presentations === []) {
+            return new R(R::MATCHED, $basis, R::KIND_UNIT, $item->unit->id);
         }
 
         return new R(R::NO_MATCH, $basis, reason: R::REASON_INCOMPATIBLE_UNIT);
