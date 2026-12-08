@@ -10,7 +10,7 @@ namespace App\Core\Enums;
  */
 enum CreditEffect: string
 {
-    /** The goods went back to the provider: they leave at the average cost (RETURN_TO_PROVIDER). */
+    /** The goods went back to the provider: they leave at the credited cost, undoing that part of the purchase (RETURN_TO_PROVIDER). */
     case RETURN = 'RETURN';
     /** Only the price changed: nothing moves, the average cost goes down (PRICE_CREDIT). */
     case PRICE = 'PRICE';

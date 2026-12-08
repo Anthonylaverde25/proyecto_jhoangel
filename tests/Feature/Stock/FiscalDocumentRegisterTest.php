@@ -104,8 +104,10 @@ class FiscalDocumentRegisterTest extends StockTestCase
         $this->assertSame('210.0000', $this->balance($item)['quantity']);
     }
 
-    public function test_a_credit_note_returns_the_goods_at_the_average_cost(): void
+    public function test_a_credit_note_returns_the_goods_at_the_credited_cost(): void
     {
+        // H2-F5: the return undoes that part of the purchase at what the provider credits (15.000 a
+        // bottle, 30 / ml); the rest is re-averaged: 120.000 − 15.000 over 4.500 ml.
         [$item, $bottle] = $this->stockedItem();
         $invoice = $this->invoice([$this->line($item, '10', '12000', $bottle)])->assertStatus(201)->json('id');
 
@@ -116,9 +118,9 @@ class FiscalDocumentRegisterTest extends StockTestCase
 
         $operation = $this->apiAs('GET', '/item-documents/' . $note->json('stock_operation.id'))->assertOk();
         $operation->assertJsonPath('type', 'RETURN_TO_PROVIDER')
-            ->assertJsonPath('lines.0.unit_cost', '24.000000')
+            ->assertJsonPath('lines.0.unit_cost', '30.000000')
             ->assertJsonPath('lines.0.movement.direction', -1);
-        $this->assertSame('4500.0000', $this->balance($item)['quantity']);
+        $this->assertSame(['quantity' => '4500.0000', 'average_unit_cost' => '23.333333'], $this->balance($item));
     }
 
     public function test_a_credit_note_names_an_invoice_of_the_same_provider(): void

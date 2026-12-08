@@ -61,6 +61,40 @@ class CreditNotePriceOnlyTest extends StockTestCase
         $this->assertSame(['quantity' => '500.0000', 'average_unit_cost' => '180.000000'], $this->balance($vaccine));
     }
 
+    public function test_a_return_leaves_at_the_credited_price_and_re_averages_the_rest(): void
+    {
+        // H2-F5: 10 bottles at 12.000 (24 / ml) and 10 at 10.000 (20 / ml): 10.000 ml at 22.
+        [$item, $bottle] = $this->stockedItem();
+        $first = $this->invoice([$this->line($item, '10', '12000', $bottle)])->assertStatus(201)->json('id');
+        $this->invoice([$this->line($item, '10', '10000', $bottle)])->assertStatus(201);
+
+        $note = $this->creditNote([$this->line($item, '1', '12000', $bottle) + ['credit_effect' => 'RETURN']], [$first])
+            ->assertStatus(201);
+
+        // The bottle undoes its purchase: 12.000 out, 220.000 − 12.000 = 208.000 over 9.500 ml.
+        $this->assertSame(['quantity' => '9500.0000', 'average_unit_cost' => '21.894737'], $this->balance($item));
+        $operation = $note->json('stock_operations.0.id');
+        $this->apiAs('GET', "/item-documents/{$operation}")->assertOk()
+            ->assertJsonPath('type', 'RETURN_TO_PROVIDER')
+            ->assertJsonPath('lines.0.total_cost', '12000.0000');
+
+        // Voiding it brings the bottle back at the same cost: the average is 22 again.
+        $this->apiAs('POST', '/fiscal-documents/' . $note->json('id') . '/void', ['reason' => 'Mal cargada'])->assertOk();
+        $this->assertSame(['quantity' => '10000.0000', 'average_unit_cost' => '22.000000'], $this->balance($item));
+    }
+
+    public function test_a_return_that_empties_the_stock_leaves_at_the_average(): void
+    {
+        [$item, $bottle] = $this->stockedItem();
+        $invoice = $this->invoice([$this->line($item, '1', '10000', $bottle)])->assertStatus(201)->json('id');
+
+        // The provider credits more than the bottle is worth: nothing would be left to carry the difference.
+        $this->creditNote([$this->line($item, '1', '12000', $bottle) + ['credit_effect' => 'RETURN']], [$invoice])
+            ->assertStatus(201);
+
+        $this->assertSame(['quantity' => '0.0000', 'average_unit_cost' => '20.000000'], $this->balance($item));
+    }
+
     public function test_what_the_stock_cannot_take_stays_unabsorbed(): void
     {
         [$item, $bottle] = $this->stockedItem();

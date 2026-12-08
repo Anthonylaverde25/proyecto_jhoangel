@@ -98,7 +98,11 @@ final class StockLedger
         });
     }
 
-    /** CONSUMPTION and RETURN_TO_PROVIDER: the valued part leaves at the average of the locked row (model 2.4). */
+    /**
+     * CONSUMPTION and RETURN_TO_PROVIDER: the valued part leaves at the average of the locked row (model 2.4).
+     * A return that carries the provider's credited cost undoes that part of the purchase instead: it
+     * leaves at that cost and the rest is re-averaged (H2-F5).
+     */
     public function issue(ItemDocumentEntity $draft, ?int $userId): LedgerResult
     {
         $taken = [];
@@ -106,9 +110,11 @@ final class StockLedger
         return $this->commit($draft->getCompanyId(), $draft->getWarehouseId(), $this->itemIds($draft), $userId, function (array $locked) use ($draft, &$taken) {
             $state = $this->states($locked);
             $plans = [];
+            $returns = $draft->getType() === ItemDocumentType::RETURN_TO_PROVIDER;
             foreach ($draft->getLines() as $line) {
                 $current = &$state[$line->getItemId()];
-                [$plans[$line->getPosition()], $taken[$line->getPosition()]] = $this->leave($draft->getCompanyId(), $draft->getWarehouseId(), $line, Decimal::of($line->getQuantity()), $current);
+                $credited = $returns && $line->getUnitCostOrNull() !== null ? Decimal::of($line->getUnitCost()) : null;
+                [$plans[$line->getPosition()], $taken[$line->getPosition()]] = $this->leave($draft->getCompanyId(), $draft->getWarehouseId(), $line, Decimal::of($line->getQuantity()), $current, $credited);
                 unset($current);
             }
 
@@ -704,7 +710,7 @@ final class StockLedger
      * @param array{balance: Decimal, average: Decimal, unvalued: Decimal} $current
      * @return array{0: array<string, mixed>, 1: list<array{0: UnvaluedLotEntity, 1: Decimal}>}
      */
-    private function leave(int $companyId, int $warehouseId, ItemDocumentLineEntity $line, Decimal $quantity, array &$current): array
+    private function leave(int $companyId, int $warehouseId, ItemDocumentLineEntity $line, Decimal $quantity, array &$current, ?Decimal $credited = null): array
     {
         $average = $current['average'];
         $wanted = StockIssueSplit::pending($current['balance'], $current['unvalued'], $quantity);
@@ -727,9 +733,23 @@ final class StockLedger
         $known = $quantity->sub($pending);
         $unitCost = $known->isPositive() ? $average : null;
         $total = $known->mul($average)->round(self::QUANTITY_SCALE);
+        $averageAfter = $average;
+
+        // H2-F5: a return leaves at what the provider credits while valued units stay and keep a value of
+        // at least nothing; otherwise (it empties the stock, or would leave it below nothing) at the average.
+        if ($credited !== null && $known->isPositive()) {
+            $valued = $current['balance']->sub($current['unvalued']);
+            $undone = $valued->sub($known)->isPositive() ? $this->costs->undoEntry($valued, $average, $known, $credited) : null;
+            if ($undone !== null) {
+                $unitCost = $credited;
+                $total = $known->mul($credited)->round(self::QUANTITY_SCALE);
+                $averageAfter = $undone['average'];
+            }
+        }
+
         $line->valuate($unitCost?->toScale(self::COST_SCALE), $total->toScale(self::QUANTITY_SCALE), $pending->toScale(self::QUANTITY_SCALE));
 
-        $after = ['balance' => $current['balance']->sub($quantity), 'average' => $average, 'unvalued' => $current['unvalued']->sub($pending)];
+        $after = ['balance' => $current['balance']->sub($quantity), 'average' => $averageAfter, 'unvalued' => $current['unvalued']->sub($pending)];
 
         return [$this->step(-1, $quantity, $unitCost, $total, $after, $current, $pending), $from];
     }

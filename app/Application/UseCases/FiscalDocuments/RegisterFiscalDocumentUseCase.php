@@ -183,8 +183,8 @@ final class RegisterFiscalDocumentUseCase
     /** @param list<FiscalDocumentLineEntity> $stocked */
     private function operation(FiscalDocumentEntity $document, ItemDocumentType $type, array $stocked, int $companyId, ?int $userId): ItemDocumentEntity
     {
-        // A receipt enters at the line's cost (none on an unvalued delivery note); a return leaves at the average.
-        $entersAtCost = $type !== ItemDocumentType::RETURN_TO_PROVIDER;
+        // A receipt enters at the line's cost (none on an unvalued delivery note); a return carries what the
+        // provider credits, and the ledger takes it out at that cost (H2-F5).
         $lines = [];
         foreach ($stocked as $index => $line) {
             $lines[] = new ItemDocumentLineEntity(
@@ -194,8 +194,8 @@ final class RegisterFiscalDocumentUseCase
                 $line->inputUnitId,
                 $line->inputPresentationId,
                 $line->quantity,
-                unitCost: $entersAtCost ? $line->unitCost : null,
-                totalCost: $entersAtCost ? $line->costAmount : null,
+                unitCost: $line->unitCost,
+                totalCost: $line->costAmount,
                 fiscalDocumentLineId: $line->id,
             );
         }
