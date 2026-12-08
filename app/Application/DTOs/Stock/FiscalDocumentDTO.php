@@ -21,7 +21,8 @@ final readonly class FiscalDocumentDTO
         public ?string $reference,
         public string $issuedAt,
         public ?string $declaredTotal,
-        public ?int $relatedFiscalDocumentId,
+        /** Credit notes only: the invoices it credits. @var list<int> */
+        public array $creditedInvoiceIds,
         public ?string $notes,
         public string $idempotencyKey,
         public array $lines,
@@ -52,7 +53,7 @@ final readonly class FiscalDocumentDTO
             $text('reference'),
             (string) $data['issued_at'],
             $text('declared_total'),
-            isset($data['related_fiscal_document_id']) ? (int) $data['related_fiscal_document_id'] : null,
+            array_values(array_unique(array_map('intval', is_array($data['credited_invoice_ids'] ?? null) ? $data['credited_invoice_ids'] : []))),
             $text('notes'),
             (string) $data['idempotency_key'],
             array_map(fn (array $line) => FiscalLineDTO::fromArray($line), array_values($data['lines'] ?? [])),

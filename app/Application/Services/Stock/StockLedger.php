@@ -280,6 +280,67 @@ final class StockLedger
     }
 
     /**
+     * PRICE_CREDIT of a credit note that only lowers the price (delivery J, H2): no quantities move.
+     * Each line's cost (amount plus non-recoverable taxes) is split by the share of the credited
+     * purchase still in the warehouse ($remainingShares, by fiscal line id; whole when missing): that
+     * part lowers the valued stock of its item, never below nothing; the rest belongs to what already
+     * left and stays as unabsorbed on the line. Null when there are no lines.
+     *
+     * @param list<\App\Core\Entities\FiscalDocumentLineEntity> $creditLines
+     * @param array<int, Decimal> $remainingShares
+     */
+    public function creditPrice(int $companyId, int $warehouseId, int $fiscalDocumentId, string $occurredAt, array $creditLines, ?int $userId, array $remainingShares = []): ?LedgerResult
+    {
+        if ($creditLines === []) {
+            return null;
+        }
+
+        $lines = [];
+        foreach ($creditLines as $index => $source) {
+            $amount = Decimal::of((string) $source->costAmount);
+            $lines[] = new ItemDocumentLineEntity(
+                $index + 1, $source->itemId, $source->inputQuantity, $source->inputUnitId, $source->inputPresentationId,
+                Decimal::zero()->toScale(self::QUANTITY_SCALE),
+                unitCost: Decimal::of((string) $source->unitCost)->toScale(self::COST_SCALE),
+                totalCost: $amount->toScale(self::QUANTITY_SCALE),
+                fiscalDocumentLineId: $source->id,
+            );
+        }
+
+        $draft = new ItemDocumentEntity(
+            null, $companyId, null, ItemDocumentType::PRICE_CREDIT, $warehouseId, $occurredAt, $lines,
+            fiscalDocumentId: $fiscalDocumentId, createdBy: $userId,
+        );
+
+        return $this->commit($companyId, $warehouseId, $this->itemIds($draft), $userId, function (array $locked) use ($draft, $remainingShares) {
+            $state = $this->states($locked);
+            $plans = [];
+            foreach ($draft->getLines() as $line) {
+                $current = &$state[$line->getItemId()];
+                $valued = $current['balance']->sub($current['unvalued']);
+                $amount = Decimal::of($line->getTotalCost());
+                $share = $remainingShares[(int) $line->getFiscalDocumentLineId()] ?? null;
+                $toStock = $share === null ? $amount : $amount->mul($share)->round(self::QUANTITY_SCALE);
+                $taken = $toStock->isPositive() ? $this->costs->takeValue($valued, $current['average'], $toStock) : null;
+                $absorbed = $taken === null ? Decimal::zero() : $taken['taken'];
+
+                $line->valuate($line->getUnitCost(), $absorbed->toScale(self::QUANTITY_SCALE));
+                $rest = $amount->sub($absorbed);
+                if ($rest->isPositive()) {
+                    $line->leaveUnabsorbed($rest->toScale(self::QUANTITY_SCALE));
+                }
+                if ($taken !== null && $absorbed->isPositive()) {
+                    $after = ['balance' => $current['balance'], 'average' => $taken['average'], 'unvalued' => $current['unvalued']];
+                    $plans[$line->getPosition()] = $this->step(0, Decimal::zero(), Decimal::of($line->getUnitCost()), $absorbed, $after, $current);
+                }
+                unset($current);
+            }
+
+            return [$draft, $plans];
+        });
+    }
+
+    /**
      * REVERSAL: replicates every line of the original; the movement goes the other way and exists only
      * where the original moved (model 2.8). Undoing an entry is refused when what remains would be worth
      * less than nothing (plan 4.7), an unvalued delivery note whose units already left (Q1) and a
@@ -308,7 +369,7 @@ final class StockLedger
                 $plans[$line->getPosition()] = match (true) {
                     $movement->direction > 0 => $this->undoEntry($original, $line, $movement, $what, $current),
                     $movement->direction < 0 => $this->undoExit($original, $line, $movement, $reversal, $current, $returned),
-                    default => $this->undoValuation($line, $movement, $what, $current),
+                    default => $this->undoValuation($original, $line, $movement, $what, $current),
                 };
                 unset($current);
             }
@@ -599,8 +660,18 @@ final class StockLedger
      *
      * @param array{balance: Decimal, average: Decimal, unvalued: Decimal} $current
      */
-    private function undoValuation(ItemDocumentLineEntity $line, StockMovementEntity $movement, string $what, array &$current): array
+    private function undoValuation(ItemDocumentEntity $original, ItemDocumentLineEntity $line, StockMovementEntity $movement, string $what, array &$current): array
     {
+        if ($original->getType() === ItemDocumentType::PRICE_CREDIT) {
+            // Gives back what the price credit took. With nothing valued left it went with the goods
+            // that left: the average stays.
+            $valued = $current['balance']->sub($current['unvalued']);
+            $total = Decimal::of($movement->totalCost);
+            $average = $this->costs->addValue($valued, $current['average'], $total) ?? $current['average'];
+
+            return $this->step(0, Decimal::zero(), Decimal::of((string) $movement->unitCost), $total, ['balance' => $current['balance'], 'average' => $average, 'unvalued' => $current['unvalued']], $current);
+        }
+
         $quantity = Decimal::of($movement->quantity);
         $cost = Decimal::of((string) $movement->unitCost);
         $total = Decimal::of($movement->totalCost);

@@ -197,6 +197,24 @@ class EloquentItemStockRepository implements IItemStockRepository
         };
     }
 
+    public function exitsAfter(int $warehouseId, int $itemId, int $afterMovementId, int $companyId): array
+    {
+        return DB::table('stock_movements as m')
+            ->join('item_document_lines as l', 'l.id', '=', 'm.item_document_line_id')
+            ->join('item_documents as d', 'd.id', '=', 'l.item_document_id')
+            ->where('m.company_id', $companyId)
+            ->where('m.warehouse_id', $warehouseId)
+            ->where('m.item_id', $itemId)
+            ->where('m.id', '>', $afterMovementId)
+            ->where('m.direction', -1)
+            ->where('d.type', '!=', 'REVERSAL')
+            ->whereNotExists(fn ($q) => $q->from('item_documents as r')->whereColumn('r.reverses_document_id', 'd.id'))
+            ->orderBy('m.id')
+            ->get(['m.quantity', 'm.balance_after'])
+            ->map(fn ($row) => ['quantity' => (string) $row->quantity, 'balance_after' => (string) $row->balance_after])
+            ->all();
+    }
+
     public function kardex(int $itemId, KardexFilters $filters, int $companyId): array
     {
         $query = DB::table('stock_movements as m')

@@ -32,7 +32,9 @@ class StoreFiscalDocumentRequest extends FormRequest
             'reference' => ['nullable', 'string', 'max:64'],
             'issued_at' => ['required', 'date_format:Y-m-d'],
             'declared_total' => ['nullable', 'decimal:0,4', 'min:0'],
-            'related_fiscal_document_id' => ['nullable', 'integer'],
+            // Credit notes only: the invoices it credits (RG 4540/2019 art. 3).
+            'credited_invoice_ids' => ['sometimes', 'nullable', 'array', 'max:50'],
+            'credited_invoice_ids.*' => ['integer', 'distinct'],
             'is_valued' => ['nullable', 'boolean'],
             'delivery_note_ids' => ['sometimes', 'array', 'min:1', 'max:20'],
             'delivery_note_ids.*' => ['integer', 'distinct'],
@@ -56,6 +58,7 @@ class StoreFiscalDocumentRequest extends FormRequest
             'lines.*.batch_id' => ['nullable', 'integer'],
             'lines.*.heads_treated' => ['nullable', 'integer', 'min:1'],
             'lines.*.source_description' => ['nullable', 'string', 'max:191'],
+            'lines.*.credit_effect' => ['nullable', Rule::in(['RETURN', 'PRICE'])],
             'lines.*.taxes' => ['sometimes', 'array', 'max:5'],
             'lines.*.taxes.*.tax_id' => ['required', 'integer'],
             'lines.*.taxes.*.tax_rate_id' => ['nullable', 'integer'],
@@ -83,6 +86,8 @@ class StoreFiscalDocumentRequest extends FormRequest
             'lines.*.unit_price.decimal' => 'El precio admite hasta 6 decimales.',
             'delivery_note_ids.min' => 'Elegí al menos un remito.',
             'delivery_note_ids.*.distinct' => 'El remito está repetido.',
+            'credited_invoice_ids.*.distinct' => 'La factura está repetida.',
+            'lines.*.credit_effect.in' => 'Elegí si devuelve mercadería o es sólo precio.',
             'issued_at.date_format' => 'La fecha tiene que tener el formato AAAA-MM-DD.',
         ];
     }

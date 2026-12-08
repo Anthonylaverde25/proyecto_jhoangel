@@ -122,7 +122,7 @@ class StockLedgerTestSeeder extends Seeder
 
         // 12 · Nota de crédito A que acredita la factura 0001-00000123: devolución al promedio
         $this->fiscal('seed-b2-12', $elTala, 'CREDIT_NOTE_A', 1, 31, '2026-10-16', [
-            $this->fiscalLine($ivermectin, '1', '12000', presentation: 'Frasco × 500 ml', vat: 'VAT_21'),
+            $this->fiscalLine($ivermectin, '1', '12000', presentation: 'Frasco × 500 ml', vat: 'VAT_21') + ['credit_effect' => 'RETURN'],
         ], related: $invoice);
 
         // Nivel crítico de la sal: queda en 150 kg, por debajo de 200 kg
@@ -162,7 +162,7 @@ class StockLedgerTestSeeder extends Seeder
             'number' => $number,
             'issued_at' => $date,
             'declared_total' => $declared,
-            'related_fiscal_document_id' => $related,
+            'credited_invoice_ids' => $related === null ? [] : [$related],
             'idempotency_key' => $key,
             'lines' => $lines,
             'document_taxes' => $documentTaxes,

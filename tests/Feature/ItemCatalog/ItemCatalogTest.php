@@ -33,11 +33,14 @@ class ItemCatalogTest extends ItemCatalogTestCase
         $this->apiAs('GET', "/items/{$next}")->assertJsonPath('code', 'ART-0091');
         $this->apiAs('GET', "/items/{$service}")->assertJsonPath('code', 'SRV-0051');
 
-        // Each company counts on its own.
+        // Each company counts on its own: the other one follows its own highest code (its seeded
+        // sample catalog may already hold some), never ART-0092 of this one.
+        $highest = \App\Models\Item::withoutGlobalScopes()->where('company_id', $this->other->id)->where('code', 'like', 'ART-%')
+            ->pluck('code')->map(fn (string $code) => (int) substr($code, 4))->max() ?? 0;
         $first = (int) $this->asOther(fn () => $this->apiAs('POST', '/items', [
             'name' => 'Otro', 'behavior' => 'STOCKED_ARTICLE', 'unit_of_measure_id' => $this->unitId('KG', $this->other),
         ]))->assertStatus(201)->json('id');
-        $this->assertSame('ART-0001', \App\Models\Item::withoutGlobalScopes()->whereKey($first)->value('code'));
+        $this->assertSame(sprintf('ART-%04d', $highest + 1), \App\Models\Item::withoutGlobalScopes()->whereKey($first)->value('code'));
     }
 
     public function test_a_repeated_code_is_refused(): void

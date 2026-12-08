@@ -6,12 +6,15 @@ namespace App\Application\UseCases\FiscalDocuments;
 
 use App\Application\DTOs\Stock\FiscalDocumentDTO;
 use App\Application\Services\Stock\FiscalDocumentBuilder;
+use App\Application\Services\Stock\PriceCreditPlanner;
 use App\Application\Services\Stock\StockLedger;
 use App\Application\Services\Stock\ValuationEntry;
 use App\Core\Entities\FiscalDocumentEntity;
 use App\Core\Entities\FiscalDocumentLineEntity;
 use App\Core\Entities\ItemDocumentEntity;
 use App\Core\Entities\ItemDocumentLineEntity;
+use App\Core\Enums\CreditEffect;
+use App\Core\Enums\FiscalDocumentKind;
 use App\Core\Enums\ItemDocumentType;
 use App\Core\Interfaces\IFiscalDiscrepancyRepository;
 use App\Core\Interfaces\IFiscalDocumentRepository;
@@ -25,7 +28,9 @@ use Illuminate\Support\Facades\DB;
  * Registers an invoice, credit note, ticket or delivery note (plan 5.3). In the same transaction, its
  * stock-tracked lines become one purchase receipt (invoice, ticket), one return (credit note) or one
  * delivery receipt (delivery note); services and non-stock articles stay on the document, charged to
- * their batch (DS14). An invoice converted from delivery notes moves no quantities (DC1): it values
+ * their batch (DS14). A credit note returns only the lines that say so: a "price only" line moves nothing
+ * and lowers the average cost where the credited invoice entered (delivery J, H2). An invoice
+ * converted from delivery notes moves no quantities (DC1): it values
  * what arrived unpriced and records every difference with the notes (delivery C, part 5 §5.4). What a
  * provider document moves always goes to the company's default warehouse: the paper names none (DD5).
  */
@@ -40,6 +45,7 @@ final class RegisterFiscalDocumentUseCase
         private readonly DeliveryNoteInvoiceComparator $comparator,
         private readonly IFiscalDiscrepancyRepository $discrepancies,
         private readonly IItemDocumentRepository $operations,
+        private readonly PriceCreditPlanner $priceCredits,
     ) {
     }
 
@@ -59,6 +65,8 @@ final class RegisterFiscalDocumentUseCase
             if ($noteIds !== []) {
                 $this->documents->markInvoiced($noteIds, (int) $saved->getId(), $companyId);
                 $incidents = $this->convert($saved, $noteIds, $companyId, $dto->createdBy);
+            } elseif ($saved->getType()->kind === FiscalDocumentKind::CREDIT_NOTE) {
+                $incidents = $this->credit($saved, $companyId, $dto->createdBy);
             } else {
                 $operation = $saved->getType()->kind->stockOperation();
                 $stocked = $saved->stockedLines();
@@ -129,6 +137,45 @@ final class RegisterFiscalDocumentUseCase
         }
 
         $this->discrepancies->createMany($this->comparator->compare($invoice, $notes, $userId));
+
+        return $incidents;
+    }
+
+    /**
+     * H2: the RETURN lines leave the default warehouse at the average, as any return; the PRICE lines
+     * lower the cost in the warehouse each item entered through the credited invoices (the default one
+     * when none says), one PRICE_CREDIT per warehouse, by the part of those purchases still there
+     * (PriceCreditPlanner). The rest belongs to what already left and is only reported.
+     *
+     * @return list<\App\Core\Entities\StockIncidentEntity>
+     */
+    private function credit(FiscalDocumentEntity $note, int $companyId, ?int $userId): array
+    {
+        $returns = [];
+        $prices = [];
+        foreach ($note->stockedLines() as $line) {
+            if ($line->creditEffect === CreditEffect::PRICE) {
+                $prices[] = $line;
+            } else {
+                $returns[] = $line;
+            }
+        }
+
+        $incidents = [];
+        if ($returns !== []) {
+            $draft = $this->operation($note, ItemDocumentType::RETURN_TO_PROVIDER, $returns, $companyId, $userId);
+            array_push($incidents, ...$this->ledger->issue($draft, $userId)->incidents);
+        }
+        if ($prices === []) {
+            return $incidents;
+        }
+
+        foreach ($this->priceCredits->plan($note->getCreditedInvoiceIds(), $prices, $companyId) as $warehouseId => $planned) {
+            $result = $this->ledger->creditPrice(
+                $companyId, $warehouseId, (int) $note->getId(), $note->getIssuedAt() . ' 00:00:00', $planned['lines'], $userId, $planned['shares'],
+            );
+            array_push($incidents, ...($result?->incidents ?? []));
+        }
 
         return $incidents;
     }

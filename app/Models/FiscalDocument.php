@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Models\Traits\BelongsToCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
@@ -25,7 +26,6 @@ class FiscalDocument extends Model
         'number',
         'reference',
         'issued_at',
-        'related_fiscal_document_id',
         'lines_amount',
         'line_taxes_amount',
         'document_taxes_amount',
@@ -49,7 +49,6 @@ class FiscalDocument extends Model
         'fiscal_document_type_id' => 'integer',
         'point_of_sale' => 'integer',
         'number' => 'integer',
-        'related_fiscal_document_id' => 'integer',
         'voided_by' => 'integer',
         'created_by' => 'integer',
         'is_valued' => 'boolean',
@@ -79,9 +78,11 @@ class FiscalDocument extends Model
         return $this->hasMany(FiscalDocumentTax::class)->withoutGlobalScopes()->orderBy('id');
     }
 
-    public function related(): BelongsTo
+    /** A credit note: the invoices it credits (delivery J). */
+    public function creditedInvoices(): BelongsToMany
     {
-        return $this->belongsTo(self::class, 'related_fiscal_document_id')->withoutGlobalScopes();
+        return $this->belongsToMany(self::class, 'fiscal_document_credited_invoices', 'credit_note_id', 'invoice_id')
+            ->withoutGlobalScopes()->withTimestamps()->orderBy('fiscal_documents.issued_at')->orderBy('fiscal_documents.id');
     }
 
     /** The stock operation it generated, not its reversal. */

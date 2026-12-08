@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\DB;
 class EloquentFiscalDocumentRepository implements IFiscalDocumentRepository
 {
     private const RELATIONS = [
-        'type', 'provider', 'creator', 'related.type', 'stockOperation',
+        'type', 'provider', 'creator', 'creditedInvoices.type', 'stockOperation', 'lines.priceCredit',
         'lines.item.unit', 'lines.inputUnit', 'lines.inputPresentation', 'lines.batch',
         'lines.taxes.tax', 'lines.taxes.taxRate', 'documentTaxes.tax',
         'invoicedBy.type', 'deliveryNotes.type', 'lines.deliveryNoteLine.document.type', 'lines.unvaluedLot',
@@ -61,6 +61,23 @@ class EloquentFiscalDocumentRepository implements IFiscalDocumentRepository
         return $model ? FiscalDocumentMapper::toEntity($model) : null;
     }
 
+    public function registeredInvoices(int $providerId, int $companyId, ?string $from = null, ?string $to = null): array
+    {
+        return $this->query($companyId)
+            ->with(['type', 'lines'])   // the entity needs its lines
+            ->where('provider_id', $providerId)
+            ->where('status', FiscalDocumentStatus::REGISTERED->value)
+            ->whereHas('type', fn (Builder $q) => $q->where('kind', FiscalDocumentKind::INVOICE->value))
+            ->when($from !== null, fn (Builder $q) => $q->whereDate('issued_at', '>=', $from))
+            ->when($to !== null, fn (Builder $q) => $q->whereDate('issued_at', '<=', $to))
+            ->orderBy('issued_at')
+            ->orderBy('id')
+            ->limit(500)
+            ->get()
+            ->map(fn (FiscalDocument $m) => FiscalDocumentMapper::toEntity($m))
+            ->all();
+    }
+
     public function search(FiscalDocumentFilters $filters, int $companyId): array
     {
         $query = $this->filtered($filters, $companyId);
@@ -68,7 +85,7 @@ class EloquentFiscalDocumentRepository implements IFiscalDocumentRepository
         $total = (clone $query)->count();
         $models = $query
             // invoicedBy / deliveryNotes: the list shows which invoice a delivery note became, and which notes an invoice comes from.
-            ->with(['type', 'provider', 'stockOperation', 'lines.item', 'related.type', 'invoicedBy.type', 'deliveryNotes.type'])
+            ->with(['type', 'provider', 'stockOperation', 'lines.item', 'creditedInvoices.type', 'invoicedBy.type', 'deliveryNotes.type'])
             ->orderByDesc('issued_at')
             ->orderByDesc('id')
             ->forPage($filters->page, $filters->perPage)
@@ -157,7 +174,6 @@ class EloquentFiscalDocumentRepository implements IFiscalDocumentRepository
             'number' => $document->getNumber(),
             'reference' => $document->getReference(),
             'issued_at' => $document->getIssuedAt(),
-            'related_fiscal_document_id' => $document->getRelatedFiscalDocumentId(),
             'lines_amount' => $document->getLinesAmount(),
             'line_taxes_amount' => $document->getLineTaxesAmount(),
             'document_taxes_amount' => $document->getDocumentTaxesAmount(),
@@ -190,12 +206,19 @@ class EloquentFiscalDocumentRepository implements IFiscalDocumentRepository
                 'batch_id' => $line->batchId,
                 'heads_treated' => $line->headsTreated,
                 'delivery_note_line_id' => $line->deliveryNoteLineId,
+                'credit_effect' => $line->creditEffect?->value,
             ]);
             foreach ($line->taxes as $tax) {
                 FiscalDocumentLineTax::withoutGlobalScopes()->create(
                     ['company_id' => $companyId, 'fiscal_document_line_id' => $lineModel->id, 'tax_rate_id' => $tax->taxRateId] + $this->taxColumns($tax)
                 );
             }
+        }
+        foreach ($document->getCreditedInvoiceIds() as $invoiceId) {
+            DB::table('fiscal_document_credited_invoices')->insert([
+                'company_id' => $companyId, 'credit_note_id' => $model->id, 'invoice_id' => $invoiceId,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
         }
         foreach ($document->getDocumentTaxes() as $tax) {
             FiscalDocumentTax::withoutGlobalScopes()->create(

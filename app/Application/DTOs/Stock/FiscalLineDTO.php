@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\DTOs\Stock;
 
+use App\Core\Enums\CreditEffect;
+
 final readonly class FiscalLineDTO
 {
     /** @param list<TaxInputDTO> $taxes */
@@ -21,6 +23,8 @@ final readonly class FiscalLineDTO
         public ?int $deliveryNoteLineId = null,
         /** What the paper said, when the line was read from an image (Delivery G). */
         public ?string $sourceDescription = null,
+        /** Credit notes only, on stocked items (H2). */
+        public ?CreditEffect $creditEffect = null,
     ) {
     }
 
@@ -40,6 +44,7 @@ final readonly class FiscalLineDTO
             isset($data['source_description']) && trim((string) $data['source_description']) !== ''
                 ? trim((string) $data['source_description'])
                 : null,
+            CreditEffect::tryFrom((string) ($data['credit_effect'] ?? '')),
         );
     }
 }

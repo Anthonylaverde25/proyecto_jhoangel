@@ -167,6 +167,84 @@ class ReadFiscalHeaderTest extends StockTestCase
     }
 
     /** @return array<string, mixed> */
+    public function test_a_credit_note_names_the_invoices_it_credits_registered_or_not(): void
+    {
+        [$itemId] = $this->stockedItem('Núcleo header ' . Str::random(4));
+        $id = $this->invoice([$this->line($itemId, '10', '100')], [
+            'provider_id' => $this->issuer->id, 'point_of_sale' => 4, 'number' => 8815,
+        ])->assertStatus(201)->json('id');
+        $this->agentAnswers(qr: null, document: $this->creditNote(['invoices' => [
+            ['letter' => 'A', 'point_of_sale' => 4, 'number' => 8815, 'issued_at' => '2026-11-28'],
+            ['letter' => 'A', 'point_of_sale' => 4, 'number' => 8790, 'issued_at' => null],
+        ], 'period' => null]));
+
+        $this->upload()->assertOk()
+            ->assertJsonPath('header.credits.printed.0.label', 'Factura A 0004-00008815')
+            ->assertJsonPath('header.credits.printed.0.invoice.id', $id)
+            ->assertJsonPath('header.credits.printed.1.label', 'Factura A 0004-00008790')
+            ->assertJsonPath('header.credits.printed.1.invoice', null)
+            ->assertJsonPath('header.credits.period', null);
+    }
+
+    public function test_a_credit_note_with_a_period_proposes_the_invoices_within_it(): void
+    {
+        [$itemId] = $this->stockedItem('Expeller header ' . Str::random(4));
+        $before = $this->invoice([$this->line($itemId, '1', '100')], ['provider_id' => $this->issuer->id, 'issued_at' => '2026-09-30'])->json('id');
+        $first = $this->invoice([$this->line($itemId, '1', '100')], ['provider_id' => $this->issuer->id, 'issued_at' => '2026-10-01'])->json('id');
+        $last = $this->invoice([$this->line($itemId, '1', '100')], ['provider_id' => $this->issuer->id, 'issued_at' => '2026-11-30'])->json('id');
+        $this->agentAnswers(qr: null, document: $this->creditNote(['invoices' => [], 'period' => ['from' => '2026-10-01', 'to' => '2026-11-30']]));
+
+        $response = $this->upload()->assertOk()
+            ->assertJsonPath('header.credits.period.from', '2026-10-01')
+            ->assertJsonPath('header.credits.printed', []);
+        $this->assertSame([$first, $last], array_column($response->json('header.credits.in_period'), 'id'));
+        $this->assertNotContains($before, array_column($response->json('header.credits.in_period'), 'id'));
+    }
+
+    public function test_neither_a_voided_invoice_nor_another_letter_is_proposed(): void
+    {
+        [$itemId] = $this->stockedItem('Melaza header ' . Str::random(4));
+        $voided = $this->invoice([$this->line($itemId, '1', '100')], [
+            'provider_id' => $this->issuer->id, 'point_of_sale' => 4, 'number' => 8700, 'issued_at' => '2026-10-15',
+        ])->assertStatus(201)->json('id');
+        $this->apiAs('POST', "/fiscal-documents/{$voided}/void", ['reason' => 'Mal cargada'])->assertOk();
+        $plain = $this->line($itemId, '1', '121');
+        unset($plain['taxes']);
+        $letterB = $this->invoice([$plain], [
+            'provider_id' => $this->issuer->id, 'fiscal_document_type_id' => $this->typeId('INVOICE_B'),
+            'point_of_sale' => 4, 'number' => 8701, 'issued_at' => '2026-10-16',
+        ])->assertStatus(201)->json('id');
+        $this->agentAnswers(qr: null, document: $this->creditNote(['invoices' => [
+            ['letter' => 'A', 'point_of_sale' => 4, 'number' => 8700, 'issued_at' => '2026-10-15'],
+            ['letter' => 'A', 'point_of_sale' => 4, 'number' => 8701, 'issued_at' => '2026-10-16'],
+        ], 'period' => ['from' => '2026-10-01', 'to' => '2026-10-31']]));
+
+        $response = $this->upload()->assertOk()
+            // Voided: not registered any more. Printed as A, registered as B: not the same document.
+            ->assertJsonPath('header.credits.printed.0.invoice', null)
+            ->assertJsonPath('header.credits.printed.1.invoice', null);
+        $inPeriod = array_column($response->json('header.credits.in_period'), 'id');
+        $this->assertNotContains($voided, $inPeriod);
+        // ARCA 10040: a credit note A credits only class A documents.
+        $this->assertNotContains($letterB, $inPeriod);
+    }
+
+    public function test_an_invoice_carries_no_credits(): void
+    {
+        $this->agentAnswers(qr: null, document: $this->printed(['credits' => ['invoices' => [['number' => 1]], 'period' => null]]));
+
+        $this->upload()->assertOk()->assertJsonPath('header.credits', null);
+    }
+
+    /** @return array<string, mixed> */
+    private function creditNote(array $credits): array
+    {
+        return [
+            'kind' => 'CREDIT_NOTE', 'kind_text' => 'NOTA DE CRÉDITO', 'letter' => 'A', 'type_code' => 3,
+            'point_of_sale' => 4, 'number' => 903, 'issued_at' => '2026-12-06', 'credits' => $credits,
+        ];
+    }
+
     private function qr(array $overrides = []): array
     {
         return $overrides + [

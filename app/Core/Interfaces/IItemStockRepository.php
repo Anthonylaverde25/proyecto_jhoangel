@@ -39,6 +39,14 @@ interface IItemStockRepository
      */
     public function summaries(array $itemIds, int $companyId): array;
 
+    /**
+     * Exits of one item from one warehouse after a movement, oldest first (delivery J, H2 v2). Exits
+     * a reversal undid and the reversals themselves are left out: they never took anything away.
+     *
+     * @return list<array{quantity: string, balance_after: string}>
+     */
+    public function exitsAfter(int $warehouseId, int $itemId, int $afterMovementId, int $companyId): array;
+
     /** @return array{data: list<array<string, mixed>>, total: int} newest first */
     public function kardex(int $itemId, KardexFilters $filters, int $companyId): array;
 

@@ -8,6 +8,7 @@ use App\Models\Traits\BelongsToCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * A line of a provider document, converted to the item's unit, with its cost.
@@ -34,6 +35,7 @@ class FiscalDocumentLine extends Model
         'heads_treated',
         'source_description',
         'delivery_note_line_id',
+        'credit_effect',
     ];
 
     protected $casts = [
@@ -83,6 +85,14 @@ class FiscalDocumentLine extends Model
     public function unvaluedLot(): \Illuminate\Database\Eloquent\Relations\HasOne
     {
         return $this->hasOne(StockUnvaluedLot::class, 'delivery_note_line_id')->withoutGlobalScopes();
+    }
+
+    /** A credit note PRICE line: the PRICE_CREDIT line that lowered the cost (delivery J). */
+    public function priceCredit(): HasOne
+    {
+        return $this->hasOne(ItemDocumentLine::class, 'fiscal_document_line_id')->withoutGlobalScopes()
+            ->whereHas('document', fn ($q) => $q->withoutGlobalScopes()->where('type', 'PRICE_CREDIT'))
+            ->with('document');
     }
 
     public function taxes(): HasMany

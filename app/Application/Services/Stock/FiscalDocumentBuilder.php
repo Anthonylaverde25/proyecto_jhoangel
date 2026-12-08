@@ -12,6 +12,7 @@ use App\Core\Entities\FiscalDocumentLineEntity;
 use App\Core\Entities\FiscalDocumentTaxEntity;
 use App\Core\Entities\FiscalDocumentTypeEntity;
 use App\Core\Entities\TaxEntity;
+use App\Core\Enums\CreditEffect;
 use App\Core\Enums\FiscalDocumentKind;
 use App\Core\Enums\TaxScope;
 use App\Core\Exceptions\FiscalDocumentException;
@@ -70,7 +71,7 @@ final class FiscalDocumentBuilder
         if ($dto->issuedAt > $today) {
             $errors->add('issued_at', 'La fecha no puede ser futura.');
         }
-        $this->checkRelated($dto, $type, $companyId, $errors);
+        $this->checkCredited($dto, $type, $companyId, $errors);
         if ($dto->lines === []) {
             $errors->add('lines', 'El comprobante no tiene renglones.');
         }
@@ -111,7 +112,7 @@ final class FiscalDocumentBuilder
             $type->kind->requiresNumber() ? $dto->number : null,
             $type->kind->requiresNumber() ? null : $dto->reference,
             $dto->issuedAt,
-            $dto->relatedFiscalDocumentId,
+            $type->kind === FiscalDocumentKind::CREDIT_NOTE ? $dto->creditedInvoiceIds : [],
             $unpriced ? null : $linesAmount->toScale(4),
             $unpriced ? null : $lineTaxes->toScale(4),
             $unpriced ? null : $docTaxes->toScale(4),
@@ -167,23 +168,54 @@ final class FiscalDocumentBuilder
         }
     }
 
-    /** F7: a credit note may name the invoice it credits, a registered one of the same provider. */
-    private function checkRelated(FiscalDocumentDTO $dto, FiscalDocumentTypeEntity $type, int $companyId, FieldErrorBag $errors): void
+    /**
+     * F7: a credit note may credit one or more invoices (RG 4540/2019 art. 3; wsfev1 CbtesAsoc), each a
+     * registered invoice of the same provider. None is fine: the paper may name a period instead.
+     */
+    private function checkCredited(FiscalDocumentDTO $dto, FiscalDocumentTypeEntity $type, int $companyId, FieldErrorBag $errors): void
     {
-        if ($dto->relatedFiscalDocumentId === null) {
+        if ($dto->creditedInvoiceIds === []) {
             return;
         }
         if ($type->kind !== FiscalDocumentKind::CREDIT_NOTE) {
-            $errors->add('related_fiscal_document_id', 'Sólo una nota de crédito indica la factura que acredita.');
+            $errors->add('credited_invoice_ids', 'Sólo una nota de crédito indica las facturas que acredita.');
 
             return;
         }
-        $related = $this->documents->findById($dto->relatedFiscalDocumentId, $companyId);
-        if ($related === null || $related->getType()->kind !== FiscalDocumentKind::INVOICE || $related->isVoided()) {
-            $errors->add('related_fiscal_document_id', 'La factura elegida no está registrada.');
-        } elseif ($related->getProviderId() !== $dto->providerId) {
-            $errors->add('related_fiscal_document_id', 'La factura elegida es de otro proveedor.');
+        foreach ($dto->creditedInvoiceIds as $j => $invoiceId) {
+            $invoice = $this->documents->findById($invoiceId, $companyId);
+            if ($invoice === null || $invoice->getType()->kind !== FiscalDocumentKind::INVOICE || $invoice->isVoided()) {
+                $errors->add("credited_invoice_ids.{$j}", 'La factura elegida no está registrada.');
+            } elseif ($invoice->getProviderId() !== $dto->providerId) {
+                $errors->add("credited_invoice_ids.{$j}", "La {$invoice->label()} es de otro proveedor.");
+            } elseif ($type->letter !== null && $invoice->getType()->letter !== null && $invoice->getType()->letter !== $type->letter) {
+                // ARCA (wsfev1, 10040): a credit note A associates only class A documents; B, B; C, C.
+                $errors->add("credited_invoice_ids.{$j}", "Una nota de crédito {$type->letter} sólo acredita comprobantes {$type->letter}: la {$invoice->label()} es de otra clase.");
+            }
         }
+    }
+
+    /**
+     * H2: on a credit note each stocked line says whether the goods went back or only the price
+     * changed; nothing else carries it. Never assumed: an empty choice is asked for.
+     */
+    private function checkCreditEffect(string $prefix, FiscalLineDTO $dto, FiscalDocumentTypeEntity $type, ?ResolvedLine $resolved, FieldErrorBag $errors): ?CreditEffect
+    {
+        $stocked = $resolved !== null && $resolved->item->tracksStock();
+        if ($type->kind !== FiscalDocumentKind::CREDIT_NOTE || !$stocked) {
+            if ($dto->creditEffect !== null && $resolved !== null) {
+                $errors->add("{$prefix}.credit_effect", $type->kind === FiscalDocumentKind::CREDIT_NOTE
+                    ? "{$resolved->item->getName()} no lleva stock: queda sólo en el papel."
+                    : 'Sólo una nota de crédito dice si devuelve mercadería o es sólo precio.');
+            }
+
+            return null;
+        }
+        if ($dto->creditEffect === null) {
+            $errors->add("{$prefix}.credit_effect", 'Elegí si devuelve mercadería o es sólo precio.');
+        }
+
+        return $dto->creditEffect;
     }
 
     private function line(int $index, FiscalLineDTO $dto, FiscalDocumentTypeEntity $type, string $issuedAt, int $companyId, FieldErrorBag $errors, ?bool $deliveryNoteIsValued): ?FiscalDocumentLineEntity
@@ -203,6 +235,8 @@ final class FiscalDocumentBuilder
 
             return null;
         }
+
+        $creditEffect = $this->checkCreditEffect($prefix, $dto, $type, $resolved, $errors);
 
         // L4: the batch goes on services and non-stock articles; stocked ones are charged on consumption.
         if ($dto->batchId !== null) {
@@ -245,6 +279,7 @@ final class FiscalDocumentBuilder
             $resolved->item->tracksStock(),
             deliveryNoteLineId: $dto->deliveryNoteLineId,
             sourceDescription: $dto->sourceDescription,
+            creditEffect: $creditEffect,
         );
     }
 

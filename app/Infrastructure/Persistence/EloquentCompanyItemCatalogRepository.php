@@ -56,6 +56,35 @@ class EloquentCompanyItemCatalogRepository implements ICompanyItemCatalogReposit
                     'updated_at' => $now,
                 ]);
             }
+
+            $this->seedConcepts($companyId, $catalog, $now);
         });
+    }
+
+    /** A concept the company already has, by code or by name, is left as it is. */
+    private function seedConcepts(int $companyId, BaseItemCatalog $catalog, \DateTimeInterface $now): void
+    {
+        foreach ($catalog->items() as $item) {
+            $exists = DB::table('items')->where('company_id', $companyId)
+                ->where(fn ($q) => $q->where('code', $item['code'])->orWhere('name', $item['name']))
+                ->exists();
+            $unitId = DB::table('units_of_measure')->where('company_id', $companyId)->where('code', $item['unit'])->value('id');
+            if ($exists || $unitId === null) {
+                continue;
+            }
+            DB::table('items')->insert([
+                'company_id' => $companyId,
+                'item_category_id' => DB::table('item_categories')->where('company_id', $companyId)->where('code', $item['category'])->value('id'),
+                'unit_of_measure_id' => $unitId,
+                'code' => $item['code'],
+                'name' => $item['name'],
+                'description' => $item['description'],
+                'type' => $item['type'],
+                'track_stock' => false,
+                'is_active' => true,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
     }
 }

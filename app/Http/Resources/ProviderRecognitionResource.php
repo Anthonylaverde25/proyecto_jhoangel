@@ -62,6 +62,8 @@ class ProviderRecognitionResource extends JsonResource
                     'note' => $line->note,
                 ],
                 'paper_unit' => $this->paperUnit($line->read->paperUnit),
+                // Delivery J: RETURN | PRICE | FINANCIAL from the line's words (credit notes only).
+                'credit_hint' => $line->read->creditHint,
                 'input' => $line->unit !== null ? [
                     'status' => $line->unit->status,
                     'basis' => $line->unit->basis,
@@ -113,6 +115,8 @@ class ProviderRecognitionResource extends JsonResource
             'receiver_cuit' => $field($header->receiverCuit),
             'qr_total' => $header->qrTotal,
             'duplicate' => $header->duplicate,
+            // Delivery J: what a credit note prints as credited, and the invoices found for it.
+            'credits' => $header->credits,
         ];
     }
 }

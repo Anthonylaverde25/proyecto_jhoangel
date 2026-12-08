@@ -7,7 +7,7 @@ namespace App\Core\Catalogs;
 use App\Core\Enums\UnitDimension;
 
 /**
- * Units and categories every company starts with (D14). Pure data; migration M10 keeps its own
+ * Units, categories and concepts every company starts with (D14). Pure data; migration M10 keeps its own
  * frozen copy so later edits here never change what it did. Every base category is a system
  * category: the software relies on it, so the company cannot rename, move or deactivate it.
  */
@@ -55,6 +55,25 @@ final class BaseItemCatalog
             ['code' => 'FREIGHT', 'name' => 'Fletes', 'order' => 11],
             ['code' => 'VET_SERVICES', 'name' => 'Servicios veterinarios', 'order' => 12],
             ['code' => 'FIELD_SERVICES', 'name' => 'Servicios de campo', 'order' => 13],
+            ['code' => 'PROVIDER_DISCOUNTS', 'name' => 'Bonificaciones y descuentos', 'order' => 14],
+        ];
+    }
+
+    /**
+     * Concepts a credit note uses when it names no article (delivery J, H2): they keep the credit on
+     * the paper without moving stock or changing a cost. A commercial bonus lowers what was bought
+     * (RT 54 §103) but, naming no article, is not spread here; a prompt-payment discount is a
+     * financial result and never lowers a cost.
+     *
+     * @return list<array{code:string,name:string,category:string,unit:string,type:string,description:string}>
+     */
+    public function items(): array
+    {
+        return [
+            ['code' => 'BONIF-COM', 'name' => 'Bonificación comercial de proveedor', 'category' => 'PROVIDER_DISCOUNTS', 'unit' => 'SERVICE', 'type' => 'SERVICE',
+                'description' => 'Bonificación por volumen o acuerdo comercial que no nombra un artículo. No mueve stock.'],
+            ['code' => 'DTO-PP', 'name' => 'Descuento por pronto pago', 'category' => 'PROVIDER_DISCOUNTS', 'unit' => 'SERVICE', 'type' => 'SERVICE',
+                'description' => 'Descuento financiero por pagar antes o al contado. No baja el costo de la mercadería.'],
         ];
     }
 }

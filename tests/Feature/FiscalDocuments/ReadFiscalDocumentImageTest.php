@@ -202,6 +202,25 @@ class ReadFiscalDocumentImageTest extends VeterinaryTestCase
             ->assertJsonPath('lines.0.resolution.level', 'NONE');
     }
 
+    public function test_what_a_credit_note_line_says_it_is_travels_to_the_sheet(): void
+    {
+        $this->matcherAnswers([
+            new FiscalItemMatch(1, null, FiscalItemMatch::NONE, 'No está en el catálogo'),
+            new FiscalItemMatch(2, null, FiscalItemMatch::NONE, 'No está en el catálogo'),
+            new FiscalItemMatch(3, null, FiscalItemMatch::NONE, 'No está en el catálogo'),
+        ]);
+        $this->agentReads($this->read($this->freshCuit(), 'qr', lines: [
+            new FiscalLineRead(1, 'Devolución: núcleo bolsa 25 kg', creditHint: 'RETURN'),
+            new FiscalLineRead(2, 'Descuento por pronto pago 2 %', creditHint: 'FINANCIAL'),
+            new FiscalLineRead(3, 'Núcleo vitamínico bolsa 25 kg'),
+        ]));
+
+        $this->upload()->assertOk()
+            ->assertJsonPath('lines.0.credit_hint', 'RETURN')
+            ->assertJsonPath('lines.1.credit_hint', 'FINANCIAL')
+            ->assertJsonPath('lines.2.credit_hint', null);
+    }
+
     public function test_a_matcher_failure_does_not_fail_the_reading(): void
     {
         $provider = $this->provider(true);

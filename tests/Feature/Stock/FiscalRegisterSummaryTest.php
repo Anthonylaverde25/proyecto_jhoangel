@@ -14,9 +14,9 @@ class FiscalRegisterSummaryTest extends StockTestCase
         [$item] = $this->stockedItem();
         $invoice = $this->invoice([$this->line($item, '10', '100')])->assertStatus(201);           // 1.000 + 210
         $this->invoice([$this->line($item, '5', '100')])->assertStatus(201);                      // 500 + 105
-        $this->invoice([$this->line($item, '2', '100')], [
+        $this->invoice([$this->line($item, '2', '100') + ['credit_effect' => 'RETURN']], [
             'fiscal_document_type_id' => $this->typeId('CREDIT_NOTE_A'),
-            'related_fiscal_document_id' => $invoice->json('id'),
+            'credited_invoice_ids' => [$invoice->json('id')],
         ])->assertStatus(201);                                                                    // −200 − 42
         $this->apiAs('POST', '/fiscal-documents', [
             'provider_id' => $this->seller->id, 'fiscal_document_type_id' => $this->typeId('DELIVERY_NOTE'),

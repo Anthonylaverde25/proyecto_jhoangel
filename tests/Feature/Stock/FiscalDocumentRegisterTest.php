@@ -109,9 +109,9 @@ class FiscalDocumentRegisterTest extends StockTestCase
         [$item, $bottle] = $this->stockedItem();
         $invoice = $this->invoice([$this->line($item, '10', '12000', $bottle)])->assertStatus(201)->json('id');
 
-        $note = $this->invoice([$this->line($item, '1', '15000', $bottle)], [
+        $note = $this->invoice([$this->line($item, '1', '15000', $bottle) + ['credit_effect' => 'RETURN']], [
             'fiscal_document_type_id' => $this->typeId('CREDIT_NOTE_A'),
-            'related_fiscal_document_id' => $invoice,
+            'credited_invoice_ids' => [$invoice],
         ])->assertStatus(201);
 
         $operation = $this->apiAs('GET', '/item-documents/' . $note->json('stock_operation.id'))->assertOk();
@@ -127,10 +127,10 @@ class FiscalDocumentRegisterTest extends StockTestCase
         $other = $this->provider('30-71231233-5');
         $foreignInvoice = $this->invoice([$this->line($item, '1', '10')], ['provider_id' => $other->id])->assertStatus(201)->json('id');
 
-        $this->invoice([$this->line($item, '1', '10')], [
+        $this->invoice([$this->line($item, '1', '10') + ['credit_effect' => 'RETURN']], [
             'fiscal_document_type_id' => $this->typeId('CREDIT_NOTE_A'),
-            'related_fiscal_document_id' => $foreignInvoice,
-        ])->assertStatus(422)->assertJsonValidationErrors('related_fiscal_document_id');
+            'credited_invoice_ids' => [$foreignInvoice],
+        ])->assertStatus(422)->assertJsonValidationErrors('credited_invoice_ids.0');
     }
 
     public function test_another_company_does_not_see_the_document(): void
@@ -139,6 +139,8 @@ class FiscalDocumentRegisterTest extends StockTestCase
         $id = $this->invoice([$this->line($item, '1', '10')])->assertStatus(201)->json('id');
 
         $this->asOther(fn () => $this->apiAs('GET', "/fiscal-documents/{$id}")->assertStatus(404));
-        $this->asOther(fn () => $this->apiAs('GET', '/fiscal-documents')->assertOk()->assertJsonPath('total', 0));
+        // The other company may hold seeded documents of its own: only this one must be missing.
+        $listed = $this->asOther(fn () => $this->apiAs('GET', '/fiscal-documents?per_page=100')->assertOk()->json('data'));
+        $this->assertNotContains($id, array_column($listed, 'id'));
     }
 }

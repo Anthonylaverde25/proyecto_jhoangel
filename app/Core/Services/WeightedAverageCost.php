@@ -78,6 +78,29 @@ final class WeightedAverageCost
     }
 
     /**
+     * A price credit (delivery J, H2): value without units taken from the valued balance, never below
+     * nothing. Null when there is no valued value to take it from; otherwise the new average and what
+     * was taken, which is less than asked when the goods already left (the caller keeps the rest as
+     * unabsorbed).
+     *
+     * @return array{average: Decimal, taken: Decimal}|null
+     */
+    public function takeValue(Decimal $valued, Decimal $average, Decimal $amount): ?array
+    {
+        if (!$valued->isPositive()) {
+            return null;
+        }
+        $value = $valued->mul($average);
+        if (!$value->isPositive()) {
+            return null;
+        }
+
+        $taken = $amount->compare($value) > 0 ? $value : $amount;
+
+        return ['average' => $value->sub($taken)->div($valued)->round(self::COST_SCALE), 'taken' => $taken];
+    }
+
+    /**
      * Undoing addValue. With nothing valued left there is nothing to take it from and the average stays;
      * null when the rest would be worth less than nothing (the block of plan 4.7).
      */

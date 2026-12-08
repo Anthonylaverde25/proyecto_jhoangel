@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\Mappers;
 
+use App\Core\Enums\CreditEffect;
+use App\Core\ValueObjects\Decimal;
 use App\Core\Entities\FiscalDocumentEntity;
 use App\Core\Entities\FiscalDocumentLineEntity;
 use App\Core\Entities\FiscalDocumentTaxEntity;
@@ -24,7 +26,7 @@ final class FiscalDocumentMapper
             ? $model->documentTaxes->map(fn (FiscalDocumentTax $tax) => self::documentTaxToEntity($tax))->values()->all()
             : [];
         $operation = $model->relationLoaded('stockOperation') ? $model->stockOperation : null;
-        $related = $model->relationLoaded('related') ? $model->related : null;
+        $credited = $model->relationLoaded('creditedInvoices') ? $model->creditedInvoices : collect();
         $invoicedBy = $model->relationLoaded('invoicedBy') ? $model->invoicedBy : null;
 
         return new FiscalDocumentEntity(
@@ -36,7 +38,7 @@ final class FiscalDocumentMapper
             $model->number,
             $model->reference,
             $model->issued_at->format('Y-m-d'),
-            $model->related_fiscal_document_id,
+            $credited->map(fn (FiscalDocument $invoice) => (int) $invoice->id)->values()->all(),
             DecimalColumn::readNullable($model->lines_amount, 4),
             DecimalColumn::readNullable($model->line_taxes_amount, 4),
             DecimalColumn::readNullable($model->document_taxes_amount, 4),
@@ -53,7 +55,11 @@ final class FiscalDocumentMapper
             $model->relationLoaded('provider') ? $model->provider?->name : null,
             $model->relationLoaded('creator') ? $model->creator?->name : null,
             $model->created_at?->toIso8601String(),
-            $related === null ? null : $related->type->name . ' ' . FiscalDocumentEntity::formatNumber($related->point_of_sale, $related->number, $related->reference),
+            $credited->map(fn (FiscalDocument $invoice) => [
+                'id' => (int) $invoice->id,
+                'label' => self::label($invoice),
+                'issued_at' => $invoice->issued_at->format('Y-m-d'),
+            ])->values()->all(),
             $operation?->id,
             $operation?->number,
             $model->is_valued,
@@ -121,7 +127,39 @@ final class FiscalDocumentMapper
             ],
             $item?->code,
             $model->source_description,
+            CreditEffect::tryFrom((string) $model->credit_effect),
+            self::priceCredit($model),
         );
+    }
+
+    /**
+     * The departed quantity is the part of the credited quantity that had already left the warehouse
+     * (consumed, returned or moved), in the item's unit: the unabsorbed share of the line.
+     *
+     * @return array{absorbed: string, unabsorbed: ?string, departed_quantity: ?string, warehouse_id: int, operation: array{id: int, number: int}|null}|null
+     */
+    private static function priceCredit(FiscalDocumentLine $model): ?array
+    {
+        $line = $model->relationLoaded('priceCredit') ? $model->priceCredit : null;
+        if ($line === null) {
+            return null;
+        }
+
+        $absorbed = Decimal::of(DecimalColumn::read($line->total_cost, 4));
+        $unabsorbed = DecimalColumn::readNullable($line->unabsorbed_cost, 4);
+        $total = $unabsorbed === null ? $absorbed : $absorbed->add(Decimal::of($unabsorbed));
+        $departed = $unabsorbed === null || !$total->isPositive() ? null
+            : Decimal::of(DecimalColumn::read($model->quantity, 4))->mul(Decimal::of($unabsorbed))->div($total)->toScale(4);
+
+        return [
+            'absorbed' => $absorbed->toScale(4),
+            'unabsorbed' => $unabsorbed,
+            'departed_quantity' => $departed,
+            'warehouse_id' => (int) $line->document?->warehouse_id,
+            // Its own stock operation (PRICE_CREDIT): no units move, only value.
+            'operation' => $line->document === null ? null
+                : ['id' => (int) $line->document->id, 'number' => (int) $line->document->number],
+        ];
     }
 
     /** What the paper says the quantity was in: the presentation's name or the unit's symbol. */

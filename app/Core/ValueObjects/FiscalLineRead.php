@@ -23,6 +23,8 @@ final readonly class FiscalLineRead
         public ?string $vatRateCode = null,
         /** Delivery I: what the paper says about the unit; null when it says nothing. */
         public ?PaperUnit $paperUnit = null,
+        /** Delivery J: RETURN, PRICE or FINANCIAL from the line's words; only used on credit notes. */
+        public ?string $creditHint = null,
     ) {
     }
 
@@ -49,6 +51,7 @@ final readonly class FiscalLineRead
             unitPrice: $decimal($line['unit_price'] ?? null, 6),
             vatRateCode: $text($line['vat_rate'] ?? null),
             paperUnit: PaperUnit::fromAgent($line['paper_unit'] ?? null),
+            creditHint: in_array($line['credit_hint'] ?? null, ['RETURN', 'PRICE', 'FINANCIAL'], true) ? $line['credit_hint'] : null,
         );
     }
 }

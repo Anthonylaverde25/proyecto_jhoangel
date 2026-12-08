@@ -35,6 +35,14 @@ interface IFiscalDocumentRepository
     /** Inserts header, lines and taxes; returns the document with its ids. */
     public function create(FiscalDocumentEntity $document): FiscalDocumentEntity;
 
+    /**
+     * The provider's registered invoices, oldest first, optionally within dates (Y-m-d, inclusive):
+     * what a credit note can credit (delivery J).
+     *
+     * @return list<FiscalDocumentEntity>
+     */
+    public function registeredInvoices(int $providerId, int $companyId, ?string $from = null, ?string $to = null): array;
+
     public function markVoided(FiscalDocumentEntity $document, ?int $userId): void;
 
     /**

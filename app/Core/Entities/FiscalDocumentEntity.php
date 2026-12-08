@@ -28,7 +28,8 @@ final class FiscalDocumentEntity
         private readonly ?int $number,
         private readonly ?string $reference,
         private readonly string $issuedAt,
-        private readonly ?int $relatedFiscalDocumentId,
+        /** Credit notes only: the invoices it credits (RG 4540/2019 art. 3). @var list<int> */
+        private readonly array $creditedInvoiceIds,
         private readonly ?string $linesAmount,
         private readonly ?string $lineTaxesAmount,
         private readonly ?string $documentTaxesAmount,
@@ -45,7 +46,8 @@ final class FiscalDocumentEntity
         private readonly ?string $providerName = null,
         private readonly ?string $createdByName = null,
         private readonly ?string $createdAt = null,
-        private readonly ?string $relatedLabel = null,
+        /** The credited invoices, read only: array{id, label, issued_at} each. @var list<array<string, mixed>> */
+        private readonly array $creditedInvoices = [],
         private readonly ?int $stockOperationId = null,
         private readonly ?int $stockOperationNumber = null,
         /** Delivery notes only (DC14): null on any other document. */
@@ -117,7 +119,8 @@ final class FiscalDocumentEntity
     public function getNumber(): ?int { return $this->number; }
     public function getReference(): ?string { return $this->reference; }
     public function getIssuedAt(): string { return $this->issuedAt; }
-    public function getRelatedFiscalDocumentId(): ?int { return $this->relatedFiscalDocumentId; }
+    /** @return list<int> */
+    public function getCreditedInvoiceIds(): array { return $this->creditedInvoiceIds; }
     public function getLinesAmount(): ?string { return $this->linesAmount; }
     public function getLineTaxesAmount(): ?string { return $this->lineTaxesAmount; }
     public function getDocumentTaxesAmount(): ?string { return $this->documentTaxesAmount; }
@@ -149,7 +152,8 @@ final class FiscalDocumentEntity
     public function getProviderLocation(): ?string { return $this->providerLocation; }
     public function getCreatedByName(): ?string { return $this->createdByName; }
     public function getCreatedAt(): ?string { return $this->createdAt; }
-    public function getRelatedLabel(): ?string { return $this->relatedLabel; }
+    /** @return list<array<string, mixed>> */
+    public function getCreditedInvoices(): array { return $this->creditedInvoices; }
     public function getStockOperationId(): ?int { return $this->stockOperationId; }
     public function getStockOperationNumber(): ?int { return $this->stockOperationNumber; }
 

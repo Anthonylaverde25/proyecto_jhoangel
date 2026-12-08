@@ -61,6 +61,8 @@ class TenantDatabaseSeeder extends Seeder
             // Providers and items behind the sample invoices, credit notes and delivery notes in
             // docs/documentacion_arca/documentos_ejemplos (reuses La Ruta and Gasoil from above).
             SupplierDocumentsTestSeeder::class,
+            // The invoices the delivery J credit notes (NC04 to NC06) credit, already in stock.
+            CreditNoteInvoicesTestSeeder::class,
             // Semen stock (semen S-A): tanks, sires, lots and straws without lot.
             SemenStockTestSeeder::class,
             // Sanitary diagnostics module: catalogues, evidentiary protocols, portal access

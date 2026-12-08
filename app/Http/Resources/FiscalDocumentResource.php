@@ -71,8 +71,8 @@ class FiscalDocumentResource extends JsonResource
             'status' => $document->getStatus()->value,
             'void_reason' => $document->getVoidReason(),
             'voided_at' => $document->getVoidedAt(),
-            'related' => $document->getRelatedFiscalDocumentId() === null ? null
-                : ['id' => $document->getRelatedFiscalDocumentId(), 'label' => $document->getRelatedLabel()],
+            // Credit notes: the invoices it credits (delivery J).
+            'credited_invoices' => $document->getCreditedInvoices(),
             'stock_operation' => $document->getStockOperationId() === null ? null
                 : ['id' => $document->getStockOperationId(), 'number' => $document->getStockOperationNumber()],
             // Delivery C: whether a delivery note is priced, where it went, and what an invoice came from.
@@ -101,6 +101,9 @@ class FiscalDocumentResource extends JsonResource
                 'position' => $line->position,
                 'item' => ['id' => $line->itemId, 'code' => $line->itemCode, 'name' => $line->itemName, 'unit_symbol' => $line->itemUnitSymbol, 'track_stock' => $line->tracksStock],
                 'source_description' => $line->sourceDescription,
+                // Credit notes, stocked items: RETURN | PRICE, and what a PRICE line did to the cost.
+                'credit_effect' => $line->creditEffect?->value,
+                'price_credit' => $line->priceCredit,
                 'input_quantity' => $line->inputQuantity,
                 'input_unit_id' => $line->inputUnitId,
                 'input_presentation_id' => $line->inputPresentationId,

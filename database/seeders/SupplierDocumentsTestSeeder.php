@@ -71,8 +71,7 @@ class SupplierDocumentsTestSeeder extends Seeder
         $acopio = $this->provider(self::ACOPIO_DON_PEDRO, 'Acopio Don Pedro S.A.', 'Acopio Don Pedro',
             'Ruta Nacional 5 Km 162, Chivilcoy', ['Pedro Larrañaga', '(02346) 42-7710']);
         $forrajes = $this->forrajesDelOeste();
-        $nutripampa = $this->provider(self::NUTRIPAMPA, 'Nutrición Animal Pampeana S.A.', 'NutriPampa',
-            'Parque Industrial Lote 14, Junín', ['Carla Benítez', '(0236) 444-3190']);
+        $nutripampa = $this->nutriPampa();
         $sanRoque = $this->veterinariaSanRoque();
         $molino = $this->provider(self::CORRALON_EL_MOLINO, 'Corralón El Molino S.A.', 'Corralón El Molino',
             '9 de Julio 1100, Chivilcoy', ['Mostrador', '(02346) 43-0099']);
@@ -142,11 +141,21 @@ class SupplierDocumentsTestSeeder extends Seeder
         }
     }
 
-    /** Hacienda Secundaria: what its letter B invoices and credit note need. */
+    /**
+     * Hacienda Secundaria: what its letter B invoices and credit notes need, molasses from two
+     * suppliers included (NC10: a price credit over a mixed stock).
+     */
     private function seedSecondaryCompany(): void
     {
         $forrajes = $this->forrajesDelOeste();
         $sanRoque = $this->veterinariaSanRoque();
+        $nutripampa = $this->nutriPampa();
+
+        $molasses = $this->article('Melaza de caña', 'KG', $this->category('ENERGY_SUPPLEMENTS', 'Suplementos energéticos', 'NUTRITION', 2), null);
+        $this->presentation($molasses, 'Bidón × 25 kg', '25');
+        $this->presentation($molasses, 'Tambor × 300 kg', '300');
+        $this->link($molasses, $forrajes, 3, true);
+        $this->link($molasses, $nutripampa, 10, false);
 
         $hay = $this->article('Fardo de alfalfa', 'UNIT', $this->category('FORAGES', 'Forrajes', 'FEED', 3), 'Fardo prismático de 25 a 30 kg.');
         $this->link($hay, $forrajes, 3, true);
@@ -172,6 +181,12 @@ class SupplierDocumentsTestSeeder extends Seeder
         $this->presentation($vaccine, 'Frasco × 50 dosis', '50');
         $this->presentation($vaccine, 'Frasco × 125 dosis', '125');
         $this->link($vaccine, $provider, 2, true);
+    }
+
+    private function nutriPampa(): Partner
+    {
+        return $this->provider(self::NUTRIPAMPA, 'Nutrición Animal Pampeana S.A.', 'NutriPampa',
+            'Parque Industrial Lote 14, Junín', ['Carla Benítez', '(0236) 444-3190']);
     }
 
     private function forrajesDelOeste(): Partner

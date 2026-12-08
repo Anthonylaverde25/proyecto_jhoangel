@@ -71,4 +71,9 @@ class ItemDocumentLine extends Model
     {
         return $this->hasOne(StockMovement::class)->withoutGlobalScopes();
     }
+
+    public function document(): BelongsTo
+    {
+        return $this->belongsTo(ItemDocument::class, 'item_document_id')->withoutGlobalScopes();
+    }
 }

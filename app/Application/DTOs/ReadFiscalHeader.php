@@ -33,6 +33,13 @@ final readonly class ReadFiscalHeader
         public ?PartnerEntity $printedIssuerProvider,
         /** The same document already registered (D7): array{id: int, label: string, issued_at: string}. */
         public ?array $duplicate,
+        /**
+         * Delivery J: what a credit note prints as credited, looked up among the provider's registered
+         * invoices. Nothing is chosen here: the sheet preselects the invoices found and the user decides.
+         * array{printed: list<array{label: string, invoice: ?array{id: int, label: string, issued_at: string}}>,
+         *       period: ?array{from: string, to: string}, in_period: list<array{id: int, label: string, issued_at: string}>}
+         */
+        public ?array $credits = null,
     ) {
     }
 

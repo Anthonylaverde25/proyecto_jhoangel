@@ -6,11 +6,13 @@ namespace Tests\Feature\ItemCatalog;
 
 use App\Application\UseCases\Companies\BootstrapCompanyItemCatalogUseCase;
 use App\Models\Company;
+use App\Models\Item;
 use App\Models\ItemCategory;
 use App\Models\UnitOfMeasure;
 
 /**
- * Every company starts with 13 units and 13 root system categories of its own (D14, DB6).
+ * Every company starts with 14 units and 14 root system categories of its own (D14, DB6), and the two
+ * provider discount concepts of delivery J (a commercial bonus and a prompt-payment discount).
  */
 class CompanyItemCatalogBootstrapTest extends ItemCatalogTestCase
 {
@@ -19,7 +21,12 @@ class CompanyItemCatalogBootstrapTest extends ItemCatalogTestCase
         $company = Company::create(['name' => 'Campo Nuevo Test']);
 
         $this->assertSame(14, UnitOfMeasure::withoutGlobalScopes()->where('company_id', $company->id)->count());
-        $this->assertSame(13, ItemCategory::withoutGlobalScopes()->where('company_id', $company->id)->whereNull('parent_id')->where('is_system', true)->count());
+        $this->assertSame(14, ItemCategory::withoutGlobalScopes()->where('company_id', $company->id)->whereNull('parent_id')->where('is_system', true)->count());
+        $this->assertSame(
+            ['BONIF-COM' => 0, 'DTO-PP' => 0],
+            Item::withoutGlobalScopes()->where('company_id', $company->id)->whereIn('code', ['BONIF-COM', 'DTO-PP'])
+                ->orderBy('code')->pluck('track_stock', 'code')->map(fn ($v) => (int) $v)->all(),
+        );
         $this->assertSame('Alimentos', ItemCategory::withoutGlobalScopes()->where('company_id', $company->id)->where('code', 'FEED')->value('name'));
         $this->assertSame(['LIVESTOCK_TREATMENT', 'PADDOCK_TREATMENT', 'SEMEN'], ItemCategory::withoutGlobalScopes()->where('company_id', $company->id)->whereIn('code', ['LIVESTOCK_TREATMENT', 'PADDOCK_TREATMENT', 'SEMEN'])->where('is_system', true)->orderBy('code')->pluck('code')->all());
         $this->assertSame(6, UnitOfMeasure::withoutGlobalScopes()->where('company_id', $company->id)->where('is_base', true)->count());
@@ -31,7 +38,14 @@ class CompanyItemCatalogBootstrapTest extends ItemCatalogTestCase
         UnitOfMeasure::withoutGlobalScopes()->where('company_id', $company->id)->where('code', 'KG')
             ->update(['name' => 'Kilo']);
 
+        Item::withoutGlobalScopes()->where('company_id', $company->id)->where('code', 'DTO-PP')
+            ->update(['name' => 'Pronto pago']);
+
         app(BootstrapCompanyItemCatalogUseCase::class)((int) $company->id);
+
+        // The concept renamed by the company is neither duplicated nor renamed back.
+        $this->assertSame(2, Item::withoutGlobalScopes()->where('company_id', $company->id)->whereIn('code', ['BONIF-COM', 'DTO-PP'])->count());
+        $this->assertSame('Pronto pago', Item::withoutGlobalScopes()->where('company_id', $company->id)->where('code', 'DTO-PP')->value('name'));
 
         $this->assertSame(14, UnitOfMeasure::withoutGlobalScopes()->where('company_id', $company->id)->count());
         $this->assertSame('Kilo', UnitOfMeasure::withoutGlobalScopes()->where('company_id', $company->id)->where('code', 'KG')->value('name'));

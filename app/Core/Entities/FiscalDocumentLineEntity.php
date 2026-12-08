@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Core\Entities;
 
+use App\Core\Enums\CreditEffect;
+
 /**
  * A line of a provider document, as on paper and converted to the item's unit. Its cost is its
  * amount plus its non-recoverable taxes (DS5, DS17). Services and non-stock articles carry the batch
@@ -44,6 +46,10 @@ final readonly class FiscalDocumentLineEntity
         public ?string $itemCode = null,
         /** What the provider's paper said, when the line was read from an image (Delivery G). */
         public ?string $sourceDescription = null,
+        /** Credit notes only, on stocked items: whether the goods went back or only the price changed (H2). */
+        public ?CreditEffect $creditEffect = null,
+        /** A PRICE line once registered: array{absorbed: string, unabsorbed: ?string, departed_quantity: ?string, warehouse_id: int, operation: ?array{id: int, number: int}}. */
+        public ?array $priceCredit = null,
     ) {
     }
 
