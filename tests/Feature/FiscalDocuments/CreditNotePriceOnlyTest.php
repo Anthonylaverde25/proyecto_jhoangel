@@ -44,10 +44,17 @@ class CreditNotePriceOnlyTest extends StockTestCase
             $this->line($vaccine, '5', '20000', $vial),
         ])->assertStatus(201)->json('id');
 
-        $this->creditNote([
+        $note = $this->creditNote([
             $this->line($ivermectin, '1', '12000', $bottle) + ['credit_effect' => 'RETURN'],
             $this->line($vaccine, '5', '2000', $vial) + ['credit_effect' => 'PRICE'],
         ], [$invoice])->assertStatus(201);
+
+        // H2-F3: both operations are listed, the return and the price credit.
+        $this->assertSame(
+            ['RETURN_TO_PROVIDER', 'PRICE_CREDIT'],
+            array_column($note->json('stock_operations'), 'type'),
+        );
+        $this->apiAs('GET', '/fiscal-documents/' . $note->json('id'))->assertOk()->assertJsonCount(2, 'stock_operations');
 
         // The bottle left at the average; the vaccine stays, 10.000 cheaper over 500 doses.
         $this->assertSame(['quantity' => '4500.0000', 'average_unit_cost' => '24.000000'], $this->balance($ivermectin));

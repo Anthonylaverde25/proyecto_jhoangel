@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\DB;
 class EloquentFiscalDocumentRepository implements IFiscalDocumentRepository
 {
     private const RELATIONS = [
-        'type', 'provider', 'creator', 'creditedInvoices.type', 'stockOperation', 'lines.priceCredit',
+        'type', 'provider', 'creator', 'creditedInvoices.type', 'stockOperation', 'stockOperations', 'lines.priceCredit',
         'lines.item.unit', 'lines.inputUnit', 'lines.inputPresentation', 'lines.batch',
         'lines.taxes.tax', 'lines.taxes.taxRate', 'documentTaxes.tax',
         'invoicedBy.type', 'deliveryNotes.type', 'lines.deliveryNoteLine.document.type', 'lines.unvaluedLot',
@@ -85,7 +85,7 @@ class EloquentFiscalDocumentRepository implements IFiscalDocumentRepository
         $total = (clone $query)->count();
         $models = $query
             // invoicedBy / deliveryNotes: the list shows which invoice a delivery note became, and which notes an invoice comes from.
-            ->with(['type', 'provider', 'stockOperation', 'lines.item', 'creditedInvoices.type', 'invoicedBy.type', 'deliveryNotes.type'])
+            ->with(['type', 'provider', 'stockOperation', 'stockOperations', 'lines.item', 'creditedInvoices.type', 'invoicedBy.type', 'deliveryNotes.type'])
             ->orderByDesc('issued_at')
             ->orderByDesc('id')
             ->forPage($filters->page, $filters->perPage)

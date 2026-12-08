@@ -66,6 +66,11 @@ final class FiscalDocumentEntity
          * @var list<array{field: string, printed: ?string, qr: ?string, chosen: ?string}>
          */
         private readonly array $readDiscrepancies = [],
+        /**
+         * Read only: every stock operation the document generated, reversals excluded.
+         * @var list<array{id: int, number: int, type: string}>
+         */
+        private readonly array $stockOperations = [],
     ) {
         if ($lines === []) {
             throw FiscalDocumentException::on('lines', 'El comprobante no tiene renglones.');
@@ -156,6 +161,8 @@ final class FiscalDocumentEntity
     public function getCreditedInvoices(): array { return $this->creditedInvoices; }
     public function getStockOperationId(): ?int { return $this->stockOperationId; }
     public function getStockOperationNumber(): ?int { return $this->stockOperationNumber; }
+    /** @return list<array{id: int, number: int, type: string}> */
+    public function getStockOperations(): array { return $this->stockOperations; }
 
     /** @return list<FiscalDocumentLineEntity> lines whose item counts in a warehouse */
     public function stockedLines(): array

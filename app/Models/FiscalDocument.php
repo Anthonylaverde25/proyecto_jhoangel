@@ -91,6 +91,15 @@ class FiscalDocument extends Model
         return $this->hasOne(ItemDocument::class)->withoutGlobalScopes()->where('type', '!=', 'REVERSAL');
     }
 
+    /**
+     * Every stock operation it generated, not their reversals: a credit note with returns and
+     * price-only lines makes a RETURN_TO_PROVIDER and one PRICE_CREDIT per warehouse (delivery J).
+     */
+    public function stockOperations(): HasMany
+    {
+        return $this->hasMany(ItemDocument::class)->withoutGlobalScopes()->where('type', '!=', 'REVERSAL')->orderBy('id');
+    }
+
     /** A delivery note: the invoice it was converted into (delivery C, DC10). */
     public function invoicedBy(): BelongsTo
     {

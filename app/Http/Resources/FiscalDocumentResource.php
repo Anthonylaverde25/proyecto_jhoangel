@@ -75,6 +75,8 @@ class FiscalDocumentResource extends JsonResource
             'credited_invoices' => $document->getCreditedInvoices(),
             'stock_operation' => $document->getStockOperationId() === null ? null
                 : ['id' => $document->getStockOperationId(), 'number' => $document->getStockOperationNumber()],
+            // All of them: a credit note may generate a return and price credits (delivery J, H2-F3).
+            'stock_operations' => $document->getStockOperations(),
             // Delivery C: whether a delivery note is priced, where it went, and what an invoice came from.
             'is_valued' => $document->isValued(),
             'delivery_note_status' => self::deliveryNoteStatus($document),
