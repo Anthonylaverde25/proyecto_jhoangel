@@ -19,7 +19,8 @@ use App\Core\Services\BatchWeightService;
  * Moves animals into a batch and records one movement each, closing and reopening the weight
  * series of every batch whose composition changes. Shared by the quick transfer (TRANSFER) and
  * the death (DEATH): the movement type is what tells them apart downstream. A replacement heifer
- * that lands in an Invernada batch stops being replacement (ReplacementReleaseOnFattening).
+ * that lands in an Invernada batch stops being replacement (ReplacementReleaseOnFattening). An
+ * animal only enters a batch whose type receives it (BatchEntryGuard).
  */
 final class CaravanBatchMover
 {
@@ -29,17 +30,23 @@ final class CaravanBatchMover
         private readonly IFarmRepository $farmRepository,
         private readonly ICompanyRepository $companyRepository,
         private readonly BatchWeightService $batchWeightService,
-        private readonly ReplacementReleaseOnFattening $replacementRelease
+        private readonly ReplacementReleaseOnFattening $replacementRelease,
+        private readonly BatchEntryGuard $entryGuard
     ) {
     }
 
     /**
      * @param array<int, CaravanEntity> $caravans by id, read before anything moves
      * @return array<int, int> caravan id => movement id
+     *
+     * @throws \App\Core\Exceptions\BatchDoesNotTakeCategoryException an animal the batch type does not receive
      */
     public function move(array $caravans, BatchEntity $targetBatch, \DateTimeInterface $movementDate, string $type, string $observation, ?int $userId = null): array
     {
         $targetBatchId = (int) $targetBatch->getId();
+
+        // The door of the batch, before anything moves.
+        $this->entryGuard->assertEnters($caravans, $targetBatch);
 
         // The source batches and the composition they still hold have to be read now: once the
         // animals change batch the previous membership is gone.

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\Batches;
 
 use App\Application\DTOs\Batches\AssignExternalCaravansToOwnBatchDTO;
+use App\Application\Services\BatchEntryGuard;
 use App\Core\Exceptions\DomainException;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
@@ -21,7 +22,8 @@ final class AssignExternalCaravansToOwnBatchUseCase
         private readonly IBatchRepository $batchRepository,
         private readonly ICaravanRepository $caravanRepository,
         private readonly IFarmRepository $farmRepository,
-        private readonly BatchWeightService $batchWeightService
+        private readonly BatchWeightService $batchWeightService,
+        private readonly BatchEntryGuard $entryGuard
     ) {
     }
 
@@ -48,6 +50,12 @@ final class AssignExternalCaravansToOwnBatchUseCase
         if (!$targetBatch->isActive()) {
             throw new DomainException("El lote propio destino no se encuentra activo.");
         }
+
+        // The door of the batch: the purchase enters only a batch whose type receives it.
+        $this->entryGuard->assertEnters(
+            array_filter(array_map(fn ($id) => $this->caravanRepository->findById((int) $id), $dto->caravanIds)),
+            $targetBatch
+        );
 
         // An own batch has no farm: its RENSPA is the company's, resolved by the batch mapper (D21).
         $targetRenspa = $targetBatch->getRenspa() ?? 'NO_DEFINIDO';

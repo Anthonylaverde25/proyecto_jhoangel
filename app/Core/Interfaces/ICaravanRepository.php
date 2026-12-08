@@ -265,4 +265,13 @@ interface ICaravanRepository
      * @return array{name: string, is_reproductive: bool}|null
      */
     public function findCategoryBreedingProfile(int $caravanId): ?array;
+
+    /**
+     * The animals of the company's own active batches of these types, the bulls of a running
+     * service excluded (they are passing through): what is checked against each batch type.
+     *
+     * @param list<int> $batchTypeIds
+     * @return list<CaravanEntity>
+     */
+    public function findResidentsInBatchTypes(int $companyId, array $batchTypeIds): array;
 }

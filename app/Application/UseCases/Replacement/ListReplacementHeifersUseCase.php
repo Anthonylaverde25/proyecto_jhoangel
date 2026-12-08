@@ -32,7 +32,7 @@ final class ListReplacementHeifersUseCase
             return [];
         }
 
-        $fit = new BatchCategoryFit($this->batchTypes->findAllActiveByCompany($companyId));
+        $fit = new BatchCategoryFit($this->batchTypes->findAllActiveWithAcceptedCategories());
 
         return array_map(function (array $row) use ($fit): array {
             $categoryId = $row['category_id'];

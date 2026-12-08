@@ -916,16 +916,16 @@ final class ProcessCact01SubmissionUseCase
             return null;
         }
 
-        $this->categoryFit ??= new BatchCategoryFit($this->batchTypeRepository->findAllActiveByCompany($companyId));
+        $this->categoryFit ??= new BatchCategoryFit($this->batchTypeRepository->findAllActiveWithAcceptedCategories());
 
-        if ($this->categoryFit->accepts($batchTypeId, $categoryId, $subcategoryId)) {
+        if ($this->categoryFit->accepts($batchTypeId, $categoryId, $subcategoryId, $animal->getSex())) {
             return null;
         }
 
         return $this->error(
             'BATCH_DOES_NOT_TAKE_CATEGORY',
             "'{$tag}': el lote '{$batchName}' es de {$this->categoryFit->typeName($batchTypeId)}, que no recibe "
-            . (new CategoryPairNamer($this->categoryRepository))->name($categoryId, $subcategoryId) . '. Elegí otro lote o cambiá la categoría nueva.'
+            . (new CategoryPairNamer($this->categoryRepository))->name($categoryId, $subcategoryId, $animal->getSex()) . '. Elegí otro lote o cambiá la categoría nueva.'
         );
     }
 

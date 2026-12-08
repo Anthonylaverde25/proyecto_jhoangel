@@ -24,22 +24,23 @@ use Illuminate\Database\Seeder;
 class BatchTypeSeeder extends Seeder
 {
     /**
-     * The categories each recría type is meant to receive: type code => [category code, subcategory
-     * code or null]. Used to SUGGEST the destination batch of a group of animals; never a constraint.
+     * The categories each recría type receives: type code => [category code, subcategory code or
+     * null, sex (M / H) or null]. An animal only enters a batch whose type receives it
+     * (BatchCategoryFit); a type with no rows (Operativo, Destete…) receives any animal.
      * Recría General takes them all, so a more specific type wins whenever both match.
      */
     private const ACCEPTED_CATEGORIES = [
-        'GROWING_REPLACEMENT_FEMALES' => [['VAQUILLONA', 'REPOSICION']],
-        'GROWING_REPLACEMENT_BULLS' => [['TORITO', null]],
-        'GROWING_HEIFERS' => [['VAQUILLONA', null]],
-        // Novillito and novillo can share a recría batch; a batch of novillos only has its own type.
-        'GROWING_STEERS' => [['NOVILLITO', null], ['NOVILLO', null]],
-        'GROWING_ADULT_STEERS' => [['NOVILLO', null]],
-        // Calves carry no sex in their category: both calf types take Ternero and the operator picks.
-        'GROWING_MALE_CALVES' => [['TERNERO', null]],
-        'GROWING_FEMALE_CALVES' => [['TERNERO', null]],
-        'GROWING_CALVES' => [['TERNERO', null]],
-        'GROWING_MIXED' => [['TERNERO', null], ['VAQUILLONA', null], ['NOVILLITO', null], ['NOVILLO', null], ['TORITO', null]],
+        'GROWING_REPLACEMENT_FEMALES' => [['VAQUILLONA', 'REPOSICION', null]],
+        'GROWING_REPLACEMENT_BULLS' => [['TORITO', null, null]],
+        'GROWING_HEIFERS' => [['VAQUILLONA', null, null]],
+        // One category per type: a novillito that becomes novillo is offered "Novillos de Recría".
+        'GROWING_STEERS' => [['NOVILLITO', null, null]],
+        'GROWING_ADULT_STEERS' => [['NOVILLO', null, null]],
+        // Ternero carries no sex in its category: the calf types split by sex say it themselves.
+        'GROWING_MALE_CALVES' => [['TERNERO', null, 'M']],
+        'GROWING_FEMALE_CALVES' => [['TERNERO', null, 'H']],
+        'GROWING_CALVES' => [['TERNERO', null, null]],
+        'GROWING_MIXED' => [['TERNERO', null, null], ['VAQUILLONA', null, null], ['NOVILLITO', null, null], ['NOVILLO', null, null], ['TORITO', null, null]],
     ];
 
     public function run(): void
@@ -252,7 +253,7 @@ class BatchTypeSeeder extends Seeder
                 continue;
             }
 
-            foreach ($pairs as [$categoryCode, $subcategoryCode]) {
+            foreach ($pairs as [$categoryCode, $subcategoryCode, $sex]) {
                 $categoryId = AnimalCategory::withoutGlobalScopes()->where('code', $categoryCode)->value('id');
 
                 if ($categoryId === null) {
@@ -274,6 +275,7 @@ class BatchTypeSeeder extends Seeder
                     'batch_type_id' => $typeId,
                     'animal_category_id' => $categoryId,
                     'animal_subcategory_id' => $subcategoryId,
+                    'sex' => $sex,
                 ]);
             }
         }

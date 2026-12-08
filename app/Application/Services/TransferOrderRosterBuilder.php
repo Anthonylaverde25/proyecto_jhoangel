@@ -107,7 +107,7 @@ final class TransferOrderRosterBuilder
     /** Which batch types receive which categories, for the company's catalog. */
     public function categoryFit(int $companyId): BatchCategoryFit
     {
-        return new BatchCategoryFit($this->batchTypeRepository->findAllActiveByCompany($companyId));
+        return new BatchCategoryFit($this->batchTypeRepository->findAllActiveWithAcceptedCategories());
     }
 
     /**
@@ -154,9 +154,9 @@ final class TransferOrderRosterBuilder
 
             $fit ??= $this->categoryFit($companyId);
 
-            if (!$fit->accepts($batchTypeId, $categoryId, $subcategoryId)) {
+            if (!$fit->accepts($batchTypeId, $categoryId, $subcategoryId, $caravan->getSex())) {
                 $refused[] = "{$caravan->label()}: el lote '{$batchName}' es de {$fit->typeName($batchTypeId)}, que no recibe "
-                    . (new CategoryPairNamer($this->categoryRepository))->name($categoryId, $subcategoryId);
+                    . (new CategoryPairNamer($this->categoryRepository))->name($categoryId, $subcategoryId, $caravan->getSex());
             }
         }
 

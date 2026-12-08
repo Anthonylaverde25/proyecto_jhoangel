@@ -1013,4 +1013,24 @@ class EloquentCaravanRepository implements ICaravanRepository
             ]);
         }
     }
+
+    public function findResidentsInBatchTypes(int $companyId, array $batchTypeIds): array
+    {
+        if ($batchTypeIds === []) {
+            return [];
+        }
+
+        return Caravan::with(['categoryRelation', 'subcategoryRelation', 'lineage.mother'])
+            ->inPossession()
+            ->resident()
+            ->where('caravans.company_id', $companyId)
+            ->whereHas('batch', fn ($batch) => $batch
+                ->where('is_active', true)
+                ->whereIn('batch_type_id', $batchTypeIds))
+            ->orderBy('caravans.batch_id')
+            ->orderBy('caravans.identification')
+            ->get()
+            ->map(fn (Caravan $model) => CaravanMapper::toEntity($model))
+            ->all();
+    }
 }

@@ -52,4 +52,13 @@ class EloquentBatchTypeRepository implements IBatchTypeRepository
         $model = BatchType::with('acceptedCategories')->where('code', $code)->first();
         return $model ? BatchTypeMapper::toEntity($model) : null;
     }
+
+    public function findAllActiveWithAcceptedCategories(): array
+    {
+        return BatchType::with('acceptedCategories')
+            ->where('is_active', true)
+            ->get()
+            ->map(fn (BatchType $model) => BatchTypeMapper::toEntity($model))
+            ->toArray();
+    }
 }

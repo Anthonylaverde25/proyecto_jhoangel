@@ -298,6 +298,80 @@ class ChangeCaravanCategoryTest extends TestCase
             ->assertJsonValidationErrors(['caravan_ids']);
     }
 
+    public function test_a_novillito_that_becomes_novillo_moves_to_novillos_in_the_same_step(): void
+    {
+        $steers = $this->typedBatch('Novillitos 2026', 'GROWING_STEERS');
+        $adults = $this->typedBatch('Novillos 2026', 'GROWING_ADULT_STEERS');
+        $animal = $this->caravan('CC-NOV-01', 'M', 'NOVILLITO');
+        $animal->update(['batch_id' => $steers->id]);
+        $this->castrate($animal, '2026-03-01');
+
+        $this->withHeader('X-Company-ID', (string) $this->company->id)
+            ->postJson(self::URL . 'category-changes', [
+                'caravan_ids' => [$animal->id],
+                'category_id' => $this->cat['NOVILLO'],
+                'cause' => 'MANAGEMENT_DECISION',
+                'occurred_on' => '2026-10-01',
+                'target_batch_id' => $adults->id,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.0.moved', true)
+            ->assertJsonPath('data.0.batch_name', 'Novillos 2026')
+            ->assertJsonPath('data.0.fits_batch', true);
+
+        $this->assertSame($adults->id, (int) $animal->fresh()->batch_id);
+        $this->assertSame($this->cat['NOVILLO'], (int) $animal->fresh()->category_id);
+    }
+
+    public function test_a_change_inside_the_batch_is_kept_and_says_it_no_longer_fits(): void
+    {
+        $steers = $this->typedBatch('Novillitos 2026', 'GROWING_STEERS');
+        $animal = $this->caravan('CC-NOV-02', 'M', 'NOVILLITO');
+        $animal->update(['batch_id' => $steers->id]);
+        $this->castrate($animal, '2026-03-01');
+
+        $this->change([$animal->id], 'NOVILLO', 'MANAGEMENT_DECISION')
+            ->assertCreated()
+            ->assertJsonPath('data.0.moved', false)
+            ->assertJsonPath('data.0.fits_batch', false);
+
+        $this->assertSame($steers->id, (int) $animal->fresh()->batch_id);
+    }
+
+    public function test_the_target_batch_must_receive_the_new_category(): void
+    {
+        $steers = $this->typedBatch('Novillitos 2026', 'GROWING_STEERS');
+        $heifers = $this->typedBatch('Vaquillonas 2026', 'GROWING_HEIFERS');
+        $animal = $this->caravan('CC-NOV-03', 'M', 'NOVILLITO');
+        $animal->update(['batch_id' => $steers->id]);
+        $this->castrate($animal, '2026-03-01');
+
+        $this->withHeader('X-Company-ID', (string) $this->company->id)
+            ->postJson(self::URL . 'category-changes', [
+                'caravan_ids' => [$animal->id],
+                'category_id' => $this->cat['NOVILLO'],
+                'cause' => 'MANAGEMENT_DECISION',
+                'occurred_on' => '2026-10-01',
+                'target_batch_id' => $heifers->id,
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'BATCH_DOES_NOT_TAKE_CATEGORY');
+
+        // All or nothing: the category does not change either.
+        $this->assertSame($this->cat['NOVILLITO'], (int) $animal->fresh()->category_id);
+        $this->assertSame($steers->id, (int) $animal->fresh()->batch_id);
+    }
+
+    private function typedBatch(string $name, string $typeCode): Batch
+    {
+        return Batch::create([
+            'company_id' => $this->company->id,
+            'name' => $name,
+            'batch_type_id' => \App\Models\BatchType::where('code', $typeCode)->value('id'),
+            'is_active' => true,
+        ]);
+    }
+
     /** @param list<int> $ids */
     private function change(
         array $ids,

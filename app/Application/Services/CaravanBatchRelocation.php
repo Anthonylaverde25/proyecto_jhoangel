@@ -7,6 +7,7 @@ namespace App\Application\Services;
 use App\Core\Entities\CaravanMovementEntity;
 use App\Core\Enums\BatchWeightCause;
 use App\Core\Enums\CategoryChangeSource;
+use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanMovementRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Services\BatchWeightService;
@@ -17,7 +18,8 @@ use App\Core\Services\BatchWeightService;
  *
  * The movement goes through the movement repository (Eloquent), so its observers run: an animal
  * leaving a serviced batch ends her exposure that day. A replacement heifer that lands in an
- * Invernada batch stops being replacement (ReplacementReleaseOnFattening).
+ * Invernada batch stops being replacement (ReplacementReleaseOnFattening). An animal only enters a
+ * batch whose type receives it (BatchEntryGuard).
  */
 final class CaravanBatchRelocation
 {
@@ -25,13 +27,17 @@ final class CaravanBatchRelocation
         private readonly ICaravanRepository $caravanRepository,
         private readonly ICaravanMovementRepository $movementRepository,
         private readonly BatchWeightService $batchWeightService,
-        private readonly ReplacementReleaseOnFattening $replacementRelease
+        private readonly ReplacementReleaseOnFattening $replacementRelease,
+        private readonly IBatchRepository $batchRepository,
+        private readonly BatchEntryGuard $entryGuard
     ) {
     }
 
     /**
      * @param int[] $caravanIds
      * @return int[] the caravans actually moved
+     *
+     * @throws \App\Core\Exceptions\BatchDoesNotTakeCategoryException an animal the batch type does not receive
      */
     public function relocate(array $caravanIds, int $companyId, int $targetBatchId, string $movementDate, string $observations, ?int $userId = null): array
     {
@@ -45,6 +51,12 @@ final class CaravanBatchRelocation
 
         if ($toMove === []) {
             return [];
+        }
+
+        // The door of the batch, before anything moves.
+        $target = $this->batchRepository->findById($targetBatchId);
+        if ($target !== null) {
+            $this->entryGuard->assertEnters($toMove, $target);
         }
 
         // Closing point of every composition about to change, before anything moves.

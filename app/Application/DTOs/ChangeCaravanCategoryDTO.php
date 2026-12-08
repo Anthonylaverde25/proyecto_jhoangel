@@ -7,7 +7,11 @@ namespace App\Application\DTOs;
 use App\Core\Enums\CategoryChangeCause;
 use App\Core\Enums\CategoryChangeSource;
 
-/** One manual category change applied to one or more caravans: same target, cause, date and note. */
+/**
+ * One manual category change applied to one or more caravans: same target, cause, date and note.
+ * With a target batch the animals also move there in the same step (a novillito that becomes
+ * novillo goes to "Novillos de Recría"); without it they stay, maybe out of their batch type.
+ */
 final readonly class ChangeCaravanCategoryDTO
 {
     /**
@@ -22,7 +26,8 @@ final readonly class ChangeCaravanCategoryDTO
         public CategoryChangeCause $cause,
         public string $occurredOn,
         public ?string $notes,
-        public CategoryChangeSource $source
+        public CategoryChangeSource $source,
+        public ?int $targetBatchId = null
     ) {
     }
 }

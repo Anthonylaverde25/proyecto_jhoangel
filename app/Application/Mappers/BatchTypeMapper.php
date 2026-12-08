@@ -6,6 +6,7 @@ namespace App\Application\Mappers;
 
 use App\Models\BatchType;
 use App\Core\Entities\BatchTypeEntity;
+use App\Core\Enums\AnimalSex;
 use App\Core\ValueObjects\AcceptedCategory;
 use App\Models\BatchTypeCategory;
 
@@ -28,7 +29,8 @@ class BatchTypeMapper
                 ? $model->acceptedCategories
                     ->map(fn (BatchTypeCategory $row) => new AcceptedCategory(
                         (int) $row->animal_category_id,
-                        $row->animal_subcategory_id !== null ? (int) $row->animal_subcategory_id : null
+                        $row->animal_subcategory_id !== null ? (int) $row->animal_subcategory_id : null,
+                        AnimalSex::tryFrom((string) $row->sex)
                     ))
                     ->values()
                     ->all()

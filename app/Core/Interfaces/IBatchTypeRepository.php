@@ -34,5 +34,13 @@ interface IBatchTypeRepository
     public function findByCodeAndCompany(string $code, int $companyId): ?BatchTypeEntity;
 
     public function findByCode(string $code): ?BatchTypeEntity;
+
+    /**
+     * The whole active catalogue with the categories each type receives, whatever each company
+     * enabled: what a type receives (and the subcategories some type claims) is a catalogue fact.
+     *
+     * @return array<BatchTypeEntity>
+     */
+    public function findAllActiveWithAcceptedCategories(): array;
 }
 

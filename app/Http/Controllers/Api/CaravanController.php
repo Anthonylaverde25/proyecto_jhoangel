@@ -361,7 +361,11 @@ class CaravanController extends Controller
             // Rendered with its code and field, so the screen asks for the kind of weaning.
             throw $e;
         } catch (\App\Core\Exceptions\DomainException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json([
+                'message' => $e->getMessage(),
+                // A stable reason ("BATCH_DOES_NOT_TAKE_CATEGORY") for the exceptions that carry one.
+                ...(method_exists($e, 'getErrorCode') ? ['code' => $e->getErrorCode()] : []),
+            ], 422);
         }
     }
 
@@ -389,7 +393,11 @@ class CaravanController extends Controller
             // Rendered with its code and field, so the screen asks for the kind of weaning.
             throw $e;
         } catch (\App\Core\Exceptions\DomainException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json([
+                'message' => $e->getMessage(),
+                // A stable reason ("BATCH_DOES_NOT_TAKE_CATEGORY") for the exceptions that carry one.
+                ...(method_exists($e, 'getErrorCode') ? ['code' => $e->getErrorCode()] : []),
+            ], 422);
         }
     }
 
@@ -430,7 +438,11 @@ class CaravanController extends Controller
             // Rendered with its code and field, so the screen asks for the kind of weaning.
             throw $e;
         } catch (\App\Core\Exceptions\DomainException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json([
+                'message' => $e->getMessage(),
+                // A stable reason ("BATCH_DOES_NOT_TAKE_CATEGORY") for the exceptions that carry one.
+                ...(method_exists($e, 'getErrorCode') ? ['code' => $e->getErrorCode()] : []),
+            ], 422);
         }
     }
 
@@ -451,7 +463,11 @@ class CaravanController extends Controller
             // Rendered with its code and field, so the screen asks for the kind of weaning.
             throw $e;
         } catch (\App\Core\Exceptions\DomainException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json([
+                'message' => $e->getMessage(),
+                // A stable reason ("BATCH_DOES_NOT_TAKE_CATEGORY") for the exceptions that carry one.
+                ...(method_exists($e, 'getErrorCode') ? ['code' => $e->getErrorCode()] : []),
+            ], 422);
         }
     }
 }

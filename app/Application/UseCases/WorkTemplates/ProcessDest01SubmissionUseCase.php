@@ -919,14 +919,14 @@ final class ProcessDest01SubmissionUseCase
 
         $this->categoryFit ??= $this->roster->categoryFit($companyId);
 
-        if ($this->categoryFit->accepts($batch->getBatchTypeId(), $categoryId, $subcategoryId)) {
+        if ($this->categoryFit->accepts($batch->getBatchTypeId(), $categoryId, $subcategoryId, $calf->getSex())) {
             return null;
         }
 
         return $this->error(
             'BATCH_DOES_NOT_TAKE_CATEGORY',
             "'{$tag}': el lote '{$batch->getName()}' es de {$this->categoryFit->typeName($batch->getBatchTypeId())}, que no recibe "
-            . $this->roster->pairName($categoryId, $subcategoryId) . '. Elegí otro lote o cambiá la C/S nueva.'
+            . $this->roster->pairName($categoryId, $subcategoryId, $calf->getSex()) . '. Elegí otro lote o cambiá la C/S nueva.'
         );
     }
 

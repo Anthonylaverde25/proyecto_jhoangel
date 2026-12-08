@@ -34,6 +34,8 @@ class ChangeCaravanCategoryRequest extends FormRequest
             'cause' => ['required', Rule::in([CategoryChangeCause::MANAGEMENT_DECISION->value, CategoryChangeCause::CORRECTION->value])],
             'occurred_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
             'notes' => ['nullable', 'string', 'max:500'],
+            // The batch the animals move to in the same step, when theirs does not receive them.
+            'target_batch_id' => ['nullable', 'integer', 'min:1'],
         ];
     }
 
@@ -61,7 +63,8 @@ class ChangeCaravanCategoryRequest extends FormRequest
             cause: CategoryChangeCause::from((string) $this->validated('cause')),
             occurredOn: (string) $this->validated('occurred_on'),
             notes: is_string($notes) && trim($notes) !== '' ? trim($notes) : null,
-            source: $source
+            source: $source,
+            targetBatchId: $this->validated('target_batch_id') !== null ? (int) $this->validated('target_batch_id') : null
         );
     }
 }

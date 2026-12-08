@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Api\AnimalsOutOfBatchTypeController;
 use App\Http\Controllers\Api\BatchController;
 use App\Http\Controllers\Api\CaravanCategoryChangeController;
 use App\Http\Controllers\Api\CaravanController;
@@ -111,8 +112,10 @@ Route::post('/caravans/dehornings/{id}/void', [DehorningController::class, 'void
     ->middleware('permission:herd.animals.void');
 
 // ─── Lotes (herd.batches) ────────────────────────────────────────────────────
-// `reserve` must be declared before the resource's `{batch}`.
+// `reserve` and `out-of-type` must be declared before the resource's `{batch}`.
 Route::get('/batches/reserve', [BatchController::class, 'reserve'])->middleware('permission:herd.batches.write');
+// The animals whose batch type no longer receives them: a pending, resolved by moving them.
+Route::get('/batches/out-of-type', AnimalsOutOfBatchTypeController::class)->middleware('permission:herd.batches.view');
 Route::get('/batches', [BatchController::class, 'index']);
 Route::post('/batches', [BatchController::class, 'store'])->middleware('permission:herd.batches.write');
 Route::get('/batches/{batch}', [BatchController::class, 'show'])->middleware('permission:herd.batches.view');

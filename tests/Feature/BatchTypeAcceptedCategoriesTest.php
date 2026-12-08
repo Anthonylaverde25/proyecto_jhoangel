@@ -66,26 +66,27 @@ class BatchTypeAcceptedCategoriesTest extends TestCase
             ->map(fn (BatchTypeCategory $row) => [
                 AnimalCategory::find($row->animal_category_id)?->code,
                 $row->animal_subcategory_id ? AnimalSubcategory::find($row->animal_subcategory_id)?->code : null,
+                $row->sex,
             ])
-            ->sortBy(fn (array $pair) => implode(':', [$pair[0], $pair[1] ?? '']))
+            ->sortBy(fn (array $row) => implode(':', [$row[0], $row[1] ?? '', $row[2] ?? '']))
             ->values()
             ->all();
     }
 
     public function test_recria_types_receive_their_categories(): void
     {
-        $this->assertSame([['VAQUILLONA', 'REPOSICION']], $this->acceptedBy('GROWING_REPLACEMENT_FEMALES'));
-        $this->assertSame([['TORITO', null]], $this->acceptedBy('GROWING_REPLACEMENT_BULLS'));
-        $this->assertSame([['VAQUILLONA', null]], $this->acceptedBy('GROWING_HEIFERS'));
-        // Novillito and novillo can share a recría batch; novillos alone have their own type.
-        $this->assertSame([['NOVILLITO', null], ['NOVILLO', null]], $this->acceptedBy('GROWING_STEERS'));
-        $this->assertSame([['NOVILLO', null]], $this->acceptedBy('GROWING_ADULT_STEERS'));
-        // Ternero carries no sex: both calf types take it and the operator picks.
-        $this->assertSame([['TERNERO', null]], $this->acceptedBy('GROWING_MALE_CALVES'));
-        $this->assertSame([['TERNERO', null]], $this->acceptedBy('GROWING_FEMALE_CALVES'));
-        $this->assertSame([['TERNERO', null]], $this->acceptedBy('GROWING_CALVES'));
+        $this->assertSame([['VAQUILLONA', 'REPOSICION', null]], $this->acceptedBy('GROWING_REPLACEMENT_FEMALES'));
+        $this->assertSame([['TORITO', null, null]], $this->acceptedBy('GROWING_REPLACEMENT_BULLS'));
+        $this->assertSame([['VAQUILLONA', null, null]], $this->acceptedBy('GROWING_HEIFERS'));
+        // One category per type: a novillo goes to "Novillos de Recría", never to "Novillitos".
+        $this->assertSame([['NOVILLITO', null, null]], $this->acceptedBy('GROWING_STEERS'));
+        $this->assertSame([['NOVILLO', null, null]], $this->acceptedBy('GROWING_ADULT_STEERS'));
+        // Ternero carries no sex: the calf types split by sex say it themselves.
+        $this->assertSame([['TERNERO', null, 'M']], $this->acceptedBy('GROWING_MALE_CALVES'));
+        $this->assertSame([['TERNERO', null, 'H']], $this->acceptedBy('GROWING_FEMALE_CALVES'));
+        $this->assertSame([['TERNERO', null, null]], $this->acceptedBy('GROWING_CALVES'));
         $this->assertSame(
-            [['NOVILLITO', null], ['NOVILLO', null], ['TERNERO', null], ['TORITO', null], ['VAQUILLONA', null]],
+            [['NOVILLITO', null, null], ['NOVILLO', null, null], ['TERNERO', null, null], ['TORITO', null, null], ['VAQUILLONA', null, null]],
             $this->acceptedBy('GROWING_MIXED')
         );
     }
@@ -115,9 +116,10 @@ class BatchTypeAcceptedCategoriesTest extends TestCase
         $types = collect($response->json())->keyBy('code');
 
         $this->assertSame(
-            [['category_id' => $torito, 'subcategory_id' => null]],
+            [['category_id' => $torito, 'subcategory_id' => null, 'sex' => null]],
             $types['GROWING_REPLACEMENT_BULLS']['accepted_categories']
         );
+        $this->assertSame('M', $types['GROWING_MALE_CALVES']['accepted_categories'][0]['sex']);
         $this->assertSame([], $types['OPERATIONAL']['accepted_categories']);
     }
 }

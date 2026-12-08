@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * One animal category (optionally narrowed to a subcategory) a batch type is meant to receive.
+ * One animal category (optionally narrowed to a subcategory and to a sex) a batch type receives.
  */
 class BatchTypeCategory extends Model
 {
@@ -16,6 +16,7 @@ class BatchTypeCategory extends Model
         'batch_type_id',
         'animal_category_id',
         'animal_subcategory_id',
+        'sex',
     ];
 
     protected $casts = [

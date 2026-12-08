@@ -79,7 +79,7 @@ final class WeaningOrderRosterBuilder
     /** Which batch types receive which categories, for the company's catalog. */
     public function categoryFit(int $companyId): BatchCategoryFit
     {
-        return new BatchCategoryFit($this->batchTypeRepository->findAllActiveByCompany($companyId));
+        return new BatchCategoryFit($this->batchTypeRepository->findAllActiveWithAcceptedCategories());
     }
 
     /**
@@ -125,9 +125,11 @@ final class WeaningOrderRosterBuilder
 
             $fit ??= $this->categoryFit($companyId);
 
-            if (!$fit->accepts($batch->getBatchTypeId(), $categoryId, $subcategoryId)) {
+            $sex = AnimalSex::tryFrom((string) ($fact['sex'] ?? ''));
+
+            if (!$fit->accepts($batch->getBatchTypeId(), $categoryId, $subcategoryId, $sex)) {
                 $refused[$fact['label']] = "el lote '{$batch->getName()}' es de {$fit->typeName($batch->getBatchTypeId())}, que no recibe "
-                    . $this->pairName($categoryId, $subcategoryId);
+                    . $this->pairName($categoryId, $subcategoryId, $sex);
             }
         }
 
@@ -171,9 +173,9 @@ final class WeaningOrderRosterBuilder
     }
 
     /** "Vaquillona / Vaquillona de Reposición", the way the messages name a C/S. */
-    public function pairName(int $categoryId, ?int $subcategoryId): string
+    public function pairName(int $categoryId, ?int $subcategoryId, ?AnimalSex $sex = null): string
     {
-        return (new CategoryPairNamer($this->categoryRepository))->name($categoryId, $subcategoryId);
+        return (new CategoryPairNamer($this->categoryRepository))->name($categoryId, $subcategoryId, $sex);
     }
 
     /**

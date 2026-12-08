@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Services;
 
 use App\Application\DTOs\EntryOrders\ReceiveDTO;
+use App\Core\Entities\BatchEntity;
 use App\Core\Entities\EntryOrderAnimalEntity;
 use App\Core\Entities\EntryOrderBreedEntity;
 use App\Core\Entities\EntryOrderCategoryEntity;
@@ -21,6 +22,7 @@ use App\Core\Enums\WeighingSource;
 use App\Core\Enums\WeighingTypeCode;
 use App\Core\Exceptions\EntryDteValidationException;
 use App\Core\Exceptions\EntryOrderDomainException;
+use App\Core\Interfaces\IAnimalCategoryRepository;
 use App\Core\Interfaces\IBreedRepository;
 use App\Core\Services\BatchWeightService;
 use App\Core\Services\CaravanWeighingRecorder;
@@ -71,7 +73,9 @@ final class EntryOrderReceptionService
         private readonly IBreedRepository $breedRepository,
         private readonly EntryOrderDestinationValidator $destinationValidator,
         private readonly CaravanWeighingRecorder $weighingRecorder,
-        private readonly EntryOrderFactory $orderFactory
+        private readonly EntryOrderFactory $orderFactory,
+        private readonly BatchEntryGuard $entryGuard,
+        private readonly IAnimalCategoryRepository $categoryRepository
     ) {
     }
 
@@ -108,7 +112,7 @@ final class EntryOrderReceptionService
         // Caravans of head already received by count: their batch was decided then.
         $identifying = $dto->receivedHeadCount === null && $dte->getHeadsReceivedAt() !== null;
         $origin = $this->origin($order, $dte);
-        $targets = $this->targets($order, $rows);
+        $targets = $this->targets($order, $rows, $warnings);
         $dates = $this->entryDates($dte, $dto, $targets);
         $animals = [];
         $otherBreed = [];
@@ -437,14 +441,17 @@ final class EntryOrderReceptionService
     /**
      * The batch each line goes to, and whether it is an own batch (a destination) or the order's
      * transit batch. The destinations used are checked again: a batch may have been closed since
-     * they were declared.
+     * they were declared. A caravan the batch type does not receive (a heifer into "Novillitos de
+     * Recría") goes to the transit batch instead, with a warning: a reception is never stopped by
+     * where an animal should go (BatchEntryGuard decides it later, at the assignment).
      *
      * @param list<array<string, mixed>> $rows validated lines
+     * @param list<array{code: string, message: string}> $warnings receives the caravans sent to transit
      * @return list<array{batch_id: int, own: bool, renspa: ?string, name: ?string}>
      *
      * @throws EntryOrderDomainException
      */
-    private function targets(EntryOrderEntity $order, array $rows): array
+    private function targets(EntryOrderEntity $order, array $rows, array &$warnings = []): array
     {
         $troop = $order->getTroop();
         $ids = [];
@@ -470,6 +477,7 @@ final class EntryOrderReceptionService
 
         $own = array_values(array_filter(array_unique($ids), fn (int $id) => $id !== $order->getBatchId()));
         $batches = $this->destinationValidator->assertUsable($own, true);
+        $ids = $this->sendMisfitsToTransit($order, $rows, $ids, $batches, $warnings);
 
         return array_map(fn (int $id) => [
             'batch_id' => $id,
@@ -477,6 +485,56 @@ final class EntryOrderReceptionService
             'renspa' => isset($batches[$id]) ? ($batches[$id]->getRenspa() ?? 'NO_DEFINIDO') : null,
             'name' => isset($batches[$id]) ? $batches[$id]->getName() : $order->getBatchName(),
         ], $ids);
+    }
+
+    /**
+     * The lines whose own batch does not receive their category and sex, sent to the transit batch.
+     *
+     * @param list<array<string, mixed>> $rows
+     * @param list<int> $ids the batch of each line
+     * @param array<int, BatchEntity> $batches the own batches, by id
+     * @param list<array{code: string, message: string}> $warnings
+     * @return list<int> the batch of each line
+     */
+    private function sendMisfitsToTransit(EntryOrderEntity $order, array $rows, array $ids, array $batches, array &$warnings): array
+    {
+        $troop = $order->getTroop();
+        $fit = $this->entryGuard->fit();
+        $namer = new CategoryPairNamer($this->categoryRepository);
+        $sent = [];
+
+        foreach ($rows as $i => $row) {
+            $batch = $batches[$ids[$i]] ?? null;
+
+            if ($batch === null) {
+                continue;
+            }
+
+            $sex = AnimalSex::from($troop->sexComposition?->inheritedSex()?->value ?? (string) $row['sex']);
+            $categoryId = self::categoryOf($troop, $row['category_position'], $sex)?->getCategoryId();
+
+            if ($categoryId === null || $fit->accepts($batch->getBatchTypeId(), $categoryId, null, $sex)) {
+                continue;
+            }
+
+            $this->orderFactory->createTransitBatch($order);
+            $ids[$i] = (int) $order->getBatchId();
+            $key = "{$batch->getId()}|{$categoryId}|{$sex->value}";
+            $sent[$key] ??= ['batch' => $batch, 'what' => $namer->name($categoryId, null, $sex), 'caravans' => []];
+            $sent[$key]['caravans'][] = (string) $row['caravana'];
+        }
+
+        foreach ($sent as $group) {
+            $count = count($group['caravans']);
+            $warnings[] = [
+                'code' => 'BATCH_DOES_NOT_TAKE_CATEGORY',
+                'message' => ($count === 1 ? "1 caravana ({$group['caravans'][0]}) es " : "{$count} caravanas son ")
+                    . "{$group['what']} y el lote '{$group['batch']->getName()}' es de {$fit->typeName($group['batch']->getBatchTypeId())}: "
+                    . ($count === 1 ? 'quedó' : 'quedaron') . ' en el lote de tránsito ' . "'{$order->getBatchName()}'. Asignala" . ($count === 1 ? '' : 's') . ' a un lote que la' . ($count === 1 ? '' : 's') . ' reciba.',
+            ];
+        }
+
+        return $ids;
     }
 
     /**

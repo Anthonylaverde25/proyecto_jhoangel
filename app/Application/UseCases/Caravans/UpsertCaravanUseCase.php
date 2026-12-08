@@ -6,12 +6,14 @@ namespace App\Application\UseCases\Caravans;
 
 use App\Application\DTOs\RegisterCaravanDTO;
 use App\Application\DTOs\UpsertCaravanResultDTO;
+use App\Application\Services\BatchEntryGuard;
 use App\Application\Services\CaravanLoadPregnancyGuard;
 use App\Application\Services\CaravanRecategorizer;
 use App\Core\Entities\CaravanEntity;
 use App\Core\Enums\AnimalCategory;
 use App\Core\Exceptions\DomainException;
 use App\Core\Interfaces\IAnimalCategoryRepository;
+use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\ICompanyContext;
 use App\Core\Services\CaravanTraceabilityService;
@@ -31,7 +33,9 @@ final class UpsertCaravanUseCase
         private readonly RecordCaravanWeightUseCase $recordCaravanWeightUseCase,
         private readonly IAnimalCategoryRepository $animalCategoryRepository,
         private readonly CaravanRecategorizer $recategorizer,
-        private readonly CaravanLoadPregnancyGuard $pregnancyGuard
+        private readonly CaravanLoadPregnancyGuard $pregnancyGuard,
+        private readonly IBatchRepository $batchRepository,
+        private readonly BatchEntryGuard $entryGuard
     ) {
     }
 
@@ -139,6 +143,10 @@ final class UpsertCaravanUseCase
             }
         }
 
+        if ($newBatchId !== null && $newBatchId !== $oldBatchId) {
+            $this->assertBatchTakes($entity, $newBatchId);
+        }
+
         $this->caravanRepository->save($entity);
 
         // Record weight in caravan_weights
@@ -229,6 +237,10 @@ final class UpsertCaravanUseCase
             }
         }
 
+        if ($newBatchId !== null) {
+            $this->assertBatchTakes($newEntity, $newBatchId);
+        }
+
         $savedEntity = $this->caravanRepository->save($newEntity);
 
         $weighingDateStr = $dto->entryDate ?? date('Y-m-d');
@@ -310,6 +322,10 @@ final class UpsertCaravanUseCase
                 [$stage, $months] = $this->resolveGestationDetails($dto->gestationStage, $dto->gestationMonths);
                 $newEntity->startNewGestation($startDate, $stage, $months);
             }
+        }
+
+        if ($newBatchId !== null) {
+            $this->assertBatchTakes($newEntity, $newBatchId);
         }
 
         $savedEntity = $this->caravanRepository->save($newEntity);
@@ -396,5 +412,19 @@ final class UpsertCaravanUseCase
 
         // Only "pregnant" was declared: no stage and no months are invented.
         return [null, null];
+    }
+
+    /**
+     * The door of the batch the card puts the animal in, with the category it is saved with.
+     *
+     * @throws \App\Core\Exceptions\BatchDoesNotTakeCategoryException
+     */
+    private function assertBatchTakes(CaravanEntity $caravan, int $batchId): void
+    {
+        $batch = $this->batchRepository->findById($batchId);
+
+        if ($batch !== null) {
+            $this->entryGuard->assertEnters([$caravan], $batch, skipResident: false);
+        }
     }
 }
