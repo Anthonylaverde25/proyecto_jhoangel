@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Every staff access (any role but VETERINARIAN, who is external) gets its employee in that
- * company, with sample data. Only creates what is missing: running it again over a database
- * already in use links the new accesses and leaves the rest untouched.
+ * company, with sample data. Running it again over a database already in use links new accesses,
+ * syncs the seeded sample accounts in PEOPLE, and leaves all other employees untouched.
  */
 class StaffEmployeeSeeder extends Seeder
 {
@@ -20,21 +20,48 @@ class StaffEmployeeSeeder extends Seeder
     private const PEOPLE = [
         'test@example.com' => ['Administrador', 'De Prueba', '+54 9 11 5555-0001'],
         OwnerUserSeeder::EMAIL => ['Dueño', 'De Prueba', '+54 9 11 5555-0002'],
-        'anthonylaverde1994@gmail.com' => ['Encargado', 'De Prueba', '+54 9 11 5555-0003'],
+        'anthonylaverde1994@gmail.com' => ['Encargado', 'De Prueba', '+5491138765700'],
     ];
 
     public function run(): void
     {
         $accesses = DB::table('company_user')
             ->join('users', 'users.id', '=', 'company_user.user_id')
-            ->whereNull('company_user.employee_id')
             ->where('company_user.role_id', '!=', RoleIds::of(SystemRole::VETERINARIAN))
             ->orderBy('company_user.id')
-            ->get(['company_user.id', 'company_user.company_id', 'users.name', 'users.email']);
+            ->get([
+                'company_user.id',
+                'company_user.company_id',
+                'company_user.employee_id',
+                'users.name',
+                'users.email',
+            ]);
 
-        foreach ($accesses as $index => $access) {
-            [$firstName, $lastName, $phone] = self::PEOPLE[$access->email] ?? $this->fromName((string) $access->name, $index);
+        $unlinkedIndex = 0;
+
+        foreach ($accesses as $access) {
             $now = now();
+
+            if ($access->employee_id !== null) {
+                if (isset(self::PEOPLE[$access->email])) {
+                    [$firstName, $lastName, $phone] = self::PEOPLE[$access->email];
+
+                    DB::table('employees')
+                        ->where('id', $access->employee_id)
+                        ->update([
+                            'first_name' => $firstName,
+                            'last_name' => $lastName,
+                            'phone' => $phone,
+                            'updated_at' => $now,
+                        ]);
+                }
+
+                continue;
+            }
+
+            [$firstName, $lastName, $phone] = self::PEOPLE[$access->email]
+                ?? $this->fromName((string) $access->name, $unlinkedIndex);
+            $unlinkedIndex++;
 
             $employeeId = DB::table('employees')->insertGetId([
                 'company_id' => $access->company_id,
