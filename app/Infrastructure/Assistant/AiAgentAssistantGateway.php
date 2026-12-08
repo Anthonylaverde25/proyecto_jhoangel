@@ -24,6 +24,7 @@ final class AiAgentAssistantGateway implements IAssistantGateway
         array $messages,
         ?string $conversationId = null,
         ?array $confirmedAction = null,
+        bool $confirmationCancelled = false,
     ): array {
         $baseUrl = rtrim((string) config('services.ai_agent.url'), '/');
         $timeout = (int) config('services.ai_agent.assistant_timeout', 120);
@@ -43,6 +44,10 @@ final class AiAgentAssistantGateway implements IAssistantGateway
 
         if ($confirmedAction !== null) {
             $payload['confirmed_action'] = $confirmedAction;
+        }
+
+        if ($confirmationCancelled) {
+            $payload['confirmation_cancelled'] = true;
         }
 
         try {

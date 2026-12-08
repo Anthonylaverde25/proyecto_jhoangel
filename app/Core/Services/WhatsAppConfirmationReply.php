@@ -16,6 +16,8 @@ final class WhatsAppConfirmationReply
 {
     private const BUTTON = 'button';
 
+    private const NO = '/^(no|nop|cancelar|cancela|cancelo|no,? cancela(r)?)$/u';
+
     private const YES = '/^(si|sii+|dale|ok|oka|okey|okay|listo|de una|correcto|confirm(ar|o|a|ado)|si,? ?(dale|confirm(o|ar|a)|correcto))$/u';
 
     public static function confirms(string $kind, ?string $body): bool
@@ -27,6 +29,15 @@ final class WhatsAppConfirmationReply
         }
 
         return preg_match(self::YES, $text) === 1;
+    }
+
+    /**
+     * Whether the reply cancels it: the Cancelar button or a plain no. Anything longer ("no, mandalo a Torada")
+     * is a change, and the assistant may propose the corrected write.
+     */
+    public static function cancels(?string $body): bool
+    {
+        return preg_match(self::NO, self::plain((string) $body)) === 1;
     }
 
     /** Lowercase, without accents, punctuation or emoji; inner spaces collapsed. */

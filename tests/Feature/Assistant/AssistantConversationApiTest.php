@@ -568,5 +568,17 @@ class AssistantConversationApiTest extends VeterinaryTestCase
         $this->assertArrayNotHasKey('confirmed_action', $sent[2]);
         $this->assertSame('dismissed', $this->confirmationStatus($uuid));
         $this->assertSame('dismissed', $this->resolved[0]['status']);
+        // Cancelar tells ai-agent; the later message finds no card and tells nothing.
+        $this->assertTrue($sent[1]['confirmation_cancelled']);
+        $this->assertArrayNotHasKey('confirmation_cancelled', $sent[2]);
+    }
+
+    public function test_a_change_instead_of_confirming_dismisses_the_card_without_cancelling(): void
+    {
+        [$uuid, $sent] = $this->answerTheConfirmation('No, eran 320 kg');
+
+        $this->assertArrayNotHasKey('confirmed_action', $sent[1]);
+        $this->assertArrayNotHasKey('confirmation_cancelled', $sent[1]);
+        $this->assertSame('dismissed', $this->confirmationStatus($uuid));
     }
 }

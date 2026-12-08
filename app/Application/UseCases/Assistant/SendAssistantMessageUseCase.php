@@ -21,8 +21,9 @@ use App\Core\Services\WhatsAppConfirmationReply;
  * ai-agent with conversation_id, and stores either the assistant reply or an error message.
  *
  * A confirmation card left by the previous reply is consumed by this message: the Confirmar button (sent as
- * "Confirmar") or a plain yes runs its stored write as is; anything else dismisses it. When ai-agent reports that
- * the confirmed write was refused, the card is stamped "failed".
+ * "Confirmar") or a plain yes runs its stored write as is; anything else dismisses it. Cancelar or a plain no also
+ * tells ai-agent, so the reply shows no new card; a change ("no, mandalo a Torada") may bring a corrected one. When
+ * ai-agent reports that the confirmed write was refused, the card is stamped "failed".
  */
 final class SendAssistantMessageUseCase
 {
@@ -62,6 +63,8 @@ final class SendAssistantMessageUseCase
         $confirmedAction = $resolved !== null && $resolved['status'] === 'confirmed'
             ? ['actions' => $resolved['actions']]
             : null;
+        $confirmationCancelled = $resolved !== null && $resolved['status'] === 'dismissed'
+            && WhatsAppConfirmationReply::cancels($trimmed);
         $resolvedConfirmation = $resolved !== null
             ? ['message_id' => $resolved['message_id'], 'status' => $resolved['status']]
             : null;
@@ -93,6 +96,7 @@ final class SendAssistantMessageUseCase
                 messages: $history,
                 conversationId: $conversation->getUuid(),
                 confirmedAction: $confirmedAction,
+                confirmationCancelled: $confirmationCancelled,
             );
         } catch (AssistantUnavailableException $e) {
             $errorMessage = $this->conversations->appendMessage(

@@ -25,4 +25,14 @@ class WhatsAppConfirmationReplyTest extends TestCase
             $this->assertFalse(WhatsAppConfirmationReply::confirms('text', $other), $other);
         }
     }
+
+    public function test_the_cancel_button_and_a_plain_no_cancel_but_a_change_does_not(): void
+    {
+        foreach (['Cancelar', 'no', 'No.', 'cancelá', 'no, cancelar'] as $no) {
+            $this->assertTrue(WhatsAppConfirmationReply::cancels($no), $no);
+        }
+        foreach (['no, mandalo a Torada', 'sí', 'esperá', ''] as $other) {
+            $this->assertFalse(WhatsAppConfirmationReply::cancels($other), $other);
+        }
+    }
 }
