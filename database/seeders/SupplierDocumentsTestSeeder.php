@@ -35,7 +35,7 @@ class SupplierDocumentsTestSeeder extends Seeder
     use SeedsPartners;
 
     public const ACOPIO_DON_PEDRO = '30719100011';
-    public const FORRAJES_DEL_OESTE = '30719100029';
+    public const FORRAJES_DEL_OESTE = '30719100046';
     public const NUTRIPAMPA = '30719100038';
     public const VETERINARIA_SAN_ROQUE = '30719100054';
     public const CORRALON_EL_MOLINO = '30719100062';
