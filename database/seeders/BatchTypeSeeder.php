@@ -14,7 +14,7 @@ use App\Models\CompanyBatchType;
 use Illuminate\Database\Seeder;
 
 /**
- * Canonical batch type catalogue (fifteen types in four families).
+ * Canonical batch type catalogue (sixteen types in four families).
  *
  * `activity_id` is a CATALOGUE constraint, not an instance one: a type with an
  * activity is only offered inside that activity, and a type with NULL is
@@ -38,6 +38,7 @@ class BatchTypeSeeder extends Seeder
         // Calves carry no sex in their category: both calf types take Ternero and the operator picks.
         'GROWING_MALE_CALVES' => [['TERNERO', null]],
         'GROWING_FEMALE_CALVES' => [['TERNERO', null]],
+        'GROWING_CALVES' => [['TERNERO', null]],
         'GROWING_MIXED' => [['TERNERO', null], ['VAQUILLONA', null], ['NOVILLITO', null], ['NOVILLO', null], ['TORITO', null]],
     ];
 
@@ -128,6 +129,15 @@ class BatchTypeSeeder extends Seeder
                 'description' => 'Terneras hembras recién destetadas que inician la recría',
                 'icon' => 'heroicons-outline:arrow-up-right',
                 'color' => '#f472b6',
+                'activity_id' => $recriaId,
+                'is_active' => true,
+            ],
+            [
+                'code' => 'GROWING_CALVES',
+                'name' => 'Ternero en Recría',
+                'description' => 'Terneros machos y hembras recién destetados que inician la recría juntos',
+                'icon' => 'heroicons-outline:arrow-up-right',
+                'color' => '#14b8a6',
                 'activity_id' => $recriaId,
                 'is_active' => true,
             ],

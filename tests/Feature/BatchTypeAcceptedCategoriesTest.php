@@ -83,6 +83,7 @@ class BatchTypeAcceptedCategoriesTest extends TestCase
         // Ternero carries no sex: both calf types take it and the operator picks.
         $this->assertSame([['TERNERO', null]], $this->acceptedBy('GROWING_MALE_CALVES'));
         $this->assertSame([['TERNERO', null]], $this->acceptedBy('GROWING_FEMALE_CALVES'));
+        $this->assertSame([['TERNERO', null]], $this->acceptedBy('GROWING_CALVES'));
         $this->assertSame(
             [['NOVILLITO', null], ['NOVILLO', null], ['TERNERO', null], ['TORITO', null], ['VAQUILLONA', null]],
             $this->acceptedBy('GROWING_MIXED')
