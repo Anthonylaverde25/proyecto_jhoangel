@@ -18,6 +18,7 @@ final class CreateTaskDTO
         public readonly array $providerIds = [],
         public readonly ?int $employeeId = null,
         public readonly ?\DateTimeImmutable $scheduledFor = null,
+        public readonly int $actorUserId = 0,
     ) {
     }
 }

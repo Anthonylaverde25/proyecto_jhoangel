@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Mappers;
 
 use App\Core\Entities\TaskEntity;
+use App\Core\Enums\TaskStatus;
 use App\Core\Enums\TaskUrgency;
 use App\Core\ValueObjects\TaskAssigneeRef;
 use App\Core\ValueObjects\TaskProviderRef;
@@ -35,6 +36,8 @@ final class TaskMapper
             scheduledFor: $model->scheduled_for ? new DateTimeImmutable((string) $model->scheduled_for) : null,
             createdAt: $model->created_at ? new DateTimeImmutable((string) $model->created_at) : null,
             updatedAt: $model->updated_at ? new DateTimeImmutable((string) $model->updated_at) : null,
+            status: TaskStatus::tryFrom((string) $model->status) ?? TaskStatus::default(),
+            completedAt: $model->completed_at ? new DateTimeImmutable((string) $model->completed_at) : null,
         );
     }
 }

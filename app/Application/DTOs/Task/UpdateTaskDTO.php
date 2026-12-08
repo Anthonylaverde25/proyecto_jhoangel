@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\DTOs\Task;
 
+use App\Core\Enums\TaskStatus;
 use App\Core\Enums\TaskUrgency;
 
 /**
@@ -25,6 +26,8 @@ final class UpdateTaskDTO
         public readonly ?int $employeeId = null,
         public readonly bool $changesSchedule = false,
         public readonly ?\DateTimeImmutable $scheduledFor = null,
+        public readonly ?TaskStatus $status = null,
+        public readonly int $actorUserId = 0,
     ) {
     }
 }

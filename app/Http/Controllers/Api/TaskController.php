@@ -9,6 +9,7 @@ use App\Application\DTOs\Task\UpdateTaskDTO;
 use App\Application\Services\AiClientWriteJournal;
 use App\Application\Services\AiWriteSubjects;
 use App\Application\UseCases\Task\CreateTaskUseCase;
+use App\Application\UseCases\Task\DeleteTaskUseCase;
 use App\Application\UseCases\Task\ListTasksUseCase;
 use App\Application\UseCases\Task\ShowTaskUseCase;
 use App\Application\UseCases\Task\UpdateTaskUseCase;
@@ -22,6 +23,7 @@ use App\Http\Requests\Task\UpdateTaskRequest;
 use App\Http\Resources\TaskResource;
 use App\Http\Support\AiClientOriginResolver;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 /**
  * Company tasks. The screen writes through store / update; the AI channels (assistant, MCP, WhatsApp)
@@ -108,6 +110,15 @@ class TaskController extends Controller
             : response()->json(['message' => 'La tarea no existe.'], 404);
     }
 
+    public function destroy(int $id, Request $request, DeleteTaskUseCase $useCase, ICompanyContext $companyContext): JsonResponse
+    {
+        $deleted = $useCase($id, (int) $companyContext->getCompanyId(), (int) $request->user()->getAuthIdentifier());
+
+        return $deleted
+            ? response()->json([], 204)
+            : response()->json(['message' => 'La tarea no existe.'], 404);
+    }
+
     private function createDto(StoreTaskRequest $request, ICompanyContext $companyContext): CreateTaskDTO
     {
         return new CreateTaskDTO(
@@ -117,6 +128,7 @@ class TaskController extends Controller
             providerIds: $request->providerIds(),
             employeeId: $request->employeeId(),
             scheduledFor: $request->scheduledFor(),
+            actorUserId: (int) $request->user()->getAuthIdentifier(),
         );
     }
 
@@ -132,6 +144,8 @@ class TaskController extends Controller
             employeeId: $request->employeeId(),
             changesSchedule: $request->changesSchedule(),
             scheduledFor: $request->scheduledFor(),
+            status: $request->status(),
+            actorUserId: (int) $request->user()->getAuthIdentifier(),
         );
     }
 }

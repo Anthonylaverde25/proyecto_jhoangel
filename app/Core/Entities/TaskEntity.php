@@ -4,14 +4,15 @@ declare(strict_types=1);
 
 namespace App\Core\Entities;
 
+use App\Core\Enums\TaskStatus;
 use App\Core\Enums\TaskUrgency;
 use App\Core\ValueObjects\TaskAssigneeRef;
 use App\Core\ValueObjects\TaskProviderRef;
 use DateTimeImmutable;
 
 /**
- * A to-do of a company: its text, how urgent it is, the providers it concerns and, optionally,
- * the employee and the day it is scheduled for. No status yet.
+ * A to-do of a company: its text, urgency, lifecycle status (pending or completed),
+ * providers it concerns and, optionally, the employee and day it is scheduled for.
  */
 final class TaskEntity
 {
@@ -31,6 +32,8 @@ final class TaskEntity
         private readonly ?DateTimeImmutable $scheduledFor = null,
         private readonly ?DateTimeImmutable $createdAt = null,
         private readonly ?DateTimeImmutable $updatedAt = null,
+        private readonly TaskStatus $status = TaskStatus::PENDING,
+        private readonly ?DateTimeImmutable $completedAt = null,
     ) {
     }
 
@@ -42,13 +45,15 @@ final class TaskEntity
         ?DateTimeImmutable $scheduledFor = null,
     ): self {
         return new self(
-            null,
-            $companyId,
-            $description,
-            $urgency,
-            [],
-            $employeeId !== null ? new TaskAssigneeRef($employeeId, '') : null,
-            $scheduledFor,
+            id: null,
+            companyId: $companyId,
+            description: $description,
+            urgency: $urgency,
+            providers: [],
+            assignee: $employeeId !== null ? new TaskAssigneeRef($employeeId, '') : null,
+            scheduledFor: $scheduledFor,
+            status: TaskStatus::PENDING,
+            completedAt: null,
         );
     }
 
@@ -65,6 +70,34 @@ final class TaskEntity
             $this->scheduledFor,
             $this->createdAt,
             $this->updatedAt,
+            $this->status,
+            $this->completedAt,
+        );
+    }
+
+    /** Transitions between pending and completed, setting or clearing completedAt. */
+    public function withStatus(TaskStatus $status, ?DateTimeImmutable $now = null): self
+    {
+        if ($status === $this->status) {
+            return $this;
+        }
+
+        $completedAt = $status === TaskStatus::COMPLETED
+            ? ($now ?? new DateTimeImmutable())
+            : null;
+
+        return new self(
+            $this->id,
+            $this->companyId,
+            $this->description,
+            $this->urgency,
+            $this->providers,
+            $this->assignee,
+            $this->scheduledFor,
+            $this->createdAt,
+            $this->updatedAt,
+            $status,
+            $completedAt,
         );
     }
 
@@ -81,6 +114,8 @@ final class TaskEntity
             $this->scheduledFor,
             $this->createdAt,
             $this->updatedAt,
+            $this->status,
+            $this->completedAt,
         );
     }
 
@@ -97,6 +132,8 @@ final class TaskEntity
             $scheduledFor,
             $this->createdAt,
             $this->updatedAt,
+            $this->status,
+            $this->completedAt,
         );
     }
 
@@ -128,6 +165,16 @@ final class TaskEntity
     public function getUrgency(): TaskUrgency
     {
         return $this->urgency;
+    }
+
+    public function getStatus(): TaskStatus
+    {
+        return $this->status;
+    }
+
+    public function getCompletedAt(): ?DateTimeImmutable
+    {
+        return $this->completedAt;
     }
 
     /** @return list<TaskProviderRef> */

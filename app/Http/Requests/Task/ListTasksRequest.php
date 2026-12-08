@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Task;
 
-use App\Core\ValueObjects\TaskFilter;
+use App\Core\Enums\TaskStatus;
 use App\Core\Enums\TaskUrgency;
+use App\Core\ValueObjects\TaskFilter;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -20,6 +21,7 @@ class ListTasksRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'status' => ['nullable', 'string', Rule::in(TaskStatus::codes())],
             'urgency' => ['nullable', 'string', Rule::in(TaskUrgency::codes())],
             'provider_id' => ['nullable', 'integer', 'min:1'],
             'employee_id' => ['nullable', 'integer', 'min:1'],
@@ -31,6 +33,7 @@ class ListTasksRequest extends FormRequest
 
     public function toFilter(int $companyId): TaskFilter
     {
+        $status = $this->validated('status');
         $urgency = $this->validated('urgency');
         $providerId = $this->validated('provider_id');
         $search = $this->validated('search');
@@ -43,6 +46,7 @@ class ListTasksRequest extends FormRequest
             page: (int) ($this->validated('page') ?? 1),
             perPage: (int) ($this->validated('per_page') ?? TaskFilter::DEFAULT_PER_PAGE),
             employeeId: $this->validated('employee_id') !== null ? (int) $this->validated('employee_id') : null,
+            status: $status !== null ? TaskStatus::from((string) $status) : null,
         );
     }
 
@@ -50,6 +54,7 @@ class ListTasksRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'status.in' => 'El estado debe ser pendiente o terminada.',
             'urgency.in' => 'La urgencia debe ser no urgente, urgente o muy urgente.',
         ];
     }

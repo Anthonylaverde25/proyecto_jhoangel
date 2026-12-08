@@ -22,14 +22,17 @@ class Task extends Model
         'company_id',
         'description',
         'urgency',
+        'status',
         'employee_id',
         'scheduled_for',
+        'completed_at',
     ];
 
     protected $casts = [
         'company_id' => 'integer',
         'employee_id' => 'integer',
         'scheduled_for' => 'date:Y-m-d',
+        'completed_at' => 'datetime',
     ];
 
     public function employee(): \Illuminate\Database\Eloquent\Relations\BelongsTo

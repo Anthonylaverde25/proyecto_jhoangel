@@ -56,6 +56,7 @@ Route::controller(TaskController::class)->prefix('tasks')->group(function (): vo
     Route::get('/{id}', 'show')->whereNumber('id');
     Route::patch('/{id}', 'update')->whereNumber('id');
     Route::patch('/{id}/ai', 'updateFromAi')->whereNumber('id');
+    Route::delete('/{id}', 'destroy')->whereNumber('id');
 });
 
 // Configuración → Registros de IA: what the AI channels recorded in the company.

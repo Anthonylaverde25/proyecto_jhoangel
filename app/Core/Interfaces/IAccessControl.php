@@ -22,4 +22,7 @@ interface IAccessControl
     public function permissionsFor(int $userId, int $companyId): PermissionSet;
 
     public function roleOf(int $userId, int $companyId): ?SystemRole;
+
+    /** Linked employee id of the member in the company, or null when unlinked / external. */
+    public function employeeIdOf(int $userId, int $companyId): ?int;
 }

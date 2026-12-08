@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Persistence;
 
-use App\Core\ValueObjects\TaskFilter;
 use App\Application\Mappers\TaskMapper;
 use App\Core\Entities\TaskEntity;
+use App\Core\Enums\TaskStatus;
 use App\Core\Enums\TaskUrgency;
 use App\Core\Interfaces\ITaskRepository;
+use App\Core\ValueObjects\TaskFilter;
 use App\Models\Task;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -24,8 +25,10 @@ class EloquentTaskRepository implements ITaskRepository
                 'company_id' => $task->getCompanyId(),
                 'description' => $task->getDescription(),
                 'urgency' => $task->getUrgency()->value,
+                'status' => $task->getStatus()->value,
                 'employee_id' => $task->getAssignee()?->id,
                 'scheduled_for' => $task->getScheduledFor()?->format('Y-m-d'),
+                'completed_at' => $task->getCompletedAt(),
             ]);
 
             $model->providers()->attach(
@@ -56,8 +59,10 @@ class EloquentTaskRepository implements ITaskRepository
             $model->update([
                 'description' => $task->getDescription(),
                 'urgency' => $task->getUrgency()->value,
+                'status' => $task->getStatus()->value,
                 'employee_id' => $task->getAssignee()?->id,
                 'scheduled_for' => $task->getScheduledFor()?->format('Y-m-d'),
+                'completed_at' => $task->getCompletedAt(),
             ]);
 
             if ($providerIds !== null) {
@@ -77,6 +82,7 @@ class EloquentTaskRepository implements ITaskRepository
         $query = Task::query()
             ->with(self::RELATIONS)
             ->where('tasks.company_id', $filter->companyId)
+            ->when($filter->status !== null, fn (Builder $q) => $q->where('status', $filter->status?->value))
             ->when($filter->urgency !== null, fn (Builder $q) => $q->where('urgency', $filter->urgency?->value))
             ->when($filter->employeeId !== null, fn (Builder $q) => $q->where('tasks.employee_id', $filter->employeeId))
             ->when($filter->providerId !== null, fn (Builder $q) => $q->whereHas(
@@ -92,6 +98,7 @@ class EloquentTaskRepository implements ITaskRepository
         $total = (clone $query)->count();
 
         $models = $query
+            ->orderByRaw("CASE status WHEN '" . TaskStatus::PENDING->value . "' THEN 0 ELSE 1 END ASC")
             ->orderByRaw($this->urgencyRankSql() . ' DESC')
             ->orderByDesc('created_at')
             ->orderByDesc('id')
@@ -104,6 +111,24 @@ class EloquentTaskRepository implements ITaskRepository
             'page' => $filter->page,
             'per_page' => $filter->perPage,
         ];
+    }
+
+    public function deleteForCompany(int $taskId, int $companyId): bool
+    {
+        return DB::transaction(static function () use ($taskId, $companyId): bool {
+            $model = Task::query()
+                ->where('tasks.company_id', $companyId)
+                ->find($taskId);
+
+            if ($model === null) {
+                return false;
+            }
+
+            $model->providers()->detach();
+            $model->delete();
+
+            return true;
+        });
     }
 
     /** CASE over the stored codes, ranked by TaskUrgency (portable across MySQL and SQLite). */

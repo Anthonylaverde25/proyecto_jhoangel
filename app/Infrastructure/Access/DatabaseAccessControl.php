@@ -78,4 +78,14 @@ final class DatabaseAccessControl implements IAccessControl
 
         return $code === null ? null : SystemRole::tryFrom((string) $code);
     }
+
+    public function employeeIdOf(int $userId, int $companyId): ?int
+    {
+        $employeeId = DB::table('company_user')
+            ->where('user_id', $userId)
+            ->where('company_id', $companyId)
+            ->value('employee_id');
+
+        return $employeeId === null ? null : (int) $employeeId;
+    }
 }

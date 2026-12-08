@@ -26,9 +26,12 @@ interface ITaskRepository
     public function update(TaskEntity $task, ?array $providerIds): TaskEntity;
 
     /**
-     * Most urgent first, newest first within each level.
+     * Pending tasks first (most urgent first), then completed tasks.
      *
      * @return array{items: list<TaskEntity>, total: int, page: int, per_page: int}
      */
     public function paginate(TaskFilter $filter): array;
+
+    /** Deletes a task scoped to the company; returns false when not found. */
+    public function deleteForCompany(int $taskId, int $companyId): bool;
 }
