@@ -19,6 +19,8 @@ use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
+use App\Core\Exceptions\ServicePlaceException;
+use App\Core\ValueObjects\ServicePlaceChoice;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -82,6 +84,13 @@ final class IssueServiceOrdersUseCase
                     }
                 } catch (ServiceOrderSheetException $e) {
                     throw $e;
+                } catch (ServicePlaceException $e) {
+                    // Each group of the place review under its lot: lots.{i}.place_decisions.{key}.
+                    $errors = [];
+                    foreach ($e->getErrors() as $key => $messages) {
+                        $errors["lots.{$index}.{$key}"] = $messages;
+                    }
+                    throw ServiceOrderSheetException::many($errors);
                 } catch (DomainException $e) {
                     throw ServiceOrderSheetException::on("lots.{$index}", $e->getMessage());
                 }
@@ -107,7 +116,10 @@ final class IssueServiceOrdersUseCase
             serviceMethod: $dto->serviceMethod,
             plannedSemen: $lot->plannedSemen,
             acceptNotRested: $dto->acceptNotRested,
-            employeeId: $dto->employeeId
+            employeeId: $dto->employeeId,
+            otherServedBatchIds: $lot->otherServedBatchIds,
+            place: $lot->paddockId !== null ? ServicePlaceChoice::paddock($lot->paddockId) : null,
+            placeDecisions: $lot->placeDecisions
         );
     }
 

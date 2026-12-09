@@ -253,13 +253,9 @@ class BatchController extends Controller
 
         $dto = StartBatchServiceOrderDTO::fromArray($validated);
 
-        try {
-            $serviceOrderEntity = ($this->batch->startService)($dto);
-        } catch (\App\Core\Exceptions\DomainException $e) {
-            return response()->json([
-                'message' => $e->getMessage(),
-            ], 422);
-        }
+        // A domain refusal is a 422 from the global renderer: with its code and, for the place
+        // review, the group each message belongs to (place_decisions.{key}).
+        $serviceOrderEntity = ($this->batch->startService)($dto);
 
         return response()->json(
             new ServiceOrderResource($serviceOrderEntity),

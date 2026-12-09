@@ -21,6 +21,8 @@ use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\BullServiceFitnessPolicy;
 use App\Core\Services\ServiceOrderCodeGenerator;
 use App\Core\Services\ServiceStartPolicy;
+use App\Application\Services\ServicePlaceReview;
+use App\Core\Exceptions\ServicePlaceException;
 use App\Core\ValueObjects\ServicePlaceChoice;
 use App\Models\Caravan;
 use App\Models\ServiceOrder;
@@ -57,14 +59,24 @@ final class StartBatchServiceOrderUseCase
         private readonly BullPresenceGuard $bullPresence,
         private readonly PostpartumRestReview $postpartumRest,
         private readonly IEmployeeRepository $employees,
-        private readonly ServiceOrderPlacement $placement
+        private readonly ServiceOrderPlacement $placement,
+        private readonly ServicePlaceReview $placeReview
     ) {
     }
 
     /**
+     * Everything in one transaction: the females set aside and the batches moved out of the place
+     * are undone if the start fails afterwards.
+     *
      * @throws ServiceOrderDomainException
+     * @throws ServicePlaceException a group of the place review still open (P12)
      */
     public function __invoke(StartBatchServiceOrderDTO $dto): ServiceOrderEntity
+    {
+        return DB::transaction(fn (): ServiceOrderEntity => $this->start($dto));
+    }
+
+    private function start(StartBatchServiceOrderDTO $dto): ServiceOrderEntity
     {
         if ($dto->employeeId !== null && $this->employees->findForCompany($dto->employeeId, $dto->companyId) === null) {
             throw ServiceOrderDomainException::domainError('El responsable seleccionado no pertenece a esta empresa.', 'EMPLOYEE_NOT_FOUND');
@@ -92,17 +104,45 @@ final class StartBatchServiceOrderUseCase
             $this->startPolicy->assertBatchCanStartService($other, $this->serviceOrderRepository->findUnclosedOrderOnBatch($otherId));
         }
 
+        // 1b. The place where the bulls go out (P12): what stands there is settled by the user's
+        // decision per group, carried out now so the females set aside are not exposed. Only bulls
+        // loose with the batch expose everyone there: a controlled service or AI picks each female
+        // (P24), and a continuation stays where its parent was.
+        $servedBatchIds = $dto->servedBatchIds();
+        $placePlan = null;
+        if (!$dto->picksFemalesIndividually() && $dto->parentServiceOrderId === null) {
+            $placePlan = $this->placeReview->settle(
+                $servedBatchIds,
+                $dto->place ?? ServicePlaceChoice::whereTheBatchIs(),
+                $dto->plannedStartDate,
+                $dto->companyId,
+                $dto->maleCaravanIds,
+                $dto->placeDecisions,
+                $dto->plannedOrderId
+            );
+            foreach (array_diff($placePlan->servedBatchIds, $servedBatchIds) as $includedId) {
+                $included = $this->batchRepository->findById($includedId)
+                    ?? throw ServiceOrderDomainException::domainError("El lote con ID {$includedId} no existe.");
+                $this->startPolicy->assertBatchCanStartService($included, $this->serviceOrderRepository->findUnclosedOrderOnBatch($includedId));
+            }
+            $this->placeReview->carryOut($placePlan, $dto->plannedStartDate, $dto->companyId, $dto->userId);
+            $servedBatchIds = $placePlan->servedBatchIds;
+        }
+
         // 2. Exposed females: every female of the served batches in natural service (the owner's
         // breeding exclusion cannot keep a cow away from bulls sharing her paddock), only eligible
         // ones in a controlled service / AI.
         $individually = $dto->picksFemalesIndividually();
         $serviceable = [];
         $excluded = [];
-        foreach ($dto->servedBatchIds() as $servedId) {
+        foreach ($servedBatchIds as $servedId) {
             array_push($serviceable, ...$this->caravanRepository->findServiceableFemaleIdsInBatch($servedId, $individually));
             array_push($excluded, ...$this->caravanRepository->findBreedingExcludedFemaleIdsInBatch($servedId));
         }
         $femaleIds = $this->startPolicy->resolveExposedFemales($individually, $serviceable, $dto->selectedFemaleCaravanIds, $excluded);
+        // Left with the bulls on purpose: exposed, so the tacto checks them too.
+        $acceptedFemaleIds = $placePlan?->acceptedFemaleIds() ?? [];
+        $femaleIds = array_values(array_unique([...$femaleIds, ...$acceptedFemaleIds]));
         // Picked one by one, she can wait for her verdict. In a natural service she shares the paddock
         // anyway: the sheet warns and the exposure is recorded. A continuation only follows its parent.
         if ($individually && $dto->parentServiceOrderId === null) {
@@ -180,7 +220,7 @@ final class StartBatchServiceOrderUseCase
             ->get();
 
         try {
-            $orderId = DB::transaction(function () use ($dto, $batch, $femaleCaravans, $maleCaravans, $sanitaryStatusByBull, $plannedSemen, $isInsemination, $maleCaravanIdsToStart): int {
+            $orderId = DB::transaction(function () use ($dto, $batch, $femaleCaravans, $maleCaravans, $sanitaryStatusByBull, $plannedSemen, $isInsemination, $maleCaravanIdsToStart, $servedBatchIds, $placePlan): int {
                 $attributes = [
                     'batch_id'              => $batch->getId(),
                     'status'                => ServiceOrderStatus::APPROVED->value,
@@ -246,13 +286,16 @@ final class StartBatchServiceOrderUseCase
                 $this->placement->place(
                     (int) $order->id,
                     $dto->companyId,
-                    $dto->servedBatchIds(),
+                    array_values(array_unique([...$servedBatchIds, ...($placePlan?->acceptedBatchIds ?? [])])),
                     $dto->plannedStartDate,
                     !$isInsemination,
                     $dto->place ?? ServicePlaceChoice::whereTheBatchIs(),
                     $dto->userId
                 );
                 $this->placement->bullsWentOut($maleCaravanIdsToStart, $dto->companyId);
+                if ($placePlan !== null) {
+                    $this->placeReview->recordAccepted($placePlan, (int) $order->id, $dto->companyId, $dto->userId);
+                }
 
                 ServiceOrderHistory::create([
                     'company_id'       => $dto->companyId,

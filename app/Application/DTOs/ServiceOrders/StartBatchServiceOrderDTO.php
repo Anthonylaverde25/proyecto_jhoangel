@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\DTOs\ServiceOrders;
 
 use App\Core\Enums\ServiceMethod;
+use App\Core\ValueObjects\Place\PlaceDecision;
 use App\Core\ValueObjects\ServicePlaceChoice;
 
 final class StartBatchServiceOrderDTO
@@ -14,6 +15,7 @@ final class StartBatchServiceOrderDTO
      * @param int[]|null $selectedFemaleCaravanIds
      * @param array<int, array{female_caravan_id: int, assigned_male_caravan_id: int}> $femaleSireAssignments
      * @param array<int, int> $plannedSemen female_caravan_id => semen item id (AI only, IA4)
+     * @param list<PlaceDecision> $placeDecisions the answer to each group of the place review (P12)
      */
     public function __construct(
         public readonly int $batchId,
@@ -40,7 +42,8 @@ final class StartBatchServiceOrderDTO
         /** Other batches served with this one: they share the bulls' place (P17). */
         public readonly array $otherServedBatchIds = [],
         /** Where the bulls go; by default, the paddock the batch is in (P18). */
-        public readonly ?ServicePlaceChoice $place = null
+        public readonly ?ServicePlaceChoice $place = null,
+        public readonly array $placeDecisions = []
     ) {
     }
 
@@ -77,7 +80,11 @@ final class StartBatchServiceOrderDTO
             acceptNotRested: (bool) ($data['accept_not_rested'] ?? false),
             employeeId: isset($data['employee_id']) ? (int) $data['employee_id'] : null,
             otherServedBatchIds: array_map('intval', (array) ($data['served_batch_ids'] ?? [])),
-            place: ServicePlaceChoice::fromInput($data['paddock_id'] ?? null, $data['unregistered_place'] ?? false)
+            place: ServicePlaceChoice::fromInput($data['paddock_id'] ?? null, $data['unregistered_place'] ?? false),
+            placeDecisions: array_values(array_map(
+                static fn (array $row): PlaceDecision => PlaceDecision::fromArray($row),
+                array_filter((array) ($data['place_decisions'] ?? []), 'is_array')
+            ))
         );
     }
 

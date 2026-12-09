@@ -40,6 +40,13 @@ class StartBatchServiceRequest extends FormRequest
             'served_batch_ids.*'            => 'integer|min:1',
             'paddock_id'                    => 'nullable|integer|min:1',
             'unregistered_place'            => 'sometimes|boolean',
+            // The answer to each group of the place review (P12): set aside, accept, move or include.
+            'place_decisions'                          => 'nullable|array',
+            'place_decisions.*.group'                  => 'required|string|max:40',
+            'place_decisions.*.action'                 => 'required|string|in:SET_ASIDE,ACCEPT,MOVE,INCLUDE,CHANGE_PLACE',
+            'place_decisions.*.destination_batch_id'   => 'nullable|integer|min:1',
+            'place_decisions.*.destination_paddock_id' => 'nullable|integer|min:1',
+            'place_decisions.*.reason'                 => 'nullable|string|max:255',
             'planned_semen'                 => 'nullable|array',
             'planned_semen.*.female_caravan_id' => 'required_with:planned_semen|integer',
             'planned_semen.*.item_id'       => 'nullable|integer',

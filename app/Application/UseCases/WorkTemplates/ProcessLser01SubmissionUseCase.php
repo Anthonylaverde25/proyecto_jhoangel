@@ -6,6 +6,8 @@ namespace App\Application\UseCases\WorkTemplates;
 
 use App\Application\DTOs\Lser01\Lser01SubmissionDTO;
 use App\Application\DTOs\ServiceOrders\StartBatchServiceOrderDTO;
+use App\Core\ValueObjects\Place\PlaceDecision;
+use App\Core\ValueObjects\Place\PlaceGroup;
 use App\Application\UseCases\Batches\StartBatchServiceOrderUseCase;
 use App\Core\Entities\BatchEntity;
 use App\Core\Entities\CaravanEntity;
@@ -131,7 +133,13 @@ final class ProcessLser01SubmissionUseCase
             serviceType: 'single',
             isControlledService: false,
             femaleSireAssignments: [],
-            observations: $this->observations($dto)
+            observations: $this->observations($dto),
+            // The sheet records a service already in the field and its excluded females were shown
+            // as warnings before confirming: they stay exposed, with an incident on the order (P12).
+            // Other batches in the paddock still stop the start. Potreros 2.8 reworks the sheet.
+            placeDecisions: $this->hasExcluded($warnings)
+                ? [new PlaceDecision("unfit:{$dto->batchId}", PlaceGroup::ACCEPT, reason: 'Anotada en la planilla LSER-01.')]
+                : []
         ));
 
         return [
@@ -242,6 +250,12 @@ final class ProcessLser01SubmissionUseCase
         }
 
         return $warnings;
+    }
+
+    /** @param array<int, array{code: string}> $warnings */
+    private function hasExcluded(array $warnings): bool
+    {
+        return in_array('BREEDING_EXCLUDED_EXPOSED', array_column($warnings, 'code'), true);
     }
 
     /**

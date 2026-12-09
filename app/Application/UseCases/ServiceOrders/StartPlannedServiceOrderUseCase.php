@@ -13,6 +13,9 @@ use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
+use App\Core\ValueObjects\ServicePlaceChoice;
+use App\Core\ValueObjects\Place\PlaceDecision;
+use App\Core\Interfaces\IServicePlaceReader;
 
 /**
  * "Iniciar" a planned order, on the day it really starts. Every rule of a new service applies again:
@@ -25,16 +28,21 @@ final class StartPlannedServiceOrderUseCase
         private readonly ICaravanRepository $caravans,
         private readonly StartBatchServiceOrderUseCase $startService,
         private readonly PendingTactoFemales $pendingTacto,
-        private readonly PostpartumRestReview $postpartumRest
+        private readonly PostpartumRestReview $postpartumRest,
+        private readonly IServicePlaceReader $placeReader
     ) {
     }
 
     /**
+     * @param ServicePlaceChoice|null $place where the bulls go out; null = the planned paddock, or
+     *                                       where the batch is when the plan named none (P8)
+     * @param list<int>|null $maleIds the bulls on the day, when the user changed the planned ones
+     * @param list<PlaceDecision> $placeDecisions the answer to each group of the place review (P12)
      * @return array{order: ServiceOrderEntity, warnings: list<string>}
      *
      * @throws ServiceOrderDomainException
      */
-    public function __invoke(int $orderId, int $companyId, int $userId, string $startDate): array
+    public function __invoke(int $orderId, int $companyId, int $userId, string $startDate, ?ServicePlaceChoice $place = null, ?array $maleIds = null, array $placeDecisions = []): array
     {
         $order = $this->orders->findById($orderId, $companyId)
             ?? throw ServiceOrderDomainException::domainError('La orden de servicio no existe.');
@@ -57,7 +65,7 @@ final class StartPlannedServiceOrderUseCase
             otherServedBatchIds: array_slice($planned, 1),
             companyId: $companyId,
             userId: $userId,
-            maleCaravanIds: $order->getServiceMethod()->needsBulls() ? $order->getMaleCaravanIds() : [],
+            maleCaravanIds: $order->getServiceMethod()->needsBulls() ? ($maleIds ?? $order->getMaleCaravanIds()) : [],
             selectedFemaleCaravanIds: $picked,
             plannedStartDate: $day,
             plannedEndDate: $order->getPlannedEndDate(),
@@ -69,7 +77,11 @@ final class StartPlannedServiceOrderUseCase
             plannedOrderId: $orderId,
             // Whoever planned it saw the postpartum rest and confirmed it then.
             acceptNotRested: true,
-            employeeId: $order->getEmployeeId()
+            employeeId: $order->getEmployeeId(),
+            place: $place ?? (($plannedPaddock = $this->placeReader->plannedPaddockOf($orderId, $companyId)) !== null
+                ? ServicePlaceChoice::paddock($plannedPaddock)
+                : ServicePlaceChoice::whereTheBatchIs()),
+            placeDecisions: $placeDecisions
         ));
 
         $warnings = $dropped > 0 ? ["{$dropped} vientre(s) planificado(s) ya no están disponibles o tienen el tacto pendiente en otra orden, y quedaron afuera."] : [];

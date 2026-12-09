@@ -15,6 +15,7 @@ use App\Models\CaravanMovement;
 use App\Models\Company;
 use App\Models\ServiceOrder;
 use App\Models\ServiceOrderFemale;
+use App\Models\ServiceOrderIncident;
 use Tests\Feature\Veterinary\VeterinaryTestCase;
 
 /**
@@ -75,16 +76,26 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
         $this->assertSame($response->json('code'), $batch->json('active_service_order.code'));
     }
 
-    public function test_natural_service_exposes_a_female_the_owner_excluded_because_she_shares_the_paddock(): void
+    public function test_a_female_the_owner_excluded_is_exposed_only_when_the_user_accepts_it(): void
     {
         $cow = $this->cow('SRV-EX-01');
         $excluded = $this->cow('SRV-EX-02');
         $excluded->update(['is_breeding_eligible' => false, 'breeding_exclusion_reason' => 'CUT_DENTITION']);
         $bull = $this->bullIn('ANTHONY-TORO-TEST-004', $this->bullPaddock);
 
-        $response = $this->start([$bull->id])->assertStatus(201);
+        // She shares the paddock with the bulls: the start waits for a decision on her (P12).
+        $refused = $this->start([$bull->id])->assertStatus(422);
+        $this->assertArrayHasKey("place_decisions.unfit:{$this->rodeo->id}", $refused->json('errors'));
+
+        $response = $this->start([$bull->id], decisions: [
+            ['group' => "unfit:{$this->rodeo->id}", 'action' => 'ACCEPT', 'reason' => 'Se vende en enero'],
+        ])->assertStatus(201);
 
         $this->assertEqualsCanonicalizing([$cow->id, $excluded->id], $response->json('female_caravan_ids'));
+        $incident = ServiceOrderIncident::where('service_order_id', $response->json('id'))->sole();
+        $this->assertSame('UNWANTED_EXPOSURE', $incident->type instanceof \BackedEnum ? $incident->type->value : $incident->type);
+        $this->assertStringContainsString('SRV-EX-02', (string) $incident->detail);
+        $this->assertStringContainsString('Se vende en enero', (string) $incident->detail);
         $this->assertDatabaseHas('service_order_males', [
             'service_order_id' => $response->json('id'),
             'male_caravan_id' => $bull->id,
@@ -304,9 +315,10 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
     /**
      * @param int[] $bullIds
      * @param int[]|null $femaleIds
+     * @param list<array<string, mixed>>|null $decisions
      * @return \Illuminate\Testing\TestResponse
      */
-    private function start(array $bullIds, ?array $femaleIds = null, string $startDate = '2026-11-01', bool $controlled = false)
+    private function start(array $bullIds, ?array $femaleIds = null, string $startDate = '2026-11-01', bool $controlled = false, ?array $decisions = null)
     {
         return $this->apiAs('POST', "/batches/{$this->rodeo->id}/start-service", array_filter([
             'male_caravan_ids' => $bullIds,
@@ -314,6 +326,7 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
             'planned_start_date' => $startDate,
             'service_type' => 'single',
             'is_controlled_service' => $controlled,
+            'place_decisions' => $decisions,
         ], fn ($value) => $value !== null));
     }
 

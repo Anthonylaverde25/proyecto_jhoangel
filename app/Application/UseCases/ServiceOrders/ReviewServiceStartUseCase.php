@@ -14,6 +14,13 @@ use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\BullServiceFitnessPolicy;
 use App\Core\Services\ServiceStartPolicy;
+use App\Application\Services\ServicePlaceReview;
+use App\Core\Entities\ServiceOrderEntity;
+use App\Core\Enums\ServiceOrderStatus;
+use App\Core\Interfaces\IPaddockRepository;
+use App\Core\Interfaces\IServicePlaceReader;
+use App\Core\ValueObjects\Place\PlaceGroup;
+use App\Core\ValueObjects\ServicePlaceChoice;
 
 /**
  * "¿Puedo largar los toros a este lote tal día?": what would stop a service from starting on the
@@ -22,8 +29,12 @@ use App\Core\Services\ServiceStartPolicy;
  *
  * Blockers: the batch cannot take a service (external, not Cría, a service running, an order not
  * closed), no empty female to serve, no fit bull free (natural service), females held by another
- * running service. Warnings: the postpartum rest, females owing a tacto elsewhere, females the
- * owner excluded, bulls admitted without a sanitary evaluation.
+ * running service, and what the place itself stops (another order, quarantine, fertile males).
+ * Warnings: the postpartum rest, females owing a tacto elsewhere, females the owner excluded (AI),
+ * bulls admitted without a sanitary evaluation.
+ *
+ * A natural service also gets the place review (P12): the groups standing where the bulls go out,
+ * each with the options the start takes. A planned order adds what changed since it was planned (P8).
  */
 final class ReviewServiceStartUseCase
 {
@@ -36,8 +47,35 @@ final class ReviewServiceStartUseCase
         private readonly ServiceStartPolicy $startPolicy,
         private readonly BullServiceFitnessPolicy $fitness,
         private readonly PendingTactoFemales $pendingTacto,
-        private readonly PostpartumRestReview $postpartumRest
+        private readonly PostpartumRestReview $postpartumRest,
+        private readonly ServicePlaceReview $placeReview,
+        private readonly IServicePlaceReader $placeReader,
+        private readonly IPaddockRepository $paddocks
     ) {
+    }
+
+    /**
+     * The review of a planned order on the day it would start: its batches, place and bulls as
+     * planned, and the differences between the plan and today (P8).
+     *
+     * @return array<string, mixed>
+     *
+     * @throws ServiceOrderDomainException when the order is not a planned one of the company
+     */
+    public function planned(int $orderId, int $companyId, string $startDate, ?ServicePlaceChoice $place = null): array
+    {
+        $order = $this->orders->findById($orderId, $companyId);
+        if ($order === null || $order->getStatus() !== ServiceOrderStatus::PLANNED) {
+            throw ServiceOrderDomainException::domainError('La orden no está planificada.');
+        }
+        $batchIds = $this->orders->servedBatchIdsOf($orderId);
+        $plannedPaddockId = $this->placeReader->plannedPaddockOf($orderId, $companyId);
+        $place ??= $plannedPaddockId !== null ? ServicePlaceChoice::paddock($plannedPaddockId) : ServicePlaceChoice::whereTheBatchIs();
+
+        $review = $this($batchIds[0], $companyId, $order->getServiceMethod(), $startDate, $order->getPlannedEndDate(), $place, array_slice($batchIds, 1), $order->getMaleCaravanIds(), $orderId);
+        $review['plan_differences'] = $this->planDifferences($order, $batchIds, $plannedPaddockId, $companyId);
+
+        return $review;
     }
 
     /**
@@ -45,8 +83,21 @@ final class ReviewServiceStartUseCase
      *
      * @throws ServiceOrderDomainException when the batch does not exist
      */
-    public function __invoke(int $batchId, int $companyId, ServiceMethod $method, string $startDate, ?string $endDate): array
-    {
+    /**
+     * @param list<int> $otherServedBatchIds
+     * @param list<int> $maleIds the bulls chosen so far: never a conflict of their own place
+     */
+    public function __invoke(
+        int $batchId,
+        int $companyId,
+        ServiceMethod $method,
+        string $startDate,
+        ?string $endDate,
+        ?ServicePlaceChoice $place = null,
+        array $otherServedBatchIds = [],
+        array $maleIds = [],
+        ?int $orderId = null
+    ): array {
         $batch = $this->batches->findById($batchId);
         if ($batch === null) {
             throw ServiceOrderDomainException::domainError("El lote con ID {$batchId} no existe.");
@@ -57,7 +108,7 @@ final class ReviewServiceStartUseCase
         $natural = $method->needsBulls();
 
         try {
-            $this->startPolicy->assertBatchCanStartService($batch, $this->orders->findUnclosedOrderOnBatch($batchId));
+            $this->startPolicy->assertBatchCanStartService($batch, $this->orders->findUnclosedOrderOnBatch($batchId, $orderId));
         } catch (ServiceOrderDomainException $e) {
             $blockers[] = ['code' => 'BATCH', 'message' => $e->getMessage()];
         }
@@ -96,7 +147,8 @@ final class ReviewServiceStartUseCase
             ];
         }
 
-        if ($excluded !== []) {
+        // In natural service the place review asks for a decision on them instead.
+        if ($excluded !== [] && !$natural) {
             $warnings[] = [
                 'code' => 'EXCLUDED_FEMALES',
                 'message' => 'Excluidas de reproducción por el dueño: ' . $this->tags($excluded) . '. '
@@ -109,8 +161,30 @@ final class ReviewServiceStartUseCase
             $warnings[] = ['code' => 'POSTPARTUM_REST', 'message' => $this->restMessage($rest)];
         }
 
+        $placeReview = null;
+        if ($natural) {
+            $read = $this->placeReview->read(
+                array_values(array_unique([$batchId, ...$otherServedBatchIds])),
+                $place ?? ServicePlaceChoice::whereTheBatchIs(),
+                $startDate,
+                $companyId,
+                $maleIds,
+                $orderId
+            );
+            foreach ($read['groups'] as $group) {
+                if ($group->severity === PlaceGroup::BLOCK) {
+                    $blockers[] = ['code' => 'PLACE', 'group' => $group->key, 'message' => $group->message];
+                }
+            }
+            $placeReview = [
+                'paddock' => $read['snapshot']->paddockId === null ? null : ['id' => $read['snapshot']->paddockId, 'name' => $read['snapshot']->paddockName],
+                'groups' => array_map(static fn (PlaceGroup $group): array => $group->toArray(), $read['groups']),
+            ];
+        }
+
         return [
             'batch' => ['id' => $batchId, 'name' => $batch->getName()],
+            'place' => $placeReview,
             'service_method' => $method->value,
             'start_date' => $startDate,
             'end_date' => $endDate,
@@ -130,6 +204,71 @@ final class ReviewServiceStartUseCase
             ],
             'postpartum_rest' => $rest,
         ];
+    }
+
+    /**
+     * What changed between the plan and today, each with the ways the user may answer it (P8).
+     *
+     * @param list<int> $batchIds
+     * @return list<array<string, mixed>>
+     */
+    private function planDifferences(ServiceOrderEntity $order, array $batchIds, ?int $plannedPaddockId, int $companyId): array
+    {
+        $differences = [];
+
+        if ($plannedPaddockId !== null) {
+            $today = $this->paddocks->openStayOf($batchIds[0], $companyId)?->paddockId;
+            if ($today !== $plannedPaddockId) {
+                $planned = $this->paddocks->findById($plannedPaddockId, $companyId)?->name ?? "#{$plannedPaddockId}";
+                $now = $today !== null ? ($this->paddocks->findById($today, $companyId)?->name ?? "#{$today}") : null;
+                $differences[] = [
+                    'code' => 'PADDOCK',
+                    'message' => $now !== null
+                        ? "El plan era hacerlo en {$planned}; el lote está en {$now}."
+                        : "El plan era hacerlo en {$planned}; el lote no está en ningún potrero cargado.",
+                    'planned' => ['id' => $plannedPaddockId, 'name' => $planned],
+                    'today' => $today === null ? null : ['id' => $today, 'name' => $now],
+                    'options' => ['STAY_WHERE_IT_IS', 'MOVE_TO_PLANNED'],
+                ];
+            }
+        }
+
+        $individually = $order->isControlledService() || $order->getServiceMethod()->picksFemalesIndividually();
+        $todayFemales = [];
+        foreach ($batchIds as $batchId) {
+            array_push($todayFemales, ...$this->caravans->findServiceableFemaleIdsInBatch($batchId, $individually));
+        }
+        $plannedHeads = count($order->getFemaleCaravanIds());
+        if (!$individually && $plannedHeads !== count($todayFemales)) {
+            $differences[] = [
+                'code' => 'HEADS',
+                'message' => 'El plan tenía ' . $this->vientres($plannedHeads) . '; hoy hay ' . $this->vientres(count($todayFemales)) . ' para servir.',
+                'planned' => $plannedHeads,
+                'today' => count($todayFemales),
+                'options' => [],
+            ];
+        }
+
+        foreach ($order->getMaleCaravanIds() as $bullId) {
+            $tag = $this->caravans->findById($bullId)?->getIdentification()->getValue() ?? "#{$bullId}";
+            try {
+                $this->fitness->assertFit($bullId, $companyId, $tag);
+            } catch (ServiceOrderDomainException $e) {
+                $differences[] = [
+                    'code' => 'BULL_NOT_FIT',
+                    'message' => "{$tag} ya no puede entrar: {$e->getMessage()}",
+                    'bull' => ['id' => $bullId, 'tag' => $tag],
+                    'options' => ['REMOVE', 'PICK_OTHER'],
+                ];
+            }
+        }
+
+        return $differences;
+    }
+
+    private function vientres(int $count): string
+    {
+        return $count === 1 ? '1 vientre' : "{$count} vientres";
     }
 
     /**

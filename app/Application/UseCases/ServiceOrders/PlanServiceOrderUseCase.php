@@ -14,6 +14,7 @@ use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
+use App\Core\Interfaces\IPaddockRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\ServiceOrderCodeGenerator;
 use App\Core\Services\ServiceStartPolicy;
@@ -34,7 +35,8 @@ final class PlanServiceOrderUseCase
         private readonly PlannedSemenGuard $plannedSemenGuard,
         private readonly PlannedBullsReview $bullsReview,
         private readonly PendingTactoFemales $pendingTacto,
-        private readonly PostpartumRestReview $postpartumRest
+        private readonly PostpartumRestReview $postpartumRest,
+        private readonly IPaddockRepository $paddocks
     ) {
     }
 
@@ -48,6 +50,14 @@ final class PlanServiceOrderUseCase
         $batch = $this->batches->findById($lot->batchId)
             ?? throw ServiceOrderDomainException::domainError("El lote con ID {$lot->batchId} no existe.");
         $this->startPolicy->assertBatchCanStartService($batch, null);
+        foreach ($lot->otherServedBatchIds as $otherId) {
+            $other = $this->batches->findById($otherId)
+                ?? throw ServiceOrderDomainException::domainError("El lote con ID {$otherId} no existe.");
+            $this->startPolicy->assertBatchCanStartService($other, null);
+        }
+        if ($lot->paddockId !== null && $this->paddocks->findById($lot->paddockId, $dto->companyId)?->isActive !== true) {
+            throw ServiceOrderDomainException::domainError('El potrero elegido no existe o está archivado.', 'PADDOCK_NOT_FOUND');
+        }
 
         $warnings = [];
         $unclosed = $this->orders->findUnclosedOrderOnBatch($lot->batchId);
@@ -90,6 +100,8 @@ final class PlanServiceOrderUseCase
             [
                 'company_id'            => $dto->companyId,
                 'batch_id'              => $lot->batchId,
+                // Only the intention (P8): starting the order compares it with where the batch is.
+                'planned_paddock_id'    => $lot->paddockId,
                 'code'                  => $this->codeGenerator->next($dto->companyId, $dto->startDate),
                 'service_type'          => $lot->serviceType,
                 'service_method'        => $dto->serviceMethod->value,
@@ -103,6 +115,7 @@ final class PlanServiceOrderUseCase
             $femaleIds,
             $maleIds,
             $plannedSemen,
+            $lot->otherServedBatchIds,
             "Servicio planificado sobre el lote '{$batch->getName()}' para el {$dto->startDate}"
         );
 

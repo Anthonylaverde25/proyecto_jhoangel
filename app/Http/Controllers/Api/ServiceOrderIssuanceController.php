@@ -9,6 +9,8 @@ use App\Application\DTOs\ServiceOrders\IssueServiceOrdersDTO;
 use App\Application\DTOs\ServiceOrders\RegisterServiceOrdersDTO;
 use App\Application\UseCases\ServiceOrders\ServiceOrderIssuanceUseCases;
 use App\Core\Enums\ServiceMethod;
+use App\Core\ValueObjects\Place\PlaceDecision;
+use App\Core\ValueObjects\ServicePlaceChoice;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Http\Controllers\Api\Concerns\ResolvesActiveCompany;
 use App\Http\Controllers\Controller;
@@ -77,25 +79,68 @@ class ServiceOrderIssuanceController extends Controller
     public function startReview(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'batch_id' => 'required|integer',
+            // A planned order is reviewed as planned (its batches, place and bulls) with what changed (P8).
+            'service_order_id' => 'sometimes|integer',
+            'batch_id' => 'required_without:service_order_id|integer',
             'start_date' => 'required|date',
             'end_date' => 'nullable|date|after_or_equal:start_date',
             'service_method' => 'sometimes|in:NATURAL,AI',
+            // Where the bulls go out and with which batches: the place review (P12).
+            'paddock_id' => 'nullable|integer',
+            'unregistered_place' => 'sometimes|boolean',
+            'served_batch_ids' => 'nullable|array',
+            'served_batch_ids.*' => 'integer',
+            'male_caravan_ids' => 'nullable|array',
+            'male_caravan_ids.*' => 'integer',
         ]);
+        $startDate = substr((string) $validated['start_date'], 0, 10);
+        $place = $request->has('paddock_id') || $request->has('unregistered_place')
+            ? ServicePlaceChoice::fromInput($validated['paddock_id'] ?? null, $validated['unregistered_place'] ?? false)
+            : null;
+
+        if (isset($validated['service_order_id'])) {
+            return response()->json($this->useCases->startReview->planned((int) $validated['service_order_id'], $this->activeCompanyId(), $startDate, $place));
+        }
 
         return response()->json(($this->useCases->startReview)(
             (int) $validated['batch_id'],
             $this->activeCompanyId(),
             ServiceMethod::from($validated['service_method'] ?? ServiceMethod::NATURAL->value),
-            substr((string) $validated['start_date'], 0, 10),
-            isset($validated['end_date']) ? substr((string) $validated['end_date'], 0, 10) : null
+            $startDate,
+            isset($validated['end_date']) ? substr((string) $validated['end_date'], 0, 10) : null,
+            $place,
+            array_map('intval', $validated['served_batch_ids'] ?? []),
+            array_map('intval', $validated['male_caravan_ids'] ?? [])
         ));
     }
 
     public function startPlanned(Request $request, int $id): JsonResponse
     {
-        $validated = $request->validate(['start_date' => 'required|date']);
-        $result = ($this->useCases->startPlanned)($id, $this->activeCompanyId(), (int) $request->user()->id, $validated['start_date']);
+        $validated = $request->validate([
+            'start_date' => 'required|date',
+            // The answers to the plan differences (P8) and to the place review (P12).
+            'paddock_id' => 'nullable|integer',
+            'unregistered_place' => 'sometimes|boolean',
+            'male_caravan_ids' => 'sometimes|array',
+            'male_caravan_ids.*' => 'integer',
+            'place_decisions' => 'nullable|array',
+            'place_decisions.*.group' => 'required|string|max:40',
+            'place_decisions.*.action' => 'required|string|in:SET_ASIDE,ACCEPT,MOVE,INCLUDE,CHANGE_PLACE',
+            'place_decisions.*.destination_batch_id' => 'nullable|integer|min:1',
+            'place_decisions.*.destination_paddock_id' => 'nullable|integer|min:1',
+            'place_decisions.*.reason' => 'nullable|string|max:255',
+        ]);
+        $result = ($this->useCases->startPlanned)(
+            $id,
+            $this->activeCompanyId(),
+            (int) $request->user()->id,
+            $validated['start_date'],
+            $request->has('paddock_id') || $request->has('unregistered_place')
+                ? ServicePlaceChoice::fromInput($validated['paddock_id'] ?? null, $validated['unregistered_place'] ?? false)
+                : null,
+            array_key_exists('male_caravan_ids', $validated) ? array_map('intval', $validated['male_caravan_ids']) : null,
+            array_map(PlaceDecision::fromArray(...), $validated['place_decisions'] ?? [])
+        );
 
         return response()->json(['order' => new ServiceOrderResource($result['order']), 'warnings' => $result['warnings']]);
     }

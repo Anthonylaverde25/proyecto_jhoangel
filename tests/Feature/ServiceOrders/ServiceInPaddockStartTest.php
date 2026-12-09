@@ -112,10 +112,14 @@ class ServiceInPaddockStartTest extends VeterinaryTestCase
 
     public function test_a_paddock_with_bulls_of_another_service_is_refused(): void
     {
-        $this->start([$this->bullInTorada('ANTHONY-TORO-TEST-004')->id], [])->assertStatus(201);
+        $this->start([$this->bullInTorada('ANTHONY-TORO-TEST-004')->id], [$this->heifers->id])->assertStatus(201);
         $before = ServiceOrderLocation::count();
+        $late = $this->batch('Vientres 3', (int) $this->cows->activity_id);
+        $this->female('L-001', $late);
 
-        $this->start([$this->bullInTorada('ANTHONY-TORO-TEST-005')->id], [], [], $this->heifers)->assertStatus(422);
+        // Another batch wants its service in the same paddock: the place review stops it (2.5).
+        $refused = $this->start([$this->bullInTorada('ANTHONY-TORO-TEST-005')->id], [], ['paddock_id' => $this->south->id], $late)->assertStatus(422);
+        $this->assertArrayHasKey('place_decisions.order', $refused->json('errors'));
         $this->assertSame($before, ServiceOrderLocation::count());
     }
 

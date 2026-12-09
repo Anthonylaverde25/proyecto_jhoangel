@@ -21,6 +21,7 @@ class ServiceOrder extends Model
     protected $fillable = [
         'company_id',
         'batch_id',
+        'planned_paddock_id',
         'parent_service_order_id',
         'code',
         'status',
@@ -55,6 +56,7 @@ class ServiceOrder extends Model
     protected $casts = [
         'company_id' => 'integer',
         'batch_id' => 'integer',
+        'planned_paddock_id' => 'integer',
         'requested_by_user_id' => 'integer',
         'employee_id' => 'integer',
         'completed_by_employee_id' => 'integer',

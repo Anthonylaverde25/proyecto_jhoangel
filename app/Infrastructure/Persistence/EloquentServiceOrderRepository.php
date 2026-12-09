@@ -259,11 +259,18 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             ->toArray();
     }
 
-    public function createPlanned(array $attributes, array $femaleIds, array $maleIds, array $plannedSemen, string $reason): int
+    public function createPlanned(array $attributes, array $femaleIds, array $maleIds, array $plannedSemen, array $otherBatchIds, string $reason): int
     {
         $order = ServiceOrder::create($attributes + ['status' => ServiceOrderStatus::PLANNED->value]);
         $companyId = (int) $order->company_id;
         $this->writeServedBatch($order, null, null);
+        foreach (array_diff(array_unique($otherBatchIds), [(int) $order->batch_id]) as $otherId) {
+            ServiceOrderBatch::withoutGlobalScopes()->create([
+                'company_id' => $companyId,
+                'service_order_id' => $order->id,
+                'batch_id' => (int) $otherId,
+            ]);
+        }
 
         foreach ($femaleIds as $femaleId) {
             ServiceOrderFemale::create([

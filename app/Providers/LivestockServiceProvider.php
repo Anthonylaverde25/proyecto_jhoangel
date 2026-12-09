@@ -131,6 +131,7 @@ final class LivestockServiceProvider extends ServiceProvider
         IPaternityRepository::class => EloquentPaternityRepository::class,
         \App\Core\Interfaces\IPaddockRepository::class => \App\Infrastructure\Persistence\EloquentPaddockRepository::class,
         \App\Core\Interfaces\IServiceOrderPlaceRepository::class => \App\Infrastructure\Persistence\EloquentServiceOrderPlaceRepository::class,
+        \App\Core\Interfaces\IServicePlaceReader::class => \App\Infrastructure\Persistence\EloquentServicePlaceReader::class,
         IPartnerRepository::class => EloquentPartnerRepository::class,
         IExitOrderRepository::class => EloquentExitOrderRepository::class,
         IExitedAnimalReader::class => EloquentExitedAnimalReader::class,
