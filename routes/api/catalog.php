@@ -27,6 +27,9 @@ Route::middleware('permission:settings.livestock.write')->group(function (): voi
 
 // Paddocks and pens of the company: reading is open (selectors); the catalog is Configuración → Hacienda.
 Route::get('/paddocks', [PaddockController::class, 'index']);
+// Read before confirming a sale, a death, a transfer, a weaning or a reception: open to the screens
+// that move animals, each guarded by its own permission when it writes.
+Route::post('/paddocks/movement-forecast', [PaddockController::class, 'movementForecast']);
 Route::middleware('permission:settings.livestock.write')->group(function (): void {
     Route::post('/paddocks', [PaddockController::class, 'store']);
     Route::patch('/paddocks/{id}', [PaddockController::class, 'update'])->whereNumber('id');

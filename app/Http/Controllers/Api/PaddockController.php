@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Application\Services\AiClientWriteJournal;
+use App\Application\Services\AiWriteSubjects;
+use App\Application\Services\BatchEmptyingForecast;
 use App\Application\UseCases\Paddocks\PaddockUseCases;
 use App\Core\Entities\BatchPaddockStayEntity;
 use App\Core\Entities\PaddockEntity;
+use App\Core\Enums\AiWriteAction;
 use App\Core\Enums\PaddockStaySource;
 use App\Core\ValueObjects\PaddockBatch;
 use App\Core\ValueObjects\PaddockMovePreview;
@@ -14,6 +18,7 @@ use App\Core\ValueObjects\PaddockOccupancy;
 use App\Http\Controllers\Api\Concerns\ResolvesActiveCompany;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Paddocks\MoveBatchToPaddockRequest;
+use App\Http\Requests\Paddocks\PaddockMovementForecastRequest;
 use App\Http\Requests\Paddocks\RotatePaddockRequest;
 use App\Http\Requests\Paddocks\SetPaddockActiveRequest;
 use App\Http\Requests\Paddocks\StorePaddockRequest;
@@ -21,6 +26,7 @@ use App\Http\Resources\PaddockMovePreviewResource;
 use App\Http\Resources\PaddockOccupancyResource;
 use App\Http\Resources\PaddockResource;
 use App\Http\Resources\PaddockStayResource;
+use App\Http\Support\AiClientOriginResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -34,6 +40,8 @@ class PaddockController extends Controller
 
     public function __construct(
         private readonly PaddockUseCases $paddocks,
+        private readonly AiClientWriteJournal $journal,
+        private readonly AiClientOriginResolver $origins,
     ) {
     }
 
@@ -90,6 +98,14 @@ class PaddockController extends Controller
         ]);
     }
 
+    /** Which batch a movement leaves empty and which destination is in no paddock (P7). */
+    public function movementForecast(PaddockMovementForecastRequest $request, BatchEmptyingForecast $forecast): JsonResponse
+    {
+        $result = $forecast($request->ids('caravan_ids'), $request->ids('destination_batch_ids'), $this->activeCompanyId());
+
+        return response()->json(['notices' => $result->notices, 'prompts' => $result->prompts]);
+    }
+
     public function paddockHistory(Request $request, int $id): JsonResponse
     {
         return $this->stays($request, ($this->paddocks->paddockHistory)($id, $this->activeCompanyId()));
@@ -109,16 +125,26 @@ class PaddockController extends Controller
 
     public function move(MoveBatchToPaddockRequest $request, int $id): JsonResponse
     {
-        $move = ($this->paddocks->move)($id, $request->paddockId(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request));
+        $move = ($this->paddocks->move)($id, $request->paddockId(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request), $request->source());
 
         return response()->json((new PaddockMovePreviewResource($move))->toArray($request));
     }
 
+    /** An AI channel moves a batch: `dry_run` is its review step, the write is journaled with its channel. */
     public function aiMove(MoveBatchToPaddockRequest $request, int $id): JsonResponse
     {
-        $move = ($this->paddocks->move)($id, $request->paddockId(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request), PaddockStaySource::AI);
+        $date = (string) $request->validated('date');
+        $companyId = $this->activeCompanyId();
+        $moves = $request->dryRun()
+            ? [($this->paddocks->previewMove)($id, $request->paddockId(), $date, $companyId)]
+            : $this->journal->within(
+                $this->origins->resolve($request),
+                AiWriteAction::PADDOCK_MOVE,
+                fn (): array => [($this->paddocks->move)($id, $request->paddockId(), $date, $companyId, $this->userId($request), PaddockStaySource::AI)],
+                AiWriteSubjects::paddockMoves(...),
+            );
 
-        return response()->json((new PaddockMovePreviewResource($move))->toArray($request));
+        return $this->moves($request, $moves, $request->dryRun() ? 200 : 201);
     }
 
     public function previewRotation(RotatePaddockRequest $request, int $id): JsonResponse
@@ -135,11 +161,22 @@ class PaddockController extends Controller
         return $this->moves($request, $moves);
     }
 
+    /** An AI channel rotates a paddock: same review step and journal as aiMove. */
     public function aiRotate(RotatePaddockRequest $request, int $id): JsonResponse
     {
-        $moves = ($this->paddocks->rotate)($id, (int) $request->validated('to_paddock_id'), $request->batchIds(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request), PaddockStaySource::AI);
+        $to = (int) $request->validated('to_paddock_id');
+        $date = (string) $request->validated('date');
+        $companyId = $this->activeCompanyId();
+        $moves = $request->dryRun()
+            ? ($this->paddocks->previewRotation)($id, $to, $request->batchIds(), $date, $companyId)
+            : $this->journal->within(
+                $this->origins->resolve($request),
+                AiWriteAction::PADDOCK_ROTATE,
+                fn (): array => ($this->paddocks->rotate)($id, $to, $request->batchIds(), $date, $companyId, $this->userId($request), PaddockStaySource::AI),
+                AiWriteSubjects::paddockMoves(...),
+            );
 
-        return $this->moves($request, $moves);
+        return $this->moves($request, $moves, $request->dryRun() ? 200 : 201);
     }
 
     /** @param list<BatchPaddockStayEntity> $stays */
@@ -149,9 +186,9 @@ class PaddockController extends Controller
     }
 
     /** @param list<PaddockMovePreview> $moves */
-    private function moves(Request $request, array $moves): JsonResponse
+    private function moves(Request $request, array $moves, int $status = 200): JsonResponse
     {
-        return response()->json(['moves' => array_map(fn (PaddockMovePreview $m) => (new PaddockMovePreviewResource($m))->toArray($request), $moves)]);
+        return response()->json(['moves' => array_map(fn (PaddockMovePreview $m) => (new PaddockMovePreviewResource($m))->toArray($request), $moves)], $status);
     }
 
     private function userId(Request $request): ?int

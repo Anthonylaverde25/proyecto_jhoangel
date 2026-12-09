@@ -74,6 +74,10 @@ class PaddockMoveTest extends PaddockTestCase
         $external = $this->batch('Remate 14', 'OPERATIONAL', 'RECRIA', $this->externalFarm()->id);
         $this->api('POST', "/batches/{$external->id}/paddock-move", ['paddock_id' => $sur->id, 'date' => now()->toDateString()])
             ->assertStatus(422)->assertJsonValidationErrors(['batch_id']);
+        // The death batch holds animals that are gone: it is not a system batch, and still grazes nowhere.
+        $deaths = $this->batch('Lote de Muertes', 'INTERNAL_DEATH', 'INTERNAL');
+        $this->api('POST', "/batches/{$deaths->id}/paddock-move", ['paddock_id' => $sur->id, 'date' => now()->toDateString()])
+            ->assertStatus(422)->assertJsonValidationErrors(['batch_id']);
     }
 
     public function test_a_batch_cannot_leave_a_paddock_before_the_day_it_left_the_last_one(): void
@@ -138,7 +142,10 @@ class PaddockMoveTest extends PaddockTestCase
         $sur = $this->paddock('Sur');
         $this->paddock('Este');
         $batch = $this->batch('Vientres 1');
-        $this->batch('Recría hembras', 'OPERATIONAL', 'RECRIA');
+        $this->animal('RX-901', $batch);
+        $this->animal('RX-902', $this->batch('Recría hembras', 'OPERATIONAL', 'RECRIA'), 'VAQUILLONA');
+        $this->batch('Vacío', 'OPERATIONAL', 'RECRIA');
+        $this->animal('RX-903', $this->batch('Lote de Muertes', 'INTERNAL_DEATH', 'INTERNAL'));
         $this->batch('Remate 14', 'OPERATIONAL', 'RECRIA', $this->externalFarm()->id);
         $this->api('POST', "/batches/{$batch->id}/paddock-move", ['paddock_id' => $sur->id, 'date' => now()->subDays(30)->toDateString()])->assertOk();
         $this->api('POST', "/batches/{$batch->id}/paddock-move", ['paddock_id' => null, 'date' => now()->subDays(7)->toDateString()])->assertOk();
@@ -153,6 +160,9 @@ class PaddockMoveTest extends PaddockTestCase
         $this->assertContains('Vientres 1', $without);
         $this->assertContains('Recría hembras', $without);
         $this->assertNotContains('Remate 14', $without);
+        // Nothing to graze: an empty batch, and the animals of the death batch.
+        $this->assertNotContains('Vacío', $without);
+        $this->assertNotContains('Lote de Muertes', $without);
 
         $none = array_column($this->api('GET', '/batches?paddock_id=none')->assertOk()->json(), 'name');
         $this->assertContains('Vientres 1', $none);

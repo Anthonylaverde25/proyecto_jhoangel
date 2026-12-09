@@ -11,6 +11,7 @@ use App\Core\Enums\PaddockStayExitSource;
 use App\Core\Enums\PaddockStaySource;
 use App\Core\Interfaces\IPaddockRepository;
 use App\Core\ValueObjects\PaddockBatch;
+use App\Core\ValueObjects\TerminalBatchTypes;
 use App\Core\ValueObjects\PaddockOccupant;
 use App\Models\BatchPaddockStay;
 use App\Models\Paddock;
@@ -110,6 +111,7 @@ class EloquentPaddockRepository implements IPaddockRepository
             ->whereNull('batches.farm_id')
             ->where('batches.is_active', true)
             ->where(fn ($q) => $q->where('batches.is_system', false)->orWhere('batch_types.code', PaddockBatch::QUARANTINE))
+            ->where(fn ($q) => $q->whereNull('batch_types.code')->orWhereNotIn('batch_types.code', TerminalBatchTypes::ALL))
             ->whereNotExists(function ($q) {
                 $q->selectRaw('1')->from('batch_paddock_stays as bps')->whereColumn('bps.batch_id', 'batches.id')->whereNull('bps.left_on');
             })
@@ -117,6 +119,38 @@ class EloquentPaddockRepository implements IPaddockRepository
             ->get()
             ->map(fn (object $row) => $this->toPaddockBatch($row))
             ->all();
+    }
+
+    public function caravanCount(int $batchId): int
+    {
+        return DB::table('caravans')->where('batch_id', $batchId)->count();
+    }
+
+    public function sourceBatchesOf(array $caravanIds, int $companyId): array
+    {
+        if ($caravanIds === []) {
+            return [];
+        }
+
+        $leaving = DB::table('caravans')
+            ->where('company_id', $companyId)
+            ->whereIn('id', $caravanIds)
+            ->whereNotNull('batch_id')
+            ->groupBy('batch_id')
+            ->selectRaw('batch_id, COUNT(*) as leaving')
+            ->pluck('leaving', 'batch_id');
+
+        $totals = DB::table('caravans')
+            ->whereIn('batch_id', $leaving->keys()->all())
+            ->groupBy('batch_id')
+            ->selectRaw('batch_id, COUNT(*) as total')
+            ->pluck('total', 'batch_id');
+
+        return $leaving->map(fn ($count, $batchId) => [
+            'batch_id' => (int) $batchId,
+            'leaving' => (int) $count,
+            'total' => (int) ($totals[$batchId] ?? 0),
+        ])->values()->all();
     }
 
     public function openStayOf(int $batchId, int $companyId): ?BatchPaddockStayEntity

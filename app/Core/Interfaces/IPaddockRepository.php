@@ -41,6 +41,17 @@ interface IPaddockRepository
     /** Own active batches that could be in a paddock and are in none. @return list<PaddockBatch> */
     public function batchesWithoutPaddock(int $companyId): array;
 
+    /** How many caravans the batch holds now. */
+    public function caravanCount(int $batchId): int;
+
+    /**
+     * The batches the given caravans are in, with how many of them each holds and how many it holds in all.
+     *
+     * @param list<int> $caravanIds
+     * @return list<array{batch_id: int, leaving: int, total: int}>
+     */
+    public function sourceBatchesOf(array $caravanIds, int $companyId): array;
+
     /** The batch's current stay, if it is in a paddock. */
     public function openStayOf(int $batchId, int $companyId): ?BatchPaddockStayEntity;
 

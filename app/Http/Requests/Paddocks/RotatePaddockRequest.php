@@ -22,6 +22,8 @@ class RotatePaddockRequest extends FormRequest
             'batch_ids' => ['nullable', 'array'],
             'batch_ids.*' => ['integer'],
             'date' => ['required', 'date_format:Y-m-d'],
+            // AI channels: answers what the move would do and writes nothing (the review step).
+            'dry_run' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -41,5 +43,10 @@ class RotatePaddockRequest extends FormRequest
         $ids = $this->validated('batch_ids');
 
         return $ids === null ? null : array_values(array_map('intval', $ids));
+    }
+
+    public function dryRun(): bool
+    {
+        return $this->boolean('dry_run');
     }
 }

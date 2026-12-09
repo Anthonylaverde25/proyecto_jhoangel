@@ -117,7 +117,7 @@ abstract class PaddockTestCase extends TestCase
 
     protected function animal(string $tag, Batch $batch, string $category = 'VACA', string $sex = 'H'): Caravan
     {
-        return Caravan::create([
+        $caravan = Caravan::create([
             'company_id' => $this->company->id,
             'identification' => $tag,
             'sex' => $sex,
@@ -125,5 +125,9 @@ abstract class PaddockTestCase extends TestCase
             'batch_id' => $batch->id,
             'category_id' => AnimalCategory::where('code', $category)->value('id'),
         ]);
+        // The batch head count the app keeps up to date on every movement.
+        $batch->update(['caravans_count' => Caravan::where('batch_id', $batch->id)->count()]);
+
+        return $caravan;
     }
 }

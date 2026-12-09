@@ -152,6 +152,7 @@ final class LivestockServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->scoped(\App\Application\Services\EmptiedBatchPaddockCloser::class);
         // One per request: what moved replacement heifers to Invernada, read by ConfirmReplacementRelease.
         $this->app->scoped(\App\Application\Services\ReplacementReleaseLog::class);
     }
@@ -159,6 +160,7 @@ final class LivestockServiceProvider extends ServiceProvider
     public function boot(): void
     {
         CaravanMovement::observe(CaravanMovementServiceExposureObserver::class);
+        CaravanMovement::observe(\App\Infrastructure\Observers\CaravanMovementPaddockStayObserver::class);
         Caravan::observe(CaravanBatchAssignmentObserver::class);
     }
 }

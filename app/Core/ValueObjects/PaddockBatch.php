@@ -29,9 +29,14 @@ final readonly class PaddockBatch
         return $this->typeCode === self::QUARANTINE;
     }
 
-    /** Own, live animals: system batches (deaths, exits, transit) never occupy a paddock, quarantine does. */
+    /**
+     * Own, live animals. The death and exit batches hold animals that are gone, and system batches
+     * (transit) are not on the field: none of them occupies a paddock. Quarantine does.
+     */
     public function canOccupyAPaddock(): bool
     {
-        return !$this->isExternal && (!$this->isSystem || $this->isQuarantine());
+        return !$this->isExternal
+            && !TerminalBatchTypes::contains($this->typeCode)
+            && (!$this->isSystem || $this->isQuarantine());
     }
 }

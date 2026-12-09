@@ -37,7 +37,11 @@ final class GetPaddockOccupancyUseCase
 
         return [
             'paddocks' => $rows,
-            'without_paddock' => $this->paddocks->batchesWithoutPaddock($companyId),
+            // An empty batch has nothing to graze: it is not "a batch without a paddock".
+            'without_paddock' => array_values(array_filter(
+                $this->paddocks->batchesWithoutPaddock($companyId),
+                static fn ($batch): bool => $batch->heads > 0,
+            )),
         ];
     }
 }

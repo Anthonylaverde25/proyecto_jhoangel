@@ -145,6 +145,9 @@ Route::middleware('permission:herd.batches.write')->group(function (): void {
     Route::post('/batches/{id}/paddock-move', [PaddockController::class, 'move'])->whereNumber('id');
     Route::post('/paddocks/{id}/rotate/preview', [PaddockController::class, 'previewRotation'])->whereNumber('id');
     Route::post('/paddocks/{id}/rotate', [PaddockController::class, 'rotate'])->whereNumber('id');
+    // The same moves from an AI client (see RestrictMcpTokenScope): `dry_run` is the review step.
+    Route::post('/batches/{id}/ai-paddock-move', [PaddockController::class, 'aiMove'])->whereNumber('id');
+    Route::post('/paddocks/{id}/ai-rotate', [PaddockController::class, 'aiRotate'])->whereNumber('id');
 });
 
 // ─── Pesadas (herd.weighings) ────────────────────────────────────────────────

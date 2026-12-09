@@ -25,6 +25,8 @@ enum AiWriteAction: string
     case ABORTION_RECORD = 'abortion.record';
     case WEANING_REGISTER = 'weaning.register';
     case WEANING_EXECUTE = 'weaning.execute';
+    case PADDOCK_MOVE = 'paddock.move';
+    case PADDOCK_ROTATE = 'paddock.rotate';
 
     public function label(): string
     {
@@ -47,6 +49,8 @@ enum AiWriteAction: string
             self::ABORTION_RECORD => 'Aborto',
             self::WEANING_REGISTER => 'Destete',
             self::WEANING_EXECUTE => 'Destete con orden',
+            self::PADDOCK_MOVE => 'Cambio de potrero',
+            self::PADDOCK_ROTATE => 'Rotación de potrero',
         };
     }
 }

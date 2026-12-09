@@ -15,6 +15,7 @@ final readonly class AiWriteSubject
     public const SERVICE_ORDER = 'service_order';
     public const ENTRY_ORDER = 'entry_order';
     public const TASK = 'task';
+    public const BATCH = 'batch';
 
     /** @param array<string, mixed> $details */
     public function __construct(

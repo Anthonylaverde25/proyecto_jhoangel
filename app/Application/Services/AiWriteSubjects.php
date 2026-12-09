@@ -15,6 +15,7 @@ use App\Core\Entities\TaskEntity;
 use App\Core\Entities\TransferOrderEntity;
 use App\Core\Enums\FemaleReproductiveVerdict;
 use App\Core\ValueObjects\AiWriteSubject;
+use App\Core\ValueObjects\PaddockMovePreview;
 
 /**
  * Turns the result of each AI write into the records it touched, with the line a person reads in
@@ -354,6 +355,29 @@ final class AiWriteSubjects
     private static function kg(float $weight): string
     {
         return rtrim(rtrim(number_format($weight, 2, ',', '.'), '0'), ',');
+    }
+
+    /**
+     * One line per batch that changed paddock: "Potrero Sur → Potrero Norte el 08/12/2026".
+     *
+     * @param list<PaddockMovePreview> $moves
+     *
+     * @return list<AiWriteSubject>
+     */
+    public static function paddockMoves(array $moves): array
+    {
+        return array_map(static function (PaddockMovePreview $move): AiWriteSubject {
+            $from = $move->from?->paddockName ?? 'sin potrero';
+            $to = $move->to?->name ?? 'sin potrero';
+
+            return new AiWriteSubject(
+                AiWriteSubject::BATCH,
+                $move->batch->id,
+                $move->batch->name,
+                sprintf('%s → %s el %s', $from, $to, self::day($move->date)),
+                ['from_paddock' => $move->from?->paddockName, 'to_paddock' => $move->to?->name, 'date' => $move->date, 'heads' => $move->batch->heads],
+            );
+        }, $moves);
     }
 
     private static function day(string $date): string
