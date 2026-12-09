@@ -103,6 +103,17 @@ class BatchMapper
             ]);
         }
 
+        if ($model->relationLoaded('currentStay')) {
+            $stay = $model->currentStay;
+            $paddock = $stay?->paddock;
+            $entity->setCurrentPaddock($paddock === null ? null : [
+                'id' => (int) $paddock->id,
+                'name' => (string) $paddock->name,
+                'kind' => (string) $paddock->kind,
+                'since' => $stay->entered_on->format('Y-m-d'),
+            ]);
+        }
+
         if ($model->relationLoaded('unclosedServiceOrder')) {
             $order = $model->unclosedServiceOrder;
             $entity->setUnclosedServiceOrder($order === null ? null : [

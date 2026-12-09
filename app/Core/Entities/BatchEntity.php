@@ -183,6 +183,33 @@ final class BatchEntity
     }
 
     /**
+     * The paddock the batch is in today, when the repository read it (null = in none).
+     *
+     * @var array{id: int, name: string, kind: string, since: string}|null
+     */
+    private ?array $currentPaddock = null;
+
+    private bool $currentPaddockLoaded = false;
+
+    /** @param array{id: int, name: string, kind: string, since: string}|null $paddock */
+    public function setCurrentPaddock(?array $paddock): void
+    {
+        $this->currentPaddock = $paddock;
+        $this->currentPaddockLoaded = true;
+    }
+
+    /** @return array{id: int, name: string, kind: string, since: string}|null */
+    public function getCurrentPaddock(): ?array
+    {
+        return $this->currentPaddock;
+    }
+
+    public function isCurrentPaddockLoaded(): bool
+    {
+        return $this->currentPaddockLoaded;
+    }
+
+    /**
      * The order that keeps the batch from starting another, when the repository read it.
      *
      * @var array{id: int, code: string, status: string}|null

@@ -17,12 +17,12 @@ final class ListBatchesUseCase
     /**
      * @return BatchEntity[]
      */
-    public function __invoke(?int $farmId = null, ?string $batchType = null, ?string $scope = null): array
+    public function __invoke(?int $farmId = null, ?string $batchType = null, ?string $scope = null, ?string $paddock = null): array
     {
         if ($farmId !== null) {
             return $this->repository->findByFarmId($farmId, $batchType);
         }
-        return $this->repository->findAll($batchType, $scope);
+        return $this->repository->findAll($batchType, $scope, $paddock);
     }
 }
 

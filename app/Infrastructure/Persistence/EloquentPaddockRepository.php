@@ -10,9 +10,13 @@ use App\Core\Entities\PaddockEntity;
 use App\Core\Enums\PaddockStayExitSource;
 use App\Core\Enums\PaddockStaySource;
 use App\Core\Interfaces\IPaddockRepository;
+use App\Core\ValueObjects\PaddockBatch;
+use App\Core\ValueObjects\PaddockOccupant;
 use App\Models\BatchPaddockStay;
 use App\Models\Paddock;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Every query filters by company explicitly: moves also run from observers and jobs, without a
@@ -55,7 +59,8 @@ class EloquentPaddockRepository implements IPaddockRepository
 
     public function nameTaken(int $companyId, string $name, ?int $exceptId = null): bool
     {
-        return $this->paddocks($companyId)->where('name', $name)
+        // "Sur" and "sur" are the same paddock, whatever the engine's collation.
+        return $this->paddocks($companyId)->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
             ->when($exceptId !== null, fn (Builder $q) => $q->where('id', '!=', $exceptId))->exists();
     }
 
@@ -63,6 +68,55 @@ class EloquentPaddockRepository implements IPaddockRepository
     {
         return $this->paddocks($companyId)->where('code', $code)
             ->when($exceptId !== null, fn (Builder $q) => $q->where('id', '!=', $exceptId))->exists();
+    }
+
+    public function findBatch(int $batchId, int $companyId): ?PaddockBatch
+    {
+        $row = $this->batchRows($companyId)->where('batches.id', $batchId)->first();
+
+        return $row ? $this->toPaddockBatch($row) : null;
+    }
+
+    public function batchesIn(int $paddockId, int $companyId): array
+    {
+        return $this->batchRows($companyId)
+            ->join('batch_paddock_stays as bps', function ($join) use ($paddockId) {
+                $join->on('bps.batch_id', '=', 'batches.id')->whereNull('bps.left_on')->where('bps.paddock_id', '=', $paddockId);
+            })
+            ->orderBy('bps.entered_on')
+            ->orderBy('batches.name')
+            ->get()
+            ->map(fn (object $row) => $this->toPaddockBatch($row))
+            ->all();
+    }
+
+    public function occupants(int $companyId): array
+    {
+        return $this->batchRows($companyId)
+            ->join('batch_paddock_stays as bps', function ($join) {
+                $join->on('bps.batch_id', '=', 'batches.id')->whereNull('bps.left_on');
+            })
+            ->addSelect(['bps.paddock_id', 'bps.entered_on'])
+            ->orderBy('bps.entered_on')
+            ->orderBy('batches.name')
+            ->get()
+            ->map(fn (object $row) => new PaddockOccupant((int) $row->paddock_id, substr((string) $row->entered_on, 0, 10), $this->toPaddockBatch($row)))
+            ->all();
+    }
+
+    public function batchesWithoutPaddock(int $companyId): array
+    {
+        return $this->batchRows($companyId)
+            ->whereNull('batches.farm_id')
+            ->where('batches.is_active', true)
+            ->where(fn ($q) => $q->where('batches.is_system', false)->orWhere('batch_types.code', PaddockBatch::QUARANTINE))
+            ->whereNotExists(function ($q) {
+                $q->selectRaw('1')->from('batch_paddock_stays as bps')->whereColumn('bps.batch_id', 'batches.id')->whereNull('bps.left_on');
+            })
+            ->orderBy('batches.name')
+            ->get()
+            ->map(fn (object $row) => $this->toPaddockBatch($row))
+            ->all();
     }
 
     public function openStayOf(int $batchId, int $companyId): ?BatchPaddockStayEntity
@@ -140,6 +194,32 @@ class EloquentPaddockRepository implements IPaddockRepository
     public function reopenStay(int $stayId, int $companyId): void
     {
         $this->stays($companyId)->whereKey($stayId)->update(['left_on' => null, 'exit_source' => null]);
+    }
+
+    private function batchRows(int $companyId): QueryBuilder
+    {
+        return DB::table('batches')
+            ->leftJoin('batch_types', 'batch_types.id', '=', 'batches.batch_type_id')
+            ->where('batches.company_id', $companyId)
+            ->select([
+                'batches.id', 'batches.name', 'batches.is_active', 'batches.is_system', 'batches.farm_id',
+                'batches.is_confined', 'batches.caravans_count', 'batches.total_weight', 'batch_types.code as type_code',
+            ]);
+    }
+
+    private function toPaddockBatch(object $row): PaddockBatch
+    {
+        return new PaddockBatch(
+            id: (int) $row->id,
+            name: (string) $row->name,
+            typeCode: $row->type_code !== null ? (string) $row->type_code : null,
+            isActive: (bool) $row->is_active,
+            isSystem: (bool) $row->is_system,
+            isExternal: $row->farm_id !== null,
+            isConfined: $row->is_confined !== null ? (bool) $row->is_confined : null,
+            heads: (int) ($row->caravans_count ?? 0),
+            totalKg: $row->total_weight !== null ? (float) $row->total_weight : null,
+        );
     }
 
     private function paddocks(int $companyId): Builder

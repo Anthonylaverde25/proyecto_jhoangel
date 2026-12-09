@@ -58,7 +58,8 @@ class BatchController extends Controller
         $farmId = $request->query('farm_id') ? (int) $request->query('farm_id') : null;
         $batchType = $request->query('batch_type') ? (string) $request->query('batch_type') : null;
         $scope = $request->query('scope') ? (string) $request->query('scope') : null;
-        $entities = ($this->batch->list)($farmId, $batchType, $scope);
+        $paddock = $request->query('paddock_id') !== null ? (string) $request->query('paddock_id') : null;
+        $entities = ($this->batch->list)($farmId, $batchType, $scope, $paddock);
 
         // The external batches born from an entry order show it ("En espera de DTE", 38/40),
         // read in one query for the whole list.
@@ -105,7 +106,7 @@ class BatchController extends Controller
         }
 
         try {
-            $dto = CreateBatchDTO::fromArray($validated);
+            $dto = CreateBatchDTO::fromArray([...$validated, 'user_id' => $request->user()?->id]);
             $entity = ($this->batch->create)($dto);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Unexpected error in batch creation execution', [

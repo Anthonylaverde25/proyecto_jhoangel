@@ -1,0 +1,107 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Core\Services;
+
+use App\Core\Entities\BatchPaddockStayEntity;
+use App\Core\Entities\PaddockEntity;
+use App\Core\Enums\PaddockKind;
+use App\Core\Exceptions\PaddockException;
+use App\Core\ValueObjects\PaddockBatch;
+use App\Core\ValueObjects\PaddockMovePreview;
+
+/**
+ * The rules of moving a batch between paddocks (Fase 1). A move records a fact, so co-occupation
+ * never stops it: it is shown, and the cases worth a second look become warnings. What does stop it
+ * is data that cannot be true: a batch that occupies no place, a date in the future or before the
+ * batch entered where it is.
+ */
+final class PaddockMovePolicy
+{
+    /**
+     * @param list<PaddockBatch> $occupants batches in the target paddock today (the moving one excluded)
+     */
+    public function preview(
+        PaddockBatch $batch,
+        ?BatchPaddockStayEntity $current,
+        ?BatchPaddockStayEntity $last,
+        ?PaddockEntity $target,
+        array $occupants,
+        string $date,
+        string $today,
+    ): PaddockMovePreview {
+        $this->assertBatchCanMove($batch);
+        $this->assertDate($date, $today, $current, $last);
+
+        if ($target === null) {
+            if ($current === null) {
+                throw PaddockException::on('paddock_id', "{$batch->name} no está en ningún potrero.");
+            }
+
+            return new PaddockMovePreview($batch, $current, null, $date, [], []);
+        }
+
+        if (!$target->isActive) {
+            throw PaddockException::on('paddock_id', "{$target->name} está archivado: activalo para usarlo.");
+        }
+        if ($current !== null && $current->paddockId === $target->id) {
+            throw PaddockException::on('paddock_id', "{$batch->name} ya está en {$target->name}.");
+        }
+
+        return new PaddockMovePreview($batch, $current, $target, $date, $occupants, $this->warnings($batch, $target, $occupants));
+    }
+
+    private function assertBatchCanMove(PaddockBatch $batch): void
+    {
+        if ($batch->isExternal) {
+            throw PaddockException::on('batch_id', "{$batch->name} es un lote externo: recibe potrero cuando sus animales entran a un lote propio.");
+        }
+        if (!$batch->canOccupyAPaddock()) {
+            throw PaddockException::on('batch_id', "{$batch->name} es un lote del sistema y no ocupa un lugar físico.");
+        }
+        if (!$batch->isActive) {
+            throw PaddockException::on('batch_id', "{$batch->name} está inactivo.");
+        }
+    }
+
+    private function assertDate(string $date, string $today, ?BatchPaddockStayEntity $current, ?BatchPaddockStayEntity $last): void
+    {
+        if ($date > $today) {
+            throw PaddockException::on('date', 'La fecha no puede ser futura: registrá el movimiento cuando ocurra.');
+        }
+        if ($current !== null) {
+            $current->assertCanCloseOn($date);
+
+            return;
+        }
+        if ($last !== null && $last->leftOn !== null && $date < $last->leftOn) {
+            $left = \DateTimeImmutable::createFromFormat('Y-m-d', $last->leftOn)?->format('d/m/Y') ?? $last->leftOn;
+            $paddock = $last->paddockName ?? 'su último potrero';
+            throw PaddockException::on('date', "La fecha no puede ser anterior al {$left}, cuando el lote salió de {$paddock}.");
+        }
+    }
+
+    /**
+     * @param list<PaddockBatch> $occupants
+     * @return list<string>
+     */
+    private function warnings(PaddockBatch $batch, PaddockEntity $target, array $occupants): array
+    {
+        $warnings = [];
+
+        $quarantined = array_values(array_filter($occupants, fn (PaddockBatch $b) => $b->isQuarantine()));
+        if ($quarantined !== []) {
+            $names = implode(', ', array_map(fn (PaddockBatch $b) => $b->name, $quarantined));
+            $warnings[] = "{$target->name} tiene un lote en cuarentena ({$names}): {$batch->name} rompería su aislamiento.";
+        } elseif ($batch->isQuarantine() && $occupants !== []) {
+            $warnings[] = "{$batch->name} está en cuarentena y {$target->name} ya tiene otros lotes: no quedaría aislado.";
+        }
+
+        if ($target->kind === PaddockKind::PEN && $batch->isConfined === false) {
+            $warnings[] = "{$target->name} es un corral y {$batch->name} es un lote a pasto: sigue a pasto, el encierre no cambia su sistema de manejo.";
+        }
+
+        return $warnings;
+    }
+}

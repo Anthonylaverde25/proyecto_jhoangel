@@ -1,0 +1,42 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Resources;
+
+use App\Core\ValueObjects\PaddockOccupancy;
+use App\Core\ValueObjects\PaddockOccupant;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/** A paddock today. @property-read PaddockOccupancy $resource */
+class PaddockOccupancyResource extends JsonResource
+{
+    /** @return array<string, mixed> */
+    public function toArray(Request $request): array
+    {
+        $o = $this->resource;
+        $since = $o->occupiedSince();
+
+        return [
+            ...(new PaddockResource($o->paddock))->toArray($request),
+            'is_occupied' => $o->isOccupied(),
+            'occupied_since' => $since,
+            'days_occupied' => PaddockDays::since($since),
+            'last_left_on' => $o->isOccupied() ? null : $o->lastLeftOn,
+            'days_resting' => $o->isOccupied() ? null : PaddockDays::since($o->lastLeftOn),
+            'heads' => $o->heads(),
+            'total_kg' => $o->totalKg(),
+            'heads_per_ha' => $o->headsPerHa(),
+            'batches' => array_map(fn (PaddockOccupant $occupant) => [
+                'id' => $occupant->batch->id,
+                'name' => $occupant->batch->name,
+                'type_code' => $occupant->batch->typeCode,
+                'heads' => $occupant->batch->heads,
+                'total_kg' => $occupant->batch->totalKg,
+                'since' => $occupant->enteredOn,
+                'days' => PaddockDays::since($occupant->enteredOn),
+            ], $o->occupants),
+        ];
+    }
+}

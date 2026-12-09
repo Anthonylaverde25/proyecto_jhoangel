@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\ListReplacementHeifersController;
 use App\Http\Controllers\Api\LookupCaravansController;
 use App\Http\Controllers\Api\ObtainCact01OrderController;
 use App\Http\Controllers\Api\OperationalKpiController;
+use App\Http\Controllers\Api\PaddockController;
 use App\Http\Controllers\Api\PaternityController;
 use App\Http\Controllers\Api\ProcessCact01Controller;
 use App\Http\Controllers\Api\ProcessIng01Controller;
@@ -130,6 +131,20 @@ Route::middleware('permission:herd.batches.write')->group(function (): void {
     Route::post('/batches/assign-to-own', [BatchController::class, 'assignExternalToOwn']);
     Route::patch('/batches/{id}/activity', [BatchController::class, 'changeActivity']);
     Route::patch('/batches/{id}/management', [BatchController::class, 'changeManagement']);
+});
+
+// ─── Potreros: dónde está cada lote (herd.batches) ───────────────────────────
+Route::middleware('permission:herd.batches.view')->group(function (): void {
+    Route::get('/paddocks/occupancy', [PaddockController::class, 'occupancy']);
+    Route::get('/paddocks/{id}/history', [PaddockController::class, 'paddockHistory'])->whereNumber('id');
+    Route::get('/batches/{id}/paddock-history', [PaddockController::class, 'batchHistory'])->whereNumber('id');
+});
+
+Route::middleware('permission:herd.batches.write')->group(function (): void {
+    Route::post('/batches/{id}/paddock-move/preview', [PaddockController::class, 'previewMove'])->whereNumber('id');
+    Route::post('/batches/{id}/paddock-move', [PaddockController::class, 'move'])->whereNumber('id');
+    Route::post('/paddocks/{id}/rotate/preview', [PaddockController::class, 'previewRotation'])->whereNumber('id');
+    Route::post('/paddocks/{id}/rotate', [PaddockController::class, 'rotate'])->whereNumber('id');
 });
 
 // ─── Pesadas (herd.weighings) ────────────────────────────────────────────────

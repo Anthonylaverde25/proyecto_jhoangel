@@ -1,0 +1,161 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api;
+
+use App\Application\UseCases\Paddocks\PaddockUseCases;
+use App\Core\Entities\BatchPaddockStayEntity;
+use App\Core\Entities\PaddockEntity;
+use App\Core\Enums\PaddockStaySource;
+use App\Core\ValueObjects\PaddockBatch;
+use App\Core\ValueObjects\PaddockMovePreview;
+use App\Core\ValueObjects\PaddockOccupancy;
+use App\Http\Controllers\Api\Concerns\ResolvesActiveCompany;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Paddocks\MoveBatchToPaddockRequest;
+use App\Http\Requests\Paddocks\RotatePaddockRequest;
+use App\Http\Requests\Paddocks\SetPaddockActiveRequest;
+use App\Http\Requests\Paddocks\StorePaddockRequest;
+use App\Http\Resources\PaddockMovePreviewResource;
+use App\Http\Resources\PaddockOccupancyResource;
+use App\Http\Resources\PaddockResource;
+use App\Http\Resources\PaddockStayResource;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+/**
+ * Paddocks (catalog in Configuración → Hacienda) and where the batches are (Hacienda): moving a
+ * batch, rotating a paddock, occupancy and history.
+ */
+class PaddockController extends Controller
+{
+    use ResolvesActiveCompany;
+
+    public function __construct(
+        private readonly PaddockUseCases $paddocks,
+    ) {
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $list = ($this->paddocks->list)($this->activeCompanyId(), $request->boolean('active'));
+
+        return response()->json(array_map(fn (PaddockEntity $p) => (new PaddockResource($p))->toArray($request), $list));
+    }
+
+    public function store(StorePaddockRequest $request): JsonResponse
+    {
+        $paddock = ($this->paddocks->create)(
+            $this->activeCompanyId(),
+            (string) $request->validated('name'),
+            $request->validated('code'),
+            $request->areaHa(),
+            $request->kind(),
+            $request->validated('notes'),
+        );
+
+        return response()->json((new PaddockResource($paddock))->toArray($request), 201);
+    }
+
+    public function update(StorePaddockRequest $request, int $id): JsonResponse
+    {
+        $paddock = ($this->paddocks->update)(
+            $id,
+            $this->activeCompanyId(),
+            (string) $request->validated('name'),
+            $request->validated('code'),
+            $request->areaHa(),
+            $request->kind(),
+            $request->validated('notes'),
+        );
+
+        return response()->json((new PaddockResource($paddock))->toArray($request));
+    }
+
+    public function setActive(SetPaddockActiveRequest $request, int $id): JsonResponse
+    {
+        $paddock = ($this->paddocks->setActive)($id, $this->activeCompanyId(), (bool) $request->validated('is_active'));
+
+        return response()->json((new PaddockResource($paddock))->toArray($request));
+    }
+
+    public function occupancy(Request $request): JsonResponse
+    {
+        $result = ($this->paddocks->occupancy)($this->activeCompanyId());
+
+        return response()->json([
+            'paddocks' => array_map(fn (PaddockOccupancy $o) => (new PaddockOccupancyResource($o))->toArray($request), $result['paddocks']),
+            'without_paddock' => array_map(fn (PaddockBatch $b) => ['id' => $b->id, 'name' => $b->name, 'type_code' => $b->typeCode, 'heads' => $b->heads], $result['without_paddock']),
+        ]);
+    }
+
+    public function paddockHistory(Request $request, int $id): JsonResponse
+    {
+        return $this->stays($request, ($this->paddocks->paddockHistory)($id, $this->activeCompanyId()));
+    }
+
+    public function batchHistory(Request $request, int $id): JsonResponse
+    {
+        return $this->stays($request, ($this->paddocks->batchHistory)($id, $this->activeCompanyId()));
+    }
+
+    public function previewMove(MoveBatchToPaddockRequest $request, int $id): JsonResponse
+    {
+        $move = ($this->paddocks->previewMove)($id, $request->paddockId(), (string) $request->validated('date'), $this->activeCompanyId());
+
+        return response()->json((new PaddockMovePreviewResource($move))->toArray($request));
+    }
+
+    public function move(MoveBatchToPaddockRequest $request, int $id): JsonResponse
+    {
+        $move = ($this->paddocks->move)($id, $request->paddockId(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request));
+
+        return response()->json((new PaddockMovePreviewResource($move))->toArray($request));
+    }
+
+    public function aiMove(MoveBatchToPaddockRequest $request, int $id): JsonResponse
+    {
+        $move = ($this->paddocks->move)($id, $request->paddockId(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request), PaddockStaySource::AI);
+
+        return response()->json((new PaddockMovePreviewResource($move))->toArray($request));
+    }
+
+    public function previewRotation(RotatePaddockRequest $request, int $id): JsonResponse
+    {
+        $moves = ($this->paddocks->previewRotation)($id, (int) $request->validated('to_paddock_id'), $request->batchIds(), (string) $request->validated('date'), $this->activeCompanyId());
+
+        return $this->moves($request, $moves);
+    }
+
+    public function rotate(RotatePaddockRequest $request, int $id): JsonResponse
+    {
+        $moves = ($this->paddocks->rotate)($id, (int) $request->validated('to_paddock_id'), $request->batchIds(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request));
+
+        return $this->moves($request, $moves);
+    }
+
+    public function aiRotate(RotatePaddockRequest $request, int $id): JsonResponse
+    {
+        $moves = ($this->paddocks->rotate)($id, (int) $request->validated('to_paddock_id'), $request->batchIds(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request), PaddockStaySource::AI);
+
+        return $this->moves($request, $moves);
+    }
+
+    /** @param list<BatchPaddockStayEntity> $stays */
+    private function stays(Request $request, array $stays): JsonResponse
+    {
+        return response()->json(array_map(fn (BatchPaddockStayEntity $s) => (new PaddockStayResource($s))->toArray($request), $stays));
+    }
+
+    /** @param list<PaddockMovePreview> $moves */
+    private function moves(Request $request, array $moves): JsonResponse
+    {
+        return response()->json(['moves' => array_map(fn (PaddockMovePreview $m) => (new PaddockMovePreviewResource($m))->toArray($request), $moves)]);
+    }
+
+    private function userId(Request $request): ?int
+    {
+        return $request->user()?->id !== null ? (int) $request->user()->id : null;
+    }
+}

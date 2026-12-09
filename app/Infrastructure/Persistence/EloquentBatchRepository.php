@@ -17,11 +17,19 @@ class EloquentBatchRepository implements IBatchRepository
         'activity',
         'activeServiceOrder',
         'unclosedServiceOrder',
+        'currentStay.paddock',
     ];
 
-    public function findAll(?string $batchType = null, ?string $scope = null): array
+    public function findAll(?string $batchType = null, ?string $scope = null, ?string $paddock = null): array
     {
         $query = Batch::with($this->relations)->withPendingIdentification()->withNursingCalves()->withBullsOnService();
+
+        // "none" = in no paddock; an id = in that paddock today.
+        if ($paddock === 'none') {
+            $query->whereDoesntHave('currentStay');
+        } elseif ($paddock !== null && ctype_digit($paddock)) {
+            $query->whereHas('currentStay', fn ($q) => $q->where('paddock_id', (int) $paddock));
+        }
         
         // Every farm is a provider's (D21): own batches have no farm, external ones do.
         if ($scope === 'own') {

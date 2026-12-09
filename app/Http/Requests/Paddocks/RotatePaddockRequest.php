@@ -1,0 +1,45 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Requests\Paddocks;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+/** The paddock the batches go to, which of them go (all when absent) and on which day. */
+class RotatePaddockRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    /** @return array<string, mixed> */
+    public function rules(): array
+    {
+        return [
+            'to_paddock_id' => ['required', 'integer'],
+            'batch_ids' => ['nullable', 'array'],
+            'batch_ids.*' => ['integer'],
+            'date' => ['required', 'date_format:Y-m-d'],
+        ];
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return [
+            'to_paddock_id.required' => 'Elegí el potrero de destino.',
+            'date.required' => 'Indicá la fecha de la rotación.',
+            'date.date_format' => 'La fecha tiene el formato AAAA-MM-DD.',
+        ];
+    }
+
+    /** @return list<int>|null */
+    public function batchIds(): ?array
+    {
+        $ids = $this->validated('batch_ids');
+
+        return $ids === null ? null : array_values(array_map('intval', $ids));
+    }
+}

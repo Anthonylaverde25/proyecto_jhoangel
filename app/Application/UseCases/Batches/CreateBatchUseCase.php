@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace App\Application\UseCases\Batches;
 
 use App\Application\DTOs\CreateBatchDTO;
+use App\Application\UseCases\Paddocks\MoveBatchToPaddockUseCase;
+use App\Core\Enums\PaddockStaySource;
+use App\Core\Interfaces\ICompanyContext;
+use Illuminate\Support\Facades\DB;
 use App\Core\Entities\BatchEntity;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\ValueObjects\TerminalBatchTypes;
@@ -14,11 +18,36 @@ final class CreateBatchUseCase
     public function __construct(
         private readonly IBatchRepository $repository,
         private readonly \App\Core\Interfaces\IActivityRepository $activityRepository,
-        private readonly \App\Core\Interfaces\IBatchTypeRepository $batchTypeRepository
+        private readonly \App\Core\Interfaces\IBatchTypeRepository $batchTypeRepository,
+        private readonly MoveBatchToPaddockUseCase $moveToPaddock,
+        private readonly ICompanyContext $companyContext,
     ) {
     }
 
+    /** The batch and, when a paddock is chosen, its first stay: both or neither (P23). */
     public function __invoke(CreateBatchDTO $dto): BatchEntity
+    {
+        return DB::transaction(function () use ($dto): BatchEntity {
+            $batch = $this->create($dto);
+
+            if ($dto->paddockId !== null) {
+                ($this->moveToPaddock)(
+                    (int) $batch->getId(),
+                    $dto->paddockId,
+                    $dto->paddockDate ?? now()->toDateString(),
+                    (int) $this->companyContext->getCompanyId(),
+                    $dto->userId,
+                    PaddockStaySource::BATCH_CREATED,
+                );
+
+                return $this->repository->findById((int) $batch->getId()) ?? $batch;
+            }
+
+            return $batch;
+        });
+    }
+
+    private function create(CreateBatchDTO $dto): BatchEntity
     {
         $activityId = $dto->activityId;
 

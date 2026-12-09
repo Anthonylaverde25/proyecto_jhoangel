@@ -37,6 +37,9 @@ class CreateBatchRequest extends FormRequest
             'weight'        => 'nullable|numeric|min:0',
             'min_weight'    => 'nullable|numeric|min:0',
             'max_weight'    => 'nullable|numeric|min:0|gte:min_weight',
+            // Optional: where the new batch is (P23); without a date, today.
+            'paddock_id'    => 'nullable|integer',
+            'paddock_date'  => 'nullable|date_format:Y-m-d',
             'knows_to_eat'  => 'nullable|boolean',
             'is_confined'   => 'nullable|boolean',
             'age_in_months' => 'nullable|integer|min:0',

@@ -23,7 +23,10 @@ final readonly class CreateBatchDTO
         public ?bool $isConfined = null,
         public ?int $ageInMonths = null,
         public ?float $minWeight = null,
-        public ?float $maxWeight = null
+        public ?float $maxWeight = null,
+        public ?int $paddockId = null,
+        public ?string $paddockDate = null,
+        public ?int $userId = null,
     ) {
     }
 
@@ -40,7 +43,10 @@ final readonly class CreateBatchDTO
             isset($data['is_confined']) ? (bool) $data['is_confined'] : null,
             isset($data['age_in_months']) ? (int) $data['age_in_months'] : null,
             isset($data['min_weight']) ? (float) $data['min_weight'] : null,
-            isset($data['max_weight']) ? (float) $data['max_weight'] : null
+            isset($data['max_weight']) ? (float) $data['max_weight'] : null,
+            isset($data['paddock_id']) ? (int) $data['paddock_id'] : null,
+            isset($data['paddock_date']) ? (string) $data['paddock_date'] : null,
+            isset($data['user_id']) ? (int) $data['user_id'] : null,
         );
     }
 }

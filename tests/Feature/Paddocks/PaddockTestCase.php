@@ -9,12 +9,18 @@ use App\Models\AnimalCategory;
 use App\Models\Batch;
 use App\Models\BatchType;
 use App\Models\Caravan;
+use App\Core\Enums\SystemRole;
+use App\Infrastructure\Access\RoleIds;
 use App\Models\Company;
+use App\Models\Farm;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use App\Models\Paddock;
 use App\Models\Tenant;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Testing\TestResponse;
 use Tests\Concerns\ActsAsCompanyOwner;
+use Tests\Support\TestPartner;
 use Tests\TestCase;
 
 /**
@@ -60,6 +66,30 @@ abstract class PaddockTestCase extends TestCase
     protected function api(string $method, string $uri, array $data = []): TestResponse
     {
         return $this->json($method, 'http://test.localhost/api' . $uri, $data, ['X-Company-ID' => (string) $this->company->id]);
+    }
+
+    /** Signs in as a member with that role in the company. */
+    protected function actAs(SystemRole $role): User
+    {
+        $user = User::create(['name' => $role->value, 'email' => strtolower($role->value) . '-' . uniqid() . '@prueba.com', 'password' => bcrypt('secret123')]);
+        DB::table('company_user')->insert([
+            'company_id' => $this->company->id,
+            'user_id' => $user->id,
+            'role_id' => RoleIds::of($role),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $this->actingAs($user, 'sanctum');
+
+        return $user;
+    }
+
+    /** A provider's farm: a batch on it is external. */
+    protected function externalFarm(): Farm
+    {
+        $providerId = TestPartner::create(['name' => 'Cabaña San Pedro', 'cuit' => '30-99887766-5', 'is_active' => true])->id;
+
+        return Farm::create(['name' => 'Origen', 'renspa' => '01.002.3.00456/00', 'provider_id' => $providerId, 'is_active' => true]);
     }
 
     protected function paddock(string $name, string $kind = 'PASTURE', ?string $area = '100', bool $active = true): Paddock

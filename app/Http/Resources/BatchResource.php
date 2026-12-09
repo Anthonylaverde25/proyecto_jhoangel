@@ -101,6 +101,7 @@ class BatchResource extends JsonResource
             'is_in_service'   => $activeService !== null && $activeService['status'] === 'APPROVED',
             'active_service_order' => $activeService,
             'unclosed_service_order' => $this->unclosedService(),
+            'current_paddock' => $this->resource->getCurrentPaddock(),
             'entry_order'   => $this->entryOrder,
             'incoming_entry_orders' => $this->incomingEntryOrders,
             'created_at'    => $this->resource->getCreatedAt()?->format('Y-m-d H:i:s'),

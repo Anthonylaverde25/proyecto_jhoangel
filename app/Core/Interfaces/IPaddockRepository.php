@@ -8,6 +8,8 @@ use App\Core\Entities\BatchPaddockStayEntity;
 use App\Core\Entities\PaddockEntity;
 use App\Core\Enums\PaddockStayExitSource;
 use App\Core\Enums\PaddockStaySource;
+use App\Core\ValueObjects\PaddockBatch;
+use App\Core\ValueObjects\PaddockOccupant;
 
 /**
  * Paddocks and batch stays. Every query filters by company explicitly.
@@ -26,6 +28,18 @@ interface IPaddockRepository
     public function nameTaken(int $companyId, string $name, ?int $exceptId = null): bool;
 
     public function codeTaken(int $companyId, string $code, ?int $exceptId = null): bool;
+
+    /** A batch as the paddock rules see it, or null when it is not one of the company's. */
+    public function findBatch(int $batchId, int $companyId): ?PaddockBatch;
+
+    /** The batches in a paddock today. @return list<PaddockBatch> */
+    public function batchesIn(int $paddockId, int $companyId): array;
+
+    /** Every batch in a paddock today, in one read. @return list<PaddockOccupant> */
+    public function occupants(int $companyId): array;
+
+    /** Own active batches that could be in a paddock and are in none. @return list<PaddockBatch> */
+    public function batchesWithoutPaddock(int $companyId): array;
 
     /** The batch's current stay, if it is in a paddock. */
     public function openStayOf(int $batchId, int $companyId): ?BatchPaddockStayEntity;

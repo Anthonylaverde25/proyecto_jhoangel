@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\ItemCategoryController;
 use App\Http\Controllers\Api\ItemController;
 use App\Http\Controllers\Api\ItemPresentationController;
 use App\Http\Controllers\Api\MilestoneWeighingController;
+use App\Http\Controllers\Api\PaddockController;
 use App\Http\Controllers\Api\PartnerContactController;
 use App\Http\Controllers\Api\PartnerController;
 use App\Http\Controllers\Api\ProviderController;
@@ -22,6 +23,14 @@ Route::middleware('permission:settings.livestock.write')->group(function (): voi
     Route::patch('/weighing-types/{id}/active', [WeighingTypeController::class, 'toggle'])->whereNumber('id');
     // How late a birth or weaning weight may still be taken (Configuración → Hacienda).
     Route::put('/settings/milestone-weighing-windows', [MilestoneWeighingController::class, 'saveWindows']);
+});
+
+// Paddocks and pens of the company: reading is open (selectors); the catalog is Configuración → Hacienda.
+Route::get('/paddocks', [PaddockController::class, 'index']);
+Route::middleware('permission:settings.livestock.write')->group(function (): void {
+    Route::post('/paddocks', [PaddockController::class, 'store']);
+    Route::patch('/paddocks/{id}', [PaddockController::class, 'update'])->whereNumber('id');
+    Route::patch('/paddocks/{id}/active', [PaddockController::class, 'setActive'])->whereNumber('id');
 });
 
 // The scales are read by every screen that loads births or weanings.

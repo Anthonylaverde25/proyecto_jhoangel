@@ -11,7 +11,8 @@ interface IBatchRepository
     /**
      * @return BatchEntity[]
      */
-    public function findAll(?string $batchType = null, ?string $scope = null): array;
+    /** @param string|null $paddock a paddock id, or "none" for the batches in no paddock */
+    public function findAll(?string $batchType = null, ?string $scope = null, ?string $paddock = null): array;
 
 
     public function findById(int $id): ?BatchEntity;
