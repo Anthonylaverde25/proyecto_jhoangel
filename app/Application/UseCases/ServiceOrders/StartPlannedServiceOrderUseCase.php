@@ -51,8 +51,10 @@ final class StartPlannedServiceOrderUseCase
         $picked = $individually ? $this->stillServiceable($order) : null;
         $dropped = $individually ? count($order->getFemaleCaravanIds()) - count($picked) : 0;
 
+        $planned = $this->orders->servedBatchIdsOf($orderId);
         $started = ($this->startService)(new StartBatchServiceOrderDTO(
-            batchId: $order->getBatchId(),
+            batchId: $planned[0] ?? throw ServiceOrderDomainException::domainError('La orden planificada no tiene lote.'),
+            otherServedBatchIds: array_slice($planned, 1),
             companyId: $companyId,
             userId: $userId,
             maleCaravanIds: $order->getServiceMethod()->needsBulls() ? $order->getMaleCaravanIds() : [],
@@ -93,7 +95,10 @@ final class StartPlannedServiceOrderUseCase
      */
     private function stillServiceable(ServiceOrderEntity $order): array
     {
-        $serviceable = $this->caravans->findServiceableFemaleIdsInBatch($order->getBatchId(), true);
+        $serviceable = [];
+        foreach ($this->orders->servedBatchIdsOf((int) $order->getId()) as $batchId) {
+            array_push($serviceable, ...$this->caravans->findServiceableFemaleIdsInBatch($batchId, true));
+        }
         $picked = array_values(array_diff(
             array_intersect($order->getFemaleCaravanIds(), $serviceable),
             array_keys($this->pendingTacto->of($order->getFemaleCaravanIds(), $order->getCompanyId()))

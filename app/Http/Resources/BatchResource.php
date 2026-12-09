@@ -143,7 +143,7 @@ class BatchResource extends JsonResource
             return null;
         }
 
-        $order = \App\Models\ServiceOrder::where('batch_id', $batchId)
+        $order = \App\Models\ServiceOrder::servingBatch($batchId, openOnly: true)
             ->whereIn('status', ['DRAFT', 'APPROVED'])
             ->first(['id', 'code', 'status', 'planned_start_date', 'is_controlled_service']);
 

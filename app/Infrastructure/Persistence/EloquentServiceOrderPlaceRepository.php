@@ -46,6 +46,19 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
 
     public function serveBatch(int $serviceOrderId, int $companyId, int $batchId, ?string $servedFrom, bool $joinedAfterStart = false): int
     {
+        // A planned row of the same batch starts being served instead of adding a second one.
+        $planned = $servedFrom === null ? null : ServiceOrderBatch::query()
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $serviceOrderId)
+            ->where('batch_id', $batchId)
+            ->whereNull('served_from')
+            ->first();
+        if ($planned !== null) {
+            $planned->update(['served_from' => $servedFrom, 'joined_after_start' => $joinedAfterStart]);
+
+            return (int) $planned->id;
+        }
+
         return (int) ServiceOrderBatch::query()->create([
             'company_id' => $companyId,
             'service_order_id' => $serviceOrderId,

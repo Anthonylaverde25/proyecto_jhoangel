@@ -96,6 +96,7 @@ class CalfLossStateTest extends BirthOrderTestCase
             'service_type' => 'single',
             'planned_start_date' => now()->subDays(50)->toDateString(),
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($service, (int) $service->batch_id);
         ServiceOrderFemale::create([
             'company_id' => $this->company->id,
             'service_order_id' => $service->id,
@@ -156,6 +157,7 @@ class CalfLossStateTest extends BirthOrderTestCase
             'service_type' => 'single',
             'planned_start_date' => now()->subDays(150)->toDateString(),
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($service, (int) $service->batch_id);
         ServiceOrderFemale::create([
             'company_id' => $this->company->id,
             'service_order_id' => $service->id,

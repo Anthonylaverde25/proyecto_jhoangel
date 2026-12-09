@@ -174,6 +174,24 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         $this->assertNull($this->openLocation($orderId));
     }
 
+    public function test_the_order_lists_every_batch_it_serves_and_both_count_as_in_service(): void
+    {
+        $orderId = $this->startOnBoth();
+
+        $batches = $this->apiAs('GET', "/service-orders/{$orderId}")->assertOk()->json('batches');
+        $this->assertSame([$this->cows->id, $this->heifers->id], array_column($batches, 'batch_id'));
+        $this->assertSame(['Vientres 1', 'Vientres 2'], array_column($batches, 'batch_name'));
+        $this->assertSame([self::START, self::START], array_column($batches, 'served_from'));
+        $this->assertSame([null, null], array_column($batches, 'served_until'));
+
+        // The batch it was not started from is in service too: it cannot start another order.
+        $this->apiAs('POST', "/batches/{$this->heifers->id}/start-service", [
+            'male_caravan_ids' => [$this->bullInTorada('ANTHONY-TORO-TEST-005')->id],
+            'planned_start_date' => self::START,
+            'service_type' => 'single',
+        ])->assertStatus(422);
+    }
+
     private function startOnBoth(): int
     {
         return (int) $this->apiAs('POST', "/batches/{$this->cows->id}/start-service", [

@@ -107,6 +107,7 @@ final class ImportOCRGestationTest extends TestCase
             'service_type'       => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($this->serviceOrder, (int) $this->serviceOrder->batch_id);
 
         // 7. Create female caravan
         $this->femaleCaravan = Caravan::create([

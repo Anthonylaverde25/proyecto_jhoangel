@@ -209,7 +209,11 @@ class EloquentServiceOrderInseminationRepository implements IServiceOrderInsemin
             ->when($filters->semenSireId !== null, fn ($q) => $q->where('d.semen_sire_id', $filters->semenSireId))
             ->when($filters->semenLotId !== null, fn ($q) => $q->where('i.semen_lot_id', $filters->semenLotId))
             ->when($filters->serviceOrderId !== null, fn ($q) => $q->where('i.service_order_id', $filters->serviceOrderId))
-            ->when($filters->batchId !== null, fn ($q) => $q->where('o.batch_id', $filters->batchId))
+            // Orders that served the batch (P17), not only the one they were started from.
+            ->when($filters->batchId !== null, fn ($q) => $q->whereExists(fn ($sub) => $sub->selectRaw('1')
+                ->from('service_order_batches as sob')
+                ->whereColumn('sob.service_order_id', 'o.id')
+                ->where('sob.batch_id', $filters->batchId)))
             ->when($filters->caravan !== null, fn ($q) => $q->where('c.identification', 'like', '%' . $filters->caravan . '%'))
             ->when($filters->from !== null, fn ($q) => $q->where('i.inseminated_on', '>=', $filters->from))
             ->when($filters->to !== null, fn ($q) => $q->where('i.inseminated_on', '<=', $filters->to));

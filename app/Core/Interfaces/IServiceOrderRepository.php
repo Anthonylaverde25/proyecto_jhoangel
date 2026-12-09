@@ -202,8 +202,7 @@ interface IServiceOrderRepository
 
     /**
      * The active (DRAFT or APPROVED) service serving a batch, as a lightweight reference: the
-     * order with a running served-batch row for it, or (orders without served batches yet) the
-     * one whose batch_id it is.
+     * order with an open (planned or running) served-batch row for it.
      *
      * @return array{id: int, status: string, is_controlled_service: bool, service_method: string}|null
      */
@@ -324,9 +323,8 @@ interface IServiceOrderRepository
     public function reopenLostPregnancy(int $gestationId): void;
 
     /**
-     * The batches that were with the order's bulls: every batch it served, except those that left
-     * the bulls behind (LEFT_PADDOCK). An order without served batches yet falls back to its
-     * batch_id until that column goes (2.4).
+     * The batches that were with the order's bulls: every batch it served or plans to, except
+     * those that left the bulls behind (LEFT_PADDOCK).
      *
      * @return list<int>
      */

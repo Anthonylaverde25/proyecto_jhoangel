@@ -323,6 +323,7 @@ class RegisterCastrationTest extends TestCase
             'status' => 'IN_SERVICE',
             'planned_start_date' => '2026-10-01',
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
 
         ServiceOrderMale::create([
             'company_id' => $this->company->id,

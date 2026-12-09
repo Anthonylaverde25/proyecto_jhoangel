@@ -70,6 +70,7 @@ final class OCRServiceOrderResolverTest extends TestCase
             'service_type'       => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
 
         $analysis = [
             'tables' => [
@@ -101,6 +102,7 @@ final class OCRServiceOrderResolverTest extends TestCase
             'service_type'       => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
 
         $analysis = [
             'tables' => [
@@ -136,6 +138,7 @@ final class OCRServiceOrderResolverTest extends TestCase
             'service_type'       => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
 
         $file = UploadedFile::fake()->create('Planilla_De_REP-01_SO-20260605-085740-4334_filled.pdf');
 
@@ -155,6 +158,7 @@ final class OCRServiceOrderResolverTest extends TestCase
             'service_type'       => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
 
         $analysis = [
             'tables' => [
@@ -186,6 +190,7 @@ final class OCRServiceOrderResolverTest extends TestCase
             'service_type'       => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
 
         $analysis = [
             'metadata' => [

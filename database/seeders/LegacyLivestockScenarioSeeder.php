@@ -694,6 +694,14 @@ class LegacyLivestockScenarioSeeder extends Seeder
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
+            DB::table('service_order_batches')->insert([
+                'company_id' => $serviceOrderData['company_id'],
+                'service_order_id' => $serviceOrderId,
+                'batch_id' => $serviceOrderData['batch_id'],
+                'served_from' => now()->subDays(30)->format('Y-m-d'),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
 
             // Associate the females to the Service Order
             foreach ($serviceOrderData['female_ids'] as $femaleId) {

@@ -40,7 +40,6 @@ final class ServiceBullWithdrawal
     public function withdraw(
         int $orderId,
         int $companyId,
-        int $serviceBatchId,
         string $orderCode,
         string $withdrawalDate,
         array $bullDestinations,

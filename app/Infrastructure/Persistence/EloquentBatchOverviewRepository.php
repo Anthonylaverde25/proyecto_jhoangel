@@ -235,7 +235,7 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
 
     public function activeServiceOrder(int $batchId): ?array
     {
-        $order = ServiceOrder::where('batch_id', $batchId)
+        $order = ServiceOrder::servingBatch($batchId, openOnly: true)
             ->whereIn('status', ['DRAFT', 'APPROVED'])
             ->first(['id', 'code', 'status', 'planned_start_date']);
 

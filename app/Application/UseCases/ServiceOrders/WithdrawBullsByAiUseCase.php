@@ -211,8 +211,8 @@ final class WithdrawBullsByAiUseCase
     /** @param array<string, mixed> $row filled with the destination's name when it is usable */
     private function destinationProblem(int $batchId, ServiceOrderEntity $order, string $bull, array &$row): ?string
     {
-        if ($batchId === $order->getBatchId()) {
-            return "{$bull} no puede quedar en el lote de servicio: decí a qué lote va.";
+        if (in_array($batchId, $this->orders->servedBatchIdsOf((int) $order->getId()), true)) {
+            return "{$bull} no puede quedar en un lote del servicio: decí a qué lote va.";
         }
         $batch = $this->batches->findById($batchId);
         if ($batch === null || !$batch->isActive() || $batch->isSystem()) {

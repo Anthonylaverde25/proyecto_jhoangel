@@ -30,19 +30,22 @@ final class ApproveServiceOrderUseCase
         }
 
         if ($approve) {
-            $unclosed = $this->repository->findUnclosedOrderOnBatch($entity->getBatchId(), $id);
-            if ($unclosed !== null) {
-                throw ServiceOrderDomainException::domainError(
-                    "El lote tiene la orden {$unclosed['code']} sin cerrar: cerrala antes de aprobar {$entity->getCode()}."
-                );
+            $servedBatchIds = $this->repository->servedBatchIdsOf($id);
+            foreach ($servedBatchIds as $batchId) {
+                $unclosed = $this->repository->findUnclosedOrderOnBatch($batchId, $id);
+                if ($unclosed !== null) {
+                    throw ServiceOrderDomainException::domainError(
+                        "El lote tiene la orden {$unclosed['code']} sin cerrar: cerrala antes de aprobar {$entity->getCode()}."
+                    );
+                }
             }
 
-            return DB::transaction(function () use ($entity, $companyId, $userId, $reason): ServiceOrderEntity {
+            return DB::transaction(function () use ($entity, $companyId, $userId, $reason, $servedBatchIds): ServiceOrderEntity {
                 $entity->approve($userId);
                 $savedEntity = $this->repository->save($entity, $userId, $reason);
 
                 // The order takes its place; the bulls stay in their batch.
-                $this->placement->place((int) $entity->getId(), $companyId, [$entity->getBatchId()], (string) $entity->getActualStartDate(), !$entity->isInsemination(), ServicePlaceChoice::whereTheBatchIs(), $userId);
+                $this->placement->place((int) $entity->getId(), $companyId, $servedBatchIds, (string) $entity->getActualStartDate(), !$entity->isInsemination(), ServicePlaceChoice::whereTheBatchIs(), $userId);
                 $this->placement->bullsWentOut($entity->getMaleCaravanIds(), $companyId);
 
                 return $savedEntity;

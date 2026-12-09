@@ -121,6 +121,7 @@ class BullsOnServiceBatchFiguresTest extends VeterinaryTestCase
                 'service_type' => 'single',
                 'planned_start_date' => '2026-12-01',
             ]);
+            \App\Models\ServiceOrderBatch::forOrder($order, (int) $order->batch_id);
             ServiceOrderMale::create([
                 'company_id' => $this->company->id,
                 'service_order_id' => $order->id,

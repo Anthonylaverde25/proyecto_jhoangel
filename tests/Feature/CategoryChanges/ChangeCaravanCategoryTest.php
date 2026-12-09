@@ -219,6 +219,7 @@ class ChangeCaravanCategoryTest extends TestCase
             'status' => 'IN_SERVICE',
             'planned_start_date' => '2026-10-01',
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($order, (int) $order->batch_id);
         ServiceOrderMale::create(['service_order_id' => $order->id, 'male_caravan_id' => $bull->id, 'status' => 'ACTIVE']);
 
         $this->change([$bull->id], 'NOVILLO', 'MANAGEMENT_DECISION')

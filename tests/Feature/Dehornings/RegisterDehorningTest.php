@@ -162,6 +162,7 @@ class RegisterDehorningTest extends TestCase
             'status' => 'APPROVED',
             'planned_start_date' => '2026-10-01',
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
         ServiceOrderMale::create([
             'company_id' => $this->company->id,
             'service_order_id' => $so->id,

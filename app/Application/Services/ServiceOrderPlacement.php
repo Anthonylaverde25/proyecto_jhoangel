@@ -52,6 +52,24 @@ final class ServiceOrderPlacement
     }
 
     /**
+     * The order stopped running with its bulls: each batch they are in counts them again.
+     *
+     * @param list<int> $bullIds
+     */
+    public function bullsCameBack(array $bullIds, int $companyId): void
+    {
+        $batchIds = Caravan::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->whereIn('id', $bullIds)
+            ->whereNotNull('batch_id')
+            ->distinct()
+            ->pluck('batch_id');
+        foreach ($batchIds as $batchId) {
+            $this->batchWeights->recalculateBatchWeight((int) $batchId, BatchWeightCause::MOVEMENT_IN);
+        }
+    }
+
+    /**
      * @param list<int> $servedBatchIds the first one is the batch the order was started from
      */
     public function place(int $orderId, int $companyId, array $servedBatchIds, string $startDate, bool $withBulls, ServicePlaceChoice $choice, ?int $userId): void

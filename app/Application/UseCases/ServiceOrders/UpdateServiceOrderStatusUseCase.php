@@ -65,13 +65,13 @@ final class UpdateServiceOrderStatusUseCase
 
             // On approval the order takes its place; the bulls stay in their batch.
             if ($newStatus === ServiceOrderStatus::APPROVED && !$wasApproved) {
-                $this->placement->place((int) $entity->getId(), $companyId, [$entity->getBatchId()], (string) $entity->getActualStartDate(), !$entity->isInsemination(), ServicePlaceChoice::whereTheBatchIs(), $userId);
+                $this->placement->place((int) $entity->getId(), $companyId, $this->repository->servedBatchIdsOf((int) $entity->getId()), (string) $entity->getActualStartDate(), !$entity->isInsemination(), ServicePlaceChoice::whereTheBatchIs(), $userId);
                 $this->placement->bullsWentOut($entity->getMaleCaravanIds(), $companyId);
             }
 
-            // The order stopped running with its bulls still here: they are part of the herd again.
+            // The order stopped running: its bulls count again in the measures of their own batch.
             if ($wasApproved && $newStatus !== ServiceOrderStatus::APPROVED) {
-                $this->batchWeightService->recalculateServicedBatch($entity->getBatchId(), BatchWeightCause::MOVEMENT_IN);
+                $this->placement->bullsCameBack($entity->getMaleCaravanIds(), $companyId);
             }
 
             return $savedEntity;

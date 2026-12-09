@@ -14,6 +14,7 @@ use App\Models\Caravan;
 use App\Models\CaravanGestation;
 use App\Models\Company;
 use App\Models\ServiceOrder;
+use App\Models\ServiceOrderBatch;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -299,7 +300,7 @@ class PostpartumRestTestSeeder extends Seeder
 
     private function order(int $companyId, mixed $userId, Batch $rodeo): int
     {
-        return (int) ServiceOrder::withoutGlobalScopes()->create([
+        $order = ServiceOrder::withoutGlobalScopes()->create([
             'company_id' => $companyId,
             'batch_id' => $rodeo->id,
             'code' => self::ORDER_CODE,
@@ -316,7 +317,10 @@ class PostpartumRestTestSeeder extends Seeder
             'approved_at' => self::START,
             'executed_at' => self::START,
             'observations' => 'Escenario de prueba del descanso posparto.',
-        ])->id;
+        ]);
+        ServiceOrderBatch::forOrder($order, (int) $rodeo->id);
+
+        return (int) $order->id;
     }
 
     private function round(int $companyId, int $orderId): int

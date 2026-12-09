@@ -410,6 +410,25 @@ final class ServiceOrderEntity
         return $this->batchName;
     }
 
+    /** @var list<array{batch_id: int, batch_name: ?string, served_from: ?string, served_until: ?string, joined_after_start: bool, exit_reason: ?string}> */
+    private array $servedBatches = [];
+
+    /**
+     * The batches the order serves or served, with their dates (P17), oldest first.
+     *
+     * @param list<array{batch_id: int, batch_name: ?string, served_from: ?string, served_until: ?string, joined_after_start: bool, exit_reason: ?string}> $rows
+     */
+    public function attachServedBatches(array $rows): void
+    {
+        $this->servedBatches = $rows;
+    }
+
+    /** @return list<array{batch_id: int, batch_name: ?string, served_from: ?string, served_until: ?string, joined_after_start: bool, exit_reason: ?string}> */
+    public function getServedBatches(): array
+    {
+        return $this->servedBatches;
+    }
+
     public function getCode(): string
     {
         return $this->code;

@@ -146,7 +146,6 @@ final class CloseServiceOrderDiagnosisUseCase
                 $this->bullWithdrawal->withdraw(
                     orderId: $orderId,
                     companyId: $dto->companyId,
-                    serviceBatchId: $order->getBatchId(),
                     orderCode: $order->getCode(),
                     withdrawalDate: $closingDate,
                     bullDestinations: $dto->bullDestinations,
@@ -276,7 +275,7 @@ final class CloseServiceOrderDiagnosisUseCase
         ));
 
         return ($this->startServiceOrder)(new StartBatchServiceOrderDTO(
-            batchId: $parent->getBatchId(),
+            batchId: $inherited['batch_ids'][0] ?? throw ServiceOrderDomainException::domainError('La orden no tiene lotes servidos para continuar.'),
             companyId: $dto->companyId,
             userId: (int) $dto->userId,
             maleCaravanIds: $bullIds,
@@ -292,7 +291,7 @@ final class CloseServiceOrderDiagnosisUseCase
             observations: "Continuación de la orden {$parent->getCode()}: los toros siguen con los vientres no preñados.",
             parentServiceOrderId: (int) $parent->getId(),
             employeeId: $parent->getEmployeeId(),
-            otherServedBatchIds: $inherited['batch_ids'],
+            otherServedBatchIds: array_slice($inherited['batch_ids'], 1),
             place: $inherited['place']
         ));
     }

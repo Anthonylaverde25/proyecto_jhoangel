@@ -19,6 +19,7 @@ use App\Models\BatchType;
 use App\Models\Caravan;
 use App\Models\Company;
 use App\Models\ServiceOrder;
+use App\Models\ServiceOrderBatch;
 use App\Models\User;
 use App\Models\Warehouse;
 use Illuminate\Database\Seeder;
@@ -58,7 +59,7 @@ class InseminationServiceTestSeeder extends Seeder
         foreach ([$ready, $running] as $batch) {
             app(BatchWeightService::class)->recalculateBatchWeight((int) $batch->id, BatchWeightCause::MOVEMENT_IN);
         }
-        if (ServiceOrder::withoutGlobalScopes()->where('batch_id', $running->id)->exists()) {
+        if (ServiceOrder::withoutGlobalScopes()->servingBatch((int) $running->id)->exists()) {
             return;
         }
 

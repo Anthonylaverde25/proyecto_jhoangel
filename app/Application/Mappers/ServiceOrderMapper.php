@@ -130,7 +130,7 @@ class ServiceOrderMapper
             $bullReplacements = \App\Http\Resources\ServiceOrderBullReplacementResource::collection($model->bullReplacements)->resolve();
         }
 
-        return new ServiceOrderEntity(
+        $entity = new ServiceOrderEntity(
             id: $model->id,
             companyId: (int) $model->company_id,
             batchId: (int) $model->batch_id,
@@ -184,6 +184,19 @@ class ServiceOrderMapper
             notifiedAt: $model->notified_at
         );
 
+        if ($model->relationLoaded('servedBatches')) {
+            $day = static fn ($value): ?string => $value !== null ? substr((string) ($value instanceof \DateTimeInterface ? $value->format('Y-m-d') : $value), 0, 10) : null;
+            $entity->attachServedBatches($model->servedBatches->map(static fn ($row): array => [
+                'batch_id' => (int) $row->batch_id,
+                'batch_name' => $row->relationLoaded('batch') ? $row->batch?->name : null,
+                'served_from' => $day($row->served_from),
+                'served_until' => $day($row->served_until),
+                'joined_after_start' => (bool) $row->joined_after_start,
+                'exit_reason' => $row->exit_reason instanceof \BackedEnum ? $row->exit_reason->value : $row->exit_reason,
+            ])->values()->all());
+        }
+
+        return $entity;
     }
 
     public static function toModel(ServiceOrderEntity $entity, ?ServiceOrder $model = null): ServiceOrder

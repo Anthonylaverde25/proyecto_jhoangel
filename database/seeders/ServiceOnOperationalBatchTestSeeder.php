@@ -16,6 +16,7 @@ use App\Models\Caravan;
 use App\Models\CaravanGestation;
 use App\Models\Company;
 use App\Models\ServiceOrder;
+use App\Models\ServiceOrderBatch;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -404,6 +405,7 @@ class ServiceOnOperationalBatchTestSeeder extends Seeder
             'executed_at' => $start,
             'observations' => 'Escenario de prueba de servicio sobre lote operacional.',
         ]);
+        ServiceOrderBatch::forOrder($order, (int) $batch->id);
 
         return (int) $order->id;
     }

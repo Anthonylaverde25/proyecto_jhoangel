@@ -171,6 +171,7 @@ class ServiceOrderWhatsAppShareTest extends VeterinaryTestCase
             'actual_start_date' => '2026-08-01',
             'requested_by_user_id' => $this->user->id,
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($order, (int) $order->batch_id);
 
         foreach ([$bullA, $bullB] as $bull) {
             DB::table('service_order_males')->insert([

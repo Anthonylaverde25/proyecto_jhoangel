@@ -30,6 +30,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
 {
     private const RELATIONS = [
         'batch',
+        'servedBatches.batch:id,name',
         'assignee',
         'completedByEmployee',
         'notifiedEmployee',
@@ -62,6 +63,10 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
 
             $model = ServiceOrderMapper::toModel($entity, $model);
             $model->save();
+            // A new order is planned on its batch until it starts (P17).
+            if ($isNew && $model->batch_id !== null) {
+                $this->writeServedBatch($model, null, null);
+            }
 
             // Sync pivote tables with company_id
             $malePivotData = [];
@@ -258,6 +263,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
     {
         $order = ServiceOrder::create($attributes + ['status' => ServiceOrderStatus::PLANNED->value]);
         $companyId = (int) $order->company_id;
+        $this->writeServedBatch($order, null, null);
 
         foreach ($femaleIds as $femaleId) {
             ServiceOrderFemale::create([
@@ -290,6 +296,19 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         $this->writePlannedBulls($orderId, $companyId, $maleIds);
     }
 
+    /** The order's row in service_order_batches for its batch: planned when $from is null. */
+    private function writeServedBatch(ServiceOrder $order, ?string $from, ?string $until, ?ServiceExposureExitReason $reason = null): void
+    {
+        ServiceOrderBatch::withoutGlobalScopes()->create([
+            'company_id' => $order->company_id,
+            'service_order_id' => $order->id,
+            'batch_id' => $order->batch_id,
+            'served_from' => $from,
+            'served_until' => $until,
+            'exit_reason' => $until !== null ? ($reason ?? ServiceExposureExitReason::SERVICE_CLOSED)->value : null,
+        ]);
+    }
+
     /** @param int[] $maleIds */
     private function writePlannedBulls(int $orderId, int $companyId, array $maleIds): void
     {
@@ -307,6 +326,8 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
     {
         $order = ServiceOrder::create($attributes + ['kind' => ServiceOrderKind::REGISTERED->value]);
         $companyId = (int) $order->company_id;
+        // A registered service already happened: its batch was served for the whole period.
+        $this->writeServedBatch($order, $attributes['actual_start_date'], $attributes['actual_end_date'] ?? null, $exitReason);
 
         foreach ($femaleIds as $femaleId) {
             ServiceOrderFemale::create([
@@ -352,13 +373,16 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
 
     public function findOverlappingOrderOnBatch(int $batchId, int $companyId, string $from, string $until): ?string
     {
+        // The days the batch itself was served, not the order's whole span (P17).
         $code = DB::table('service_orders')
-            ->where('company_id', $companyId)
-            ->where('batch_id', $batchId)
-            ->whereIn('status', self::HAPPENED_STATUSES)
-            ->whereDate('actual_start_date', '<', $until)
-            ->where(fn ($query) => $query->whereNull('actual_end_date')->orWhereDate('actual_end_date', '>', $from))
-            ->value('code');
+            ->join('service_order_batches as sob', 'sob.service_order_id', '=', 'service_orders.id')
+            ->where('service_orders.company_id', $companyId)
+            ->where('sob.batch_id', $batchId)
+            ->whereIn('service_orders.status', self::HAPPENED_STATUSES)
+            ->whereNotNull('sob.served_from')
+            ->whereDate('sob.served_from', '<', $until)
+            ->where(fn ($query) => $query->whereNull('sob.served_until')->orWhereDate('sob.served_until', '>', $from))
+            ->value('service_orders.code');
 
         return $code !== null ? (string) $code : null;
     }
@@ -492,7 +516,8 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             return [];
         }
 
-        $servicedBatchId = (int) $order->batch_id;
+        // A registered order moved its bulls into the batch it served.
+        $servicedBatchId = (int) ServiceOrderBatch::withoutGlobalScopes()->where('service_order_id', $orderId)->orderBy('id')->value('batch_id');
         $rowsByBull = ServiceOrderMale::withoutGlobalScopes()
             ->where('service_order_id', $orderId)
             ->get()
@@ -719,24 +744,11 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
 
     public function findActiveServiceOnBatch(int $batchId): ?array
     {
-        $statuses = [ServiceOrderStatus::DRAFT->value, ServiceOrderStatus::APPROVED->value];
-        $served = ServiceOrderBatch::withoutGlobalScopes()
-            ->where('batch_id', $batchId)
-            ->whereNotNull('served_from')
-            ->whereNull('served_until')
-            ->select('service_order_id');
-
-        // Orders that serve their batches through service_order_batches win; an order without
-        // any served batch row is still found by its batch_id until that column goes (2.4).
         $row = ServiceOrder::withoutGlobalScopes()
-            ->whereIn('id', $served)
-            ->whereIn('status', $statuses)
-            ->first(['id', 'status', 'is_controlled_service', 'service_method'])
-            ?? ServiceOrder::withoutGlobalScopes()
-                ->where('batch_id', $batchId)
-                ->whereIn('status', $statuses)
-                ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('service_order_batches')->whereColumn('service_order_batches.service_order_id', 'service_orders.id'))
-                ->first(['id', 'status', 'is_controlled_service', 'service_method']);
+            ->servingBatch($batchId, openOnly: true)
+            ->whereIn('status', [ServiceOrderStatus::DRAFT->value, ServiceOrderStatus::APPROVED->value])
+            ->orderBy('id')
+            ->first(['id', 'status', 'is_controlled_service', 'service_method']);
 
         if ($row === null) {
             return null;
@@ -753,7 +765,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
     public function findUnclosedOrderOnBatch(int $batchId, ?int $exceptOrderId = null): ?array
     {
         $row = ServiceOrder::withoutGlobalScopes()
-            ->where('batch_id', $batchId)
+            ->servingBatch($batchId)
             ->whereIn('status', ServiceOrderStatus::unclosedValues())
             ->when($exceptOrderId !== null, fn ($query) => $query->where('id', '!=', $exceptOrderId))
             ->orderBy('id')
@@ -783,7 +795,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
     {
         return ServiceOrder::with(self::RELATIONS)
             ->where('company_id', $companyId)
-            ->where('batch_id', $batchId)
+            ->servingBatch($batchId)
             ->orderByDesc('planned_start_date')
             ->orderByDesc('id')
             ->get()
@@ -1034,9 +1046,9 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
 
     public function servedBatchIdsOf(int $orderId): array
     {
-        $served = ServiceOrderBatch::withoutGlobalScopes()
+        // Planned rows count too: an order that never started still names its batch.
+        return ServiceOrderBatch::withoutGlobalScopes()
             ->where('service_order_id', $orderId)
-            ->whereNotNull('served_from')
             ->where(fn ($query) => $query->whereNull('exit_reason')->orWhere('exit_reason', '!=', ServiceExposureExitReason::LEFT_PADDOCK->value))
             ->orderBy('id')
             ->pluck('batch_id')
@@ -1044,13 +1056,6 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             ->unique()
             ->values()
             ->all();
-        if ($served !== []) {
-            return $served;
-        }
-
-        $batchId = ServiceOrder::withoutGlobalScopes()->whereKey($orderId)->value('batch_id');
-
-        return $batchId !== null ? [(int) $batchId] : [];
     }
 
     public function findNonPregnantFemalesWithBulls(int $orderId, array $verdicts = []): array
@@ -1228,7 +1233,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
     {
         $order = ServiceOrder::withoutGlobalScopes()
             ->with([
-                'batch.farm',
+                'servedBatches.batch.farm',
                 'males' => fn ($q) => $q->withoutGlobalScopes()->with('breedRelation')->orderBy('caravans.identification'),
                 'females' => fn ($q) => $q->withoutGlobalScopes()->orderBy('caravans.identification'),
             ])
@@ -1273,8 +1278,8 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             'service_method' => (string) ($order->service_method ?? 'NATURAL'),
             'service_type' => (string) ($order->service_type ?? 'single'),
             'is_controlled_service' => (bool) ($order->is_controlled_service ?? false),
-            'batch_name' => (string) ($order->batch?->name ?? "Lote #{$order->batch_id}"),
-            'farm_name' => $order->batch?->farm?->name,
+            'batch_name' => implode(' + ', $order->servedBatchNames()),
+            'farm_name' => $order->servedBatches->first()?->batch?->farm?->name,
             'planned_start_date' => $dateStr($order->planned_start_date) ?? '',
             'planned_end_date' => $dateStr($order->planned_end_date),
             'actual_start_date' => $dateStr($order->actual_start_date),

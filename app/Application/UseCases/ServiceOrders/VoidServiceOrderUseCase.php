@@ -36,7 +36,8 @@ final class VoidServiceOrderUseCase
     public function __construct(
         private readonly IServiceOrderRepository $orders,
         private readonly IServiceOrderInseminationRepository $inseminations,
-        private readonly BatchWeightService $batchWeightService
+        private readonly BatchWeightService $batchWeightService,
+        private readonly \App\Application\Services\ServiceOrderPlacement $placement
     ) {
     }
 
@@ -102,12 +103,12 @@ final class VoidServiceOrderUseCase
                 ], $stays),
             ]);
 
-            // The serviced batch counts its bulls again as part of the herd only while in service.
-            $this->batchWeightService->recalculateServicedBatch($order->getBatchId(), BatchWeightCause::MOVEMENT_OUT);
+            // The bulls never left their batch: it counts them again; a registered order's undone
+            // movements touched other batches too.
+            $bulls = $order->getMaleCaravanIds();
+            $this->placement->bullsCameBack($bulls, $companyId);
             foreach ($touchedBatchIds as $batchId) {
-                if ($batchId !== $order->getBatchId()) {
-                    $this->batchWeightService->recalculateBatchWeight($batchId, BatchWeightCause::MOVEMENT_IN);
-                }
+                $this->batchWeightService->recalculateBatchWeight($batchId, BatchWeightCause::MOVEMENT_IN);
             }
         });
 

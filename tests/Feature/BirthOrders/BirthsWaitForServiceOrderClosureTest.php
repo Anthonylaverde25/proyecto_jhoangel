@@ -170,7 +170,7 @@ class BirthsWaitForServiceOrderClosureTest extends BirthOrderTestCase
     {
         $this->orderSequence++;
 
-        return ServiceOrder::create([
+        $seeded = ServiceOrder::create([
             'company_id' => $this->company->id,
             'batch_id' => ($batch ?? $this->breedingB)->id,
             'code' => "SO-BW-{$this->orderSequence}",
@@ -178,6 +178,9 @@ class BirthsWaitForServiceOrderClosureTest extends BirthOrderTestCase
             'service_type' => 'single',
             'planned_start_date' => now()->subMonths(10)->toDateString(),
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($seeded, (int) $seeded->batch_id);
+
+        return $seeded;
     }
 
     /** @return array<string, mixed> */

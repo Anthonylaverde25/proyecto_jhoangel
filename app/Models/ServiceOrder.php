@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Models\Traits\BelongsToCompany;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -76,11 +77,49 @@ class ServiceOrder extends Model
     ];
 
     /**
-     * The perennial operational batch the service runs on.
+     * The batch the order was started from. Kept until the column goes (Potreros 2.4b): read the
+     * batches it serves through servedBatches() / scopeServingBatch().
      */
     public function batch(): BelongsTo
     {
         return $this->belongsTo(Batch::class);
+    }
+
+    /** The batches the order serves or served, with their dates (P17). */
+    public function servedBatches(): HasMany
+    {
+        return $this->hasMany(ServiceOrderBatch::class)->orderBy('id');
+    }
+
+    /**
+     * The names of the batches the order serves or served, oldest first ("Vientres 1 + Vientres 2").
+     * Uses the loaded servedBatches.batch relation when present.
+     *
+     * @return list<string>
+     */
+    public function servedBatchNames(): array
+    {
+        $rows = $this->relationLoaded('servedBatches') ? $this->servedBatches : $this->servedBatches()->with('batch:id,name')->get();
+
+        return $rows->map(static fn (ServiceOrderBatch $row): string => (string) ($row->batch?->name ?? "Lote #{$row->batch_id}"))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Orders with a row for the batch in service_order_batches. $openOnly keeps the rows not ended
+     * yet: planned (no served_from) or running.
+     */
+    public function scopeServingBatch(Builder $query, int $batchId, bool $openOnly = false): Builder
+    {
+        return $query->whereExists(function ($sub) use ($batchId, $openOnly) {
+            $sub->selectRaw('1')
+                ->from('service_order_batches')
+                ->whereColumn('service_order_batches.service_order_id', 'service_orders.id')
+                ->where('service_order_batches.batch_id', $batchId)
+                ->when($openOnly, fn ($q) => $q->whereNull('service_order_batches.served_until'));
+        });
     }
 
     public function requestedByUser(): BelongsTo

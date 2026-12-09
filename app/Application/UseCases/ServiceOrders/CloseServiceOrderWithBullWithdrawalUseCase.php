@@ -70,7 +70,6 @@ final class CloseServiceOrderWithBullWithdrawalUseCase
             $bulls = $this->bullWithdrawal->withdraw(
                 orderId: (int) $order->getId(),
                 companyId: $dto->companyId,
-                serviceBatchId: $order->getBatchId(),
                 orderCode: $order->getCode(),
                 withdrawalDate: $dto->withdrawalDate,
                 bullDestinations: $dto->bullDestinations,

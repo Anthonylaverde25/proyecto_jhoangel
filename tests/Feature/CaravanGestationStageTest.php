@@ -346,6 +346,7 @@ class CaravanGestationStageTest extends TestCase
             'service_type' => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
 
         // 3. Perform import of a pregnant cow
         $response = $this->postJson('http://test.localhost/api/caravans/import', [

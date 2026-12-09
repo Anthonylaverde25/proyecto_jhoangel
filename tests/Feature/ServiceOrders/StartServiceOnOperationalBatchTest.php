@@ -220,13 +220,14 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
         // Another company already uses the code this one gets next: each company has its own series.
         $next = app(\App\Core\Services\ServiceOrderCodeGenerator::class)->next((int) $this->company->id, '2026-11-01');
         $other = Company::where('id', '!=', $this->company->id)->firstOrFail();
-        ServiceOrder::withoutGlobalScopes()->create([
+        $seeded = ServiceOrder::withoutGlobalScopes()->create([
             'company_id' => $other->id,
             'batch_id' => Batch::withoutGlobalScopes()->where('company_id', $other->id)->value('id'),
             'code' => $next,
             'status' => 'SUCCESS',
             'planned_start_date' => '2026-01-10',
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($seeded, (int) $seeded->batch_id);
 
         $response = $this->start([$bull->id])->assertStatus(201);
 

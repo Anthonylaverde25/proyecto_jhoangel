@@ -30,6 +30,7 @@ use App\Models\ExitOrder;
 use App\Models\ExitOrderAnimal;
 use App\Models\SemenSire;
 use App\Models\ServiceOrder;
+use App\Models\ServiceOrderBatch;
 use App\Models\UnitOfMeasure;
 use App\Models\Warehouse;
 use Database\Seeders\Concerns\SeedsPartners;
@@ -357,7 +358,7 @@ class GeneticTraceabilityTestSeeder extends Seeder
 
     private function closedOrder(string $code, int $batchId, ServiceMethod $method, string $startDate, string $endDate): ServiceOrder
     {
-        return ServiceOrder::withoutGlobalScopes()->firstOrCreate(
+        $order = ServiceOrder::withoutGlobalScopes()->firstOrCreate(
             ['company_id' => $this->companyId, 'code' => $code],
             [
                 'batch_id' => $batchId,
@@ -373,6 +374,11 @@ class GeneticTraceabilityTestSeeder extends Seeder
                 'observations' => 'Orden histórica cerrada para escenario de trazabilidad genética.',
             ]
         );
+        if ($order->wasRecentlyCreated) {
+            ServiceOrderBatch::forOrder($order, $batchId);
+        }
+
+        return $order;
     }
 
     private function linkLineage(

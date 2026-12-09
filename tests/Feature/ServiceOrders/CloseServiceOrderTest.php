@@ -89,6 +89,7 @@ class CloseServiceOrderTest extends VeterinaryTestCase
             'approved_at'          => now(),
             'executed_at'          => now(),
         ]);
+        \App\Models\ServiceOrderBatch::forOrder($order, (int) $order->batch_id);
 
         ServiceOrderFemale::create([
             'company_id'          => $this->company->id,

@@ -18,6 +18,7 @@ use App\Models\CaravanMovement;
 use App\Models\CaravanWeight;
 use App\Models\Company;
 use App\Models\ServiceOrder;
+use App\Models\ServiceOrderBatch;
 use App\Models\ServiceOrderFemale;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -201,6 +202,10 @@ class BirthOrderTestSeeder extends Seeder
                 'actual_end_date' => now()->subMonths(8)->toDateString(),
             ]
         );
+
+        if ($order->wasRecentlyCreated) {
+            ServiceOrderBatch::forOrder($order, $batchId);
+        }
 
         ServiceOrderFemale::withoutGlobalScopes()->updateOrCreate(
             ['service_order_id' => $order->id, 'female_caravan_id' => $cowId],

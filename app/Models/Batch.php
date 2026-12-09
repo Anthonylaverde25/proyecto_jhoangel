@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\HasOneThrough;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 
 class Batch extends Model
 {
@@ -215,29 +217,32 @@ class Batch extends Model
     /**
      * Every service the batch went through (1 to N campaigns), newest first.
      */
-    public function serviceOrders(): HasMany
+    public function serviceOrders(): HasManyThrough
     {
-        return $this->hasMany(ServiceOrder::class, 'batch_id')
-            ->orderByDesc('planned_start_date');
+        return $this->hasManyThrough(ServiceOrder::class, ServiceOrderBatch::class, 'batch_id', 'id', 'id', 'service_order_id')
+            ->distinct()
+            ->orderByDesc('service_orders.planned_start_date');
     }
 
     /**
-     * The service running on the batch, if any (DRAFT or APPROVED: at most one, enforced by index).
+     * The service serving the batch now, if any: DRAFT or APPROVED with an open row for it (at
+     * most one running, enforced by uq_sob_one_running_per_batch).
      */
-    public function activeServiceOrder(): HasOne
+    public function activeServiceOrder(): HasOneThrough
     {
-        return $this->hasOne(ServiceOrder::class, 'batch_id')
-            ->whereIn('status', ['DRAFT', 'APPROVED']);
+        return $this->hasOneThrough(ServiceOrder::class, ServiceOrderBatch::class, 'batch_id', 'id', 'id', 'service_order_id')
+            ->whereNull('service_order_batches.served_until')
+            ->whereIn('service_orders.status', ['DRAFT', 'APPROVED']);
     }
 
     /**
      * The order that keeps the batch from starting another: running or waiting for its diagnosis.
      */
-    public function unclosedServiceOrder(): HasOne
+    public function unclosedServiceOrder(): HasOneThrough
     {
-        return $this->hasOne(ServiceOrder::class, 'batch_id')
-            ->whereIn('status', ServiceOrderStatus::unclosedValues())
-            ->orderBy('id');
+        return $this->hasOneThrough(ServiceOrder::class, ServiceOrderBatch::class, 'batch_id', 'id', 'id', 'service_order_id')
+            ->whereIn('service_orders.status', ServiceOrderStatus::unclosedValues())
+            ->orderBy('service_orders.id');
     }
 
     /**

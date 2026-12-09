@@ -27,6 +27,7 @@ final class InseminationConsumption
         private readonly RegisterConsumptionUseCase $registerConsumption,
         private readonly IItemRepository $items,
         private readonly IServiceOrderInseminationRepository $inseminations,
+        private readonly \App\Core\Interfaces\IServiceOrderRepository $orders,
     ) {
     }
 
@@ -60,7 +61,8 @@ final class InseminationConsumption
                 $occurredAt,
                 $idempotencyKey,
                 $lines,
-                batchId: $order->getBatchId(),
+                // Charged to the batch only when the order serves one; with several it is not split yet.
+                batchId: count($served = $this->orders->servedBatchIdsOf((int) $order->getId())) === 1 ? $served[0] : null,
                 headsTreated: $heads,
                 notes: $notes,
                 createdBy: $userId,
