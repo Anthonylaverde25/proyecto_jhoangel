@@ -14,6 +14,8 @@ enum ServiceExposureExitReason: string
     case SERVICE_CLOSED = 'SERVICE_CLOSED';
     case DEATH = 'DEATH';
     case SALE = 'SALE';
+    /** The batch stopped sharing the bulls' place (Potreros P22). */
+    case LEFT_PADDOCK = 'LEFT_PADDOCK';
 
     /**
      * Maps the type of a caravan movement that took the female out of the serviced batch.
@@ -35,6 +37,7 @@ enum ServiceExposureExitReason: string
             self::SERVICE_CLOSED => 'Servicio cerrado',
             self::DEATH => 'Muerte',
             self::SALE => 'Venta',
+            self::LEFT_PADDOCK => 'Dejó de compartir lugar',
         };
     }
 }
