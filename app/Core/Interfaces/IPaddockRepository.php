@@ -1,0 +1,54 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Core\Interfaces;
+
+use App\Core\Entities\BatchPaddockStayEntity;
+use App\Core\Entities\PaddockEntity;
+use App\Core\Enums\PaddockStayExitSource;
+use App\Core\Enums\PaddockStaySource;
+
+/**
+ * Paddocks and batch stays. Every query filters by company explicitly.
+ */
+interface IPaddockRepository
+{
+    public function findById(int $id, int $companyId): ?PaddockEntity;
+
+    /** Active ones first, then by name. @return list<PaddockEntity> */
+    public function findAll(int $companyId, bool $onlyActive = false): array;
+
+    public function create(PaddockEntity $paddock): PaddockEntity;
+
+    public function save(PaddockEntity $paddock): PaddockEntity;
+
+    public function nameTaken(int $companyId, string $name, ?int $exceptId = null): bool;
+
+    public function codeTaken(int $companyId, string $code, ?int $exceptId = null): bool;
+
+    /** The batch's current stay, if it is in a paddock. */
+    public function openStayOf(int $batchId, int $companyId): ?BatchPaddockStayEntity;
+
+    /** The batch's most recent stay, open or closed. */
+    public function lastStayOf(int $batchId, int $companyId): ?BatchPaddockStayEntity;
+
+    /** Current stays of the company, optionally of one paddock. @return list<BatchPaddockStayEntity> */
+    public function openStays(int $companyId, ?int $paddockId = null): array;
+
+    /** Every stay of a batch, newest first. @return list<BatchPaddockStayEntity> */
+    public function staysOfBatch(int $batchId, int $companyId): array;
+
+    /** Every stay in a paddock, newest first. @return list<BatchPaddockStayEntity> */
+    public function staysOfPaddock(int $paddockId, int $companyId): array;
+
+    /** The day each paddock was last left, for those empty today. @return array<int, string> paddock id => date */
+    public function lastLeftOnByPaddock(int $companyId): array;
+
+    public function openStay(int $companyId, int $batchId, int $paddockId, string $enteredOn, PaddockStaySource $source, ?int $userId): BatchPaddockStayEntity;
+
+    public function closeStay(int $stayId, int $companyId, string $leftOn, PaddockStayExitSource $exitSource): void;
+
+    /** Undoes a close: the stay is current again. */
+    public function reopenStay(int $stayId, int $companyId): void;
+}

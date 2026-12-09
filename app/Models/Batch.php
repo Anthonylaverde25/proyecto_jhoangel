@@ -240,6 +240,23 @@ class Batch extends Model
             ->orderBy('id');
     }
 
+    /**
+     * Every paddock the batch went through, newest first.
+     */
+    public function paddockStays(): HasMany
+    {
+        return $this->hasMany(BatchPaddockStay::class)->orderByDesc('entered_on')->orderByDesc('id');
+    }
+
+    /**
+     * The batch's current paddock: its open stay (at most one, enforced by index). There is no copy
+     * of it on the batch (P26).
+     */
+    public function currentStay(): HasOne
+    {
+        return $this->hasOne(BatchPaddockStay::class)->whereNull('left_on');
+    }
+
     public function isInService(): bool
     {
         return $this->activeServiceOrder()->exists();
