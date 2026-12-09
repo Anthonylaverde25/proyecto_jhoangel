@@ -65,6 +65,9 @@ class TestScenariosSeeder extends Seeder
             // Crías nacidas o destetadas sin pesar (PES-*), una por etapa del plazo: «Por pesar», el
             // aviso del tablero y lo que dice la IA antes de un pesaje (peso de hito o control).
             MilestoneWeighingTestSeeder::class,
+            // Potreros (Fase 1): Sur con Vientres 1 y 2, Este con la Torada, Norte en descanso y un
+            // corral; base del escenario de servicio en potrero de la Fase 2.
+            PaddockScenarioSeeder::class,
         ]);
     }
 }
