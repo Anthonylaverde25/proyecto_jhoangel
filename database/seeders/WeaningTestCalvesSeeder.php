@@ -41,6 +41,8 @@ use Illuminate\Support\Facades\DB;
  *        2026" as Vaquillona / Reposición.
  *      · DS-20260915-0003 — DST-T-63..66 and 69..70, every calf to "Destete Septiembre 2026",
  *        category decided at the chute, weaning type left to be marked.
+ *  - Three empty Recría batches of the calf types ({@see self::CALF_GROWING_BATCHES}), to wean
+ *    early straight into Recría: males only, females only, or both sexes.
  *
  * Re-running it puts DST-T-01..48 back where they started and erases what the loads wrote: the
  * weaning weights and movements of those calves, the weight curve of the test batches, and the
@@ -81,6 +83,12 @@ class WeaningTestCalvesSeeder extends Seeder
         'Destete Por Animal Prueba 2026',
         'Destete Corral Prueba 2026',
     ];
+    /** Empty Recría batches a weaning may send calves to: name => batch type code. */
+    private const CALF_GROWING_BATCHES = [
+        'Recría Terneros Machos (TEST destete)' => 'GROWING_MALE_CALVES',
+        'Recría Terneras (TEST destete)' => 'GROWING_FEMALE_CALVES',
+        'Recría Terneros (TEST destete)' => 'GROWING_CALVES',
+    ];
     private const BIRTH_DATE = '2026-02-10';
     private const SERVICE_START_DATE = '2025-05-05';
 
@@ -119,7 +127,12 @@ class WeaningTestCalvesSeeder extends Seeder
             );
         }
 
-        $batchIds = [(int) $breedingBatch->id, (int) $otherHerd->id, (int) $weaningBatch->id];
+        $batchIds = [
+            (int) $breedingBatch->id,
+            (int) $otherHerd->id,
+            (int) $weaningBatch->id,
+            ...$this->resolveCalfGrowingBatches($companyId),
+        ];
         $this->eraseLoads($companyId, $calfIds, $batchIds);
         $this->seedOrders($companyId, $weaningBatch);
         $this->refreshBatchCaches($batchIds);
@@ -149,6 +162,43 @@ class WeaningTestCalvesSeeder extends Seeder
                 'observaciones' => $observaciones,
             ]
         );
+    }
+
+    /**
+     * The Recría batches of the calf types. Calves weaned into them go back to their rodeo on the
+     * next run, so the batches are left empty again.
+     *
+     * @return list<int>
+     */
+    private function resolveCalfGrowingBatches(int $companyId): array
+    {
+        $recriaActivity = Activity::withoutGlobalScopes()->where('code', 'RECRIA')->first();
+        $ids = [];
+
+        foreach (self::CALF_GROWING_BATCHES as $name => $typeCode) {
+            $type = BatchType::withoutGlobalScopes()->where('code', $typeCode)->first();
+
+            if (!$type) {
+                $this->command?->warn("WeaningTestCalvesSeeder: no existe el tipo de lote {$typeCode}; se omite '{$name}'.");
+
+                continue;
+            }
+
+            $ids[] = (int) Batch::withoutGlobalScopes()->updateOrCreate(
+                ['company_id' => $companyId, 'name' => $name],
+                [
+                    'farm_id' => null,
+                    'activity_id' => $recriaActivity?->id,
+                    'batch_type_id' => $type->id,
+                    'is_confined' => false,
+                    'is_active' => true,
+                    'is_system' => false,
+                    'observaciones' => 'Lote de recría de terneros para probar el destete temprano a Recría.',
+                ]
+            )->id;
+        }
+
+        return $ids;
     }
 
     private function resolveWeaningBatch(int $companyId): Batch
