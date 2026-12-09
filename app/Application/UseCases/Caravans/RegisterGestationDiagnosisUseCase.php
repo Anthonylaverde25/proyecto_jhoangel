@@ -150,7 +150,8 @@ final class RegisterGestationDiagnosisUseCase
         );
 
         // Found empty before, moved out of the service batch, pregnant now: recorded, and reported.
-        if ($previousVerdict === FemaleReproductiveVerdict::EMPTY && $saved->getBatchId() !== $serviceOrder->getBatchId()) {
+        if ($previousVerdict === FemaleReproductiveVerdict::EMPTY
+            && !in_array($saved->getBatchId(), $this->serviceOrderRepository->servedBatchIdsOf((int) $serviceOrder->getId()), true)) {
             $this->raisePregnantOutsideServiceBatch($dto, $companyId, $saved, $serviceOrder, $diagnosisDate);
         }
 
@@ -439,7 +440,7 @@ final class RegisterGestationDiagnosisUseCase
             metadata: [
                 'diagnosis_date' => $diagnosisDate,
                 'current_batch_id' => $batchId,
-                'service_batch_id' => $serviceOrder->getBatchId(),
+                'service_batch_ids' => $this->serviceOrderRepository->servedBatchIdsOf((int) $serviceOrder->getId()),
             ],
             raisedByUserId: $dto->userId
         );

@@ -24,6 +24,8 @@ class RotatePaddockRequest extends FormRequest
             'date' => ['required', 'date_format:Y-m-d'],
             // AI channels: answers what the move would do and writes nothing (the review step).
             'dry_run' => ['sometimes', 'boolean'],
+            // The bulls of a service order serving the batch stay where they are (P22).
+            'bulls_stay' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -48,5 +50,11 @@ class RotatePaddockRequest extends FormRequest
     public function dryRun(): bool
     {
         return $this->boolean('dry_run');
+    }
+
+    /** null: the bulls follow their served batches by default. */
+    public function bullsGo(): ?bool
+    {
+        return $this->has('bulls_stay') ? !$this->boolean('bulls_stay') : null;
     }
 }

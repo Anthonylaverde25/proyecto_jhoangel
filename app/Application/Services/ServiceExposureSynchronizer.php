@@ -16,9 +16,10 @@ use App\Core\Interfaces\IServiceOrderRepository;
 /**
  * Keeps the exposure window of every female in line with where she physically is.
  *
- * A service runs on a batch, so the exposed females are whoever shares the paddock with the
- * bulls: a female leaving the batch stops being exposed, and one entering a batch under natural
- * service starts being exposed from that day. Controlled service and AI expose only the females
+ * A service serves one or more batches, so the exposed females are whoever shares the place
+ * with the bulls: a female leaving a served batch stops being exposed, one entering a served
+ * batch under natural service starts being exposed from that day, and one moving between two
+ * batches the same order serves stays exposed without a break. Controlled service and AI expose only the females
  * the operator picked, so nobody joins them automatically.
  */
 final class ServiceExposureSynchronizer
@@ -45,8 +46,19 @@ final class ServiceExposureSynchronizer
             $this->serviceOrderRepository->markExitedWhereUnchecked($caravanId);
         }
 
+        $leftService = $fromBatchId !== null ? $this->serviceOrderRepository->findActiveServiceOnBatch($fromBatchId) : null;
+        $joinedService = $toBatchId !== null ? $this->serviceOrderRepository->findActiveServiceOnBatch($toBatchId) : null;
+
+        // Between two batches of the same order she never left the bulls.
+        if ($leftService !== null && $joinedService !== null && $leftService['id'] === $joinedService['id']
+            && $leftService['status'] === ServiceOrderStatus::APPROVED->value
+            && $this->serviceOrderRepository->isFemaleInOrder($leftService['id'], $caravanId)) {
+            $this->serviceOrderRepository->updateExposedBatch($leftService['id'], $caravanId, (int) $toBatchId);
+
+            return;
+        }
+
         if ($fromBatchId !== null) {
-            $leftService = $this->serviceOrderRepository->findActiveServiceOnBatch($fromBatchId);
             if ($leftService !== null && $leftService['status'] === ServiceOrderStatus::APPROVED->value) {
                 $this->serviceOrderRepository->closeFemaleExposure(
                     $leftService['id'],
@@ -61,7 +73,6 @@ final class ServiceExposureSynchronizer
             return;
         }
 
-        $joinedService = $this->serviceOrderRepository->findActiveServiceOnBatch($toBatchId);
         if ($joinedService === null
             || $joinedService['status'] !== ServiceOrderStatus::APPROVED->value
             || $joinedService['is_controlled_service']
@@ -81,7 +92,7 @@ final class ServiceExposureSynchronizer
             return;
         }
 
-        $this->serviceOrderRepository->openFemaleExposure($joinedService['id'], $companyId, $caravanId, $date, true);
+        $this->serviceOrderRepository->openFemaleExposure($joinedService['id'], $companyId, $caravanId, $date, true, $toBatchId);
         $this->reportPendingTacto($caravanId, $joinedService['id'], $companyId, $date);
     }
 

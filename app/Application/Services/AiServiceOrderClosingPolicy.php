@@ -8,6 +8,7 @@ use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Interfaces\IBatchRepository;
+use App\Core\Interfaces\IServiceOrderRepository;
 
 /**
  * What an AI client (assistant, MCP) must respect to close a service order by its diagnosis.
@@ -17,8 +18,10 @@ use App\Core\Interfaces\IBatchRepository;
  */
 final class AiServiceOrderClosingPolicy
 {
-    public function __construct(private readonly IBatchRepository $batches)
-    {
+    public function __construct(
+        private readonly IBatchRepository $batches,
+        private readonly IServiceOrderRepository $orders,
+    ) {
     }
 
     /**
@@ -76,8 +79,8 @@ final class AiServiceOrderClosingPolicy
             throw ServiceOrderDomainException::domainError("El lote de destino de {$who} no existe en la empresa activa.");
         }
 
-        if ($batchId === $order->getBatchId()) {
-            throw ServiceOrderDomainException::domainError("El lote de destino de {$who} no puede ser el lote de servicio.");
+        if (in_array($batchId, $this->orders->servedBatchIdsOf((int) $order->getId()), true)) {
+            throw ServiceOrderDomainException::domainError("El lote de destino de {$who} no puede ser un lote del servicio.");
         }
 
         if (!$batch->isActive() || $batch->isSystem() || $batch->isExternal()) {

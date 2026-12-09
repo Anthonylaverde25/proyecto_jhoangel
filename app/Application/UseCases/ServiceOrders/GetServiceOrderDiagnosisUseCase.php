@@ -160,9 +160,46 @@ final class GetServiceOrderDiagnosisUseCase
             // Why an AI client (assistant, MCP) cannot close it; null when it can.
             'ai_close_blocker' => $this->aiClosingPolicy->blocker($order, $pendingIfClosedToday),
             'rounds' => $detail['rounds'],
+            'by_batch' => self::byBatch($females),
             'females' => $females,
             'incidents' => $this->incidentRepository->listByOrder($orderId),
         ];
+    }
+
+    /**
+     * The tacto per batch the females were with the bulls in (P17): an order that served two
+     * batches reports the pregnancy rate of each, not one blended figure. The rate is pregnant over
+     * the females still counted (exited ones out); null while none is.
+     *
+     * @param list<array<string, mixed>> $females
+     * @return list<array{batch_id: ?int, batch_name: ?string, females: int, pregnant: int, empty: int, unchecked: int, exited: int, pregnancy_rate: ?float}>
+     */
+    private static function byBatch(array $females): array
+    {
+        $groups = [];
+        foreach ($females as $female) {
+            $key = (string) ($female['exposed_batch_id'] ?? 'none');
+            $groups[$key] ??= [
+                'batch_id' => $female['exposed_batch_id'] ?? null,
+                'batch_name' => $female['exposed_batch_name'] ?? null,
+                'females' => 0, 'pregnant' => 0, 'empty' => 0, 'unchecked' => 0, 'exited' => 0,
+            ];
+            $groups[$key]['females']++;
+            $status = (string) $female['reproductive_status'];
+            match ($status) {
+                'PREGNANT' => $groups[$key]['pregnant']++,
+                'EMPTY' => $groups[$key]['empty']++,
+                'EXITED' => $groups[$key]['exited']++,
+                default => $groups[$key]['unchecked']++,
+            };
+        }
+
+        return array_values(array_map(static function (array $group): array {
+            $counted = $group['females'] - $group['exited'];
+            $group['pregnancy_rate'] = $counted > 0 ? round(100 * $group['pregnant'] / $counted, 1) : null;
+
+            return $group;
+        }, $groups));
     }
 
     /**

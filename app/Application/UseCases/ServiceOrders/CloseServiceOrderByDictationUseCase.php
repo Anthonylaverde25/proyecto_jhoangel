@@ -130,7 +130,7 @@ final class CloseServiceOrderByDictationUseCase
             'needs_bull_decision' => $needsBulls,
             'bulls' => $bulls,
             'non_pregnant_in_service_batch' => $needsBulls
-                ? count($this->orders->findNonPregnantFemalesInBatch((int) $order->getId(), $order->getBatchId()))
+                ? count($this->orders->findNonPregnantFemalesWithBulls((int) $order->getId()))
                 : 0,
             'empties_to_confirm' => array_map(
                 static fn (int $id): string => $byId[$id] ?? (string) $id,

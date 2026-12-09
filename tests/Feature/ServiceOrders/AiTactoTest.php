@@ -560,7 +560,7 @@ class AiTactoTest extends McpTestCase
         $refused = $this->closeByAi($orderId, ['bull_action' => 'MOVE_NOW', 'bull_destination_batch_id' => $this->rodeo->id])
             ->assertStatus(422);
         // Told together with what is still pending.
-        $this->assertStringContainsString('El lote de destino de los toros no puede ser el lote de servicio.', (string) $refused->json('message'));
+        $this->assertStringContainsString('El lote de destino de los toros no puede ser un lote del servicio.', (string) $refused->json('message'));
         $this->assertStringContainsString('Faltan pendientes', (string) $refused->json('message'));
         $this->closeByAi($orderId, [
             'bull_action' => 'STAY', 'remaining_females_action' => 'MOVE_OUT',

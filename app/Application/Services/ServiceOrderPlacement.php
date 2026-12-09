@@ -77,7 +77,7 @@ final class ServiceOrderPlacement
             }
             foreach ($servedBatchIds as $batchId) {
                 if ($this->paddocks->openStayOf($batchId, $companyId)?->paddockId !== $paddockId) {
-                    ($this->moveBatch)($batchId, $paddockId, $startDate, $companyId, $userId, PaddockStaySource::SERVICE_START);
+                    ($this->moveBatch)($batchId, $paddockId, $startDate, $companyId, $userId, PaddockStaySource::SERVICE_START, followService: false);
                 }
             }
         }

@@ -1,0 +1,224 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\ServiceOrders;
+
+use App\Application\Services\ServiceExposureSynchronizer;
+use App\Models\Activity;
+use App\Models\Batch;
+use App\Models\BatchPaddockStay;
+use App\Models\Caravan;
+use App\Models\Paddock;
+use App\Models\ServiceOrderBatch;
+use App\Models\ServiceOrderFemale;
+use App\Models\ServiceOrderLocation;
+use Tests\Feature\Veterinary\VeterinaryTestCase;
+
+/**
+ * Etapa 2.3 (Potreros, Fase 2): during the service the order follows its bulls. Served batches
+ * that change paddock take the bulls with them by default (P22), a rotation moves the order
+ * (P21), a batch that arrives where the bulls are joins the order (P6), and the tacto is read
+ * per batch the females were with the bulls in.
+ */
+class ServiceFollowsBatchesTest extends VeterinaryTestCase
+{
+    private const START = '2026-12-05';
+    private const MOVE = '2026-12-07';
+
+    private Batch $cows;
+    private Batch $heifers;
+    private Batch $torada;
+    private Batch $empties;
+    private Paddock $south;
+    private Paddock $north;
+    private int $activityId;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->activityId = (int) Activity::updateOrCreate(['code' => 'CRIA'], ['name' => 'Cría'])->id;
+        $this->cows = $this->batch('Vientres 1');
+        $this->heifers = $this->batch('Vientres 2');
+        $this->torada = $this->batch('Torada');
+        $this->empties = $this->batch('Vacías');
+        $this->south = $this->paddock('Potrero Sur');
+        $this->north = $this->paddock('Potrero Norte');
+        foreach ([$this->cows, $this->heifers] as $batch) {
+            $this->stay($batch, $this->south);
+        }
+        for ($n = 1; $n <= 3; $n++) {
+            $this->female("V-00{$n}", $this->cows);
+            $this->female("Q-00{$n}", $this->heifers);
+        }
+    }
+
+    public function test_a_rotation_takes_both_batches_and_the_bulls_without_cutting_the_exposure(): void
+    {
+        $orderId = $this->startOnBoth();
+
+        $this->apiAs('POST', "/paddocks/{$this->south->id}/rotate", ['to_paddock_id' => $this->north->id, 'date' => self::MOVE])->assertOk();
+
+        $this->assertSame($this->north->id, (int) $this->openLocation($orderId)->paddock_id);
+        $this->assertSame(self::MOVE, ServiceOrderLocation::where('service_order_id', $orderId)->where('paddock_id', $this->south->id)->value('left_on')?->format('Y-m-d'));
+        $this->assertSame(2, ServiceOrderBatch::where('service_order_id', $orderId)->whereNull('served_until')->count());
+        $this->assertSame(6, ServiceOrderFemale::where('service_order_id', $orderId)->whereNull('exposed_until')->count());
+    }
+
+    public function test_moving_every_served_batch_by_hand_also_takes_the_bulls(): void
+    {
+        $orderId = $this->startOnBoth();
+
+        $this->moveTo($this->heifers, $this->north)->assertOk();
+        // One of two left: the bulls stay with the cows, the heifers stop being served.
+        $this->assertSame($this->south->id, (int) $this->openLocation($orderId)->paddock_id);
+        $this->assertSame('LEFT_PADDOCK', ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $this->heifers->id)->value('exit_reason'));
+        $this->assertSame(3, ServiceOrderFemale::where('service_order_id', $orderId)->where('exit_reason', 'LEFT_PADDOCK')->count());
+
+        // The last served batch leaves: the bulls go with it.
+        $this->moveTo($this->cows, $this->north)->assertOk();
+        $this->assertSame($this->north->id, (int) $this->openLocation($orderId)->paddock_id);
+        // The heifers are in the paddock the bulls arrived to: they are served again from that day.
+        $this->assertTrue(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $this->heifers->id)->whereNull('served_until')->where('joined_after_start', true)->exists());
+        $this->assertSame(6, ServiceOrderFemale::where('service_order_id', $orderId)->whereNull('exposed_until')->count());
+    }
+
+    public function test_bulls_said_to_stay_end_the_exposure_of_the_batches_that_left(): void
+    {
+        $orderId = $this->startOnBoth();
+
+        $this->apiAs('POST', "/paddocks/{$this->south->id}/rotate", ['to_paddock_id' => $this->north->id, 'date' => self::MOVE, 'bulls_stay' => true])->assertOk();
+
+        $this->assertSame($this->south->id, (int) $this->openLocation($orderId)->paddock_id);
+        $this->assertSame(0, ServiceOrderBatch::where('service_order_id', $orderId)->whereNull('served_until')->count());
+        $this->assertSame(6, ServiceOrderFemale::where('service_order_id', $orderId)->where('exit_reason', 'LEFT_PADDOCK')->where('exposed_until', self::MOVE)->count());
+    }
+
+    public function test_a_batch_that_arrives_where_the_bulls_are_joins_the_order(): void
+    {
+        $orderId = $this->startOnBoth();
+        $late = $this->batch('Vientres 3');
+        $this->stay($late, $this->north);
+        $cow = $this->female('L-001', $late);
+
+        $this->moveTo($late, $this->south)->assertOk();
+
+        $row = ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $late->id)->sole();
+        $this->assertTrue((bool) $row->joined_after_start);
+        $this->assertSame(self::MOVE, $row->served_from->format('Y-m-d'));
+        $exposure = ServiceOrderFemale::where('service_order_id', $orderId)->where('female_caravan_id', $cow->id)->sole();
+        $this->assertSame(self::MOVE, $exposure->exposed_from->format('Y-m-d'));
+        $this->assertSame($late->id, (int) $exposure->exposed_batch_id);
+    }
+
+    public function test_a_paddock_with_another_orders_bulls_is_refused_unless_the_bulls_stay(): void
+    {
+        $orderId = $this->startOnBoth();
+        $other = $this->batch('Rodeo Norte');
+        $this->stay($other, $this->north);
+        $this->female('N-001', $other);
+        $this->apiAs('POST', "/batches/{$other->id}/start-service", [
+            'male_caravan_ids' => [$this->bullInTorada('ANTHONY-TORO-TEST-005')->id],
+            'planned_start_date' => self::START,
+            'service_type' => 'single',
+        ])->assertStatus(201);
+
+        $this->apiAs('POST', "/paddocks/{$this->south->id}/rotate", ['to_paddock_id' => $this->north->id, 'date' => self::MOVE])
+            ->assertStatus(422)->assertJsonPath('code', 'PADDOCK_HAS_SERVICE');
+        $this->assertSame($this->south->id, (int) $this->openLocation($orderId)->paddock_id);
+        $this->assertSame($this->south->id, (int) BatchPaddockStay::where('batch_id', $this->cows->id)->whereNull('left_on')->value('paddock_id'));
+    }
+
+    public function test_a_cow_moving_between_two_served_batches_stays_exposed(): void
+    {
+        $orderId = $this->startOnBoth();
+        $cow = Caravan::where('identification', 'V-001')->sole();
+
+        $cow->update(['batch_id' => $this->heifers->id]);
+        app(ServiceExposureSynchronizer::class)->onMovement($cow->id, $this->cows->id, $this->heifers->id, self::MOVE, 'TRANSFER');
+
+        $exposure = ServiceOrderFemale::where('service_order_id', $orderId)->where('female_caravan_id', $cow->id)->sole();
+        $this->assertNull($exposure->exposed_until);
+        $this->assertSame($this->heifers->id, (int) $exposure->exposed_batch_id);
+    }
+
+    public function test_the_tacto_is_read_per_batch_and_the_closing_takes_the_empties_of_both(): void
+    {
+        $orderId = $this->startOnBoth();
+        $verdicts = ['V-001' => true, 'V-002' => true, 'V-003' => false, 'Q-001' => true, 'Q-002' => false, 'Q-003' => false];
+        $diagnoses = [];
+        foreach ($verdicts as $tag => $pregnant) {
+            $diagnoses[] = ['caravan_id' => Caravan::where('identification', $tag)->value('id'), 'is_pregnant' => $pregnant];
+        }
+
+        $this->apiAs('POST', "/service-orders/{$orderId}/close-diagnosis", [
+            'closing_date' => now()->toDateString(),
+            'diagnoses' => $diagnoses,
+            'bull_action' => 'MOVE_NOW',
+            'bull_destination_batch_id' => $this->torada->id,
+            'empties_target_batch_id' => $this->empties->id,
+        ])->assertStatus(200);
+
+        $byBatch = collect($this->apiAs('GET', "/service-orders/{$orderId}/diagnosis")->assertOk()->json('by_batch'))->keyBy('batch_id');
+        $this->assertSame(2, $byBatch[$this->cows->id]['pregnant']);
+        $this->assertEquals(66.7, $byBatch[$this->cows->id]['pregnancy_rate']);
+        $this->assertSame(1, $byBatch[$this->heifers->id]['pregnant']);
+        $this->assertEquals(33.3, $byBatch[$this->heifers->id]['pregnancy_rate']);
+
+        // The empties of both served batches left to the empties batch.
+        foreach (['V-003', 'Q-002', 'Q-003'] as $tag) {
+            $this->assertSame($this->empties->id, (int) Caravan::where('identification', $tag)->value('batch_id'), $tag);
+        }
+        $this->assertSame(0, ServiceOrderBatch::where('service_order_id', $orderId)->whereNull('served_until')->count());
+        $this->assertNull($this->openLocation($orderId));
+    }
+
+    private function startOnBoth(): int
+    {
+        return (int) $this->apiAs('POST', "/batches/{$this->cows->id}/start-service", [
+            'male_caravan_ids' => [$this->bullInTorada('ANTHONY-TORO-TEST-004')->id],
+            'served_batch_ids' => [$this->heifers->id],
+            'planned_start_date' => self::START,
+            'service_type' => 'single',
+        ])->assertStatus(201)->json('id');
+    }
+
+    private function moveTo(Batch $batch, Paddock $paddock)
+    {
+        return $this->apiAs('POST', "/batches/{$batch->id}/paddock-move", ['paddock_id' => $paddock->id, 'date' => self::MOVE]);
+    }
+
+    private function openLocation(int $orderId): ?ServiceOrderLocation
+    {
+        return ServiceOrderLocation::where('service_order_id', $orderId)->whereNull('left_on')->first();
+    }
+
+    private function batch(string $name): Batch
+    {
+        return Batch::create(['company_id' => $this->company->id, 'name' => $name, 'is_active' => true, 'activity_id' => $this->activityId]);
+    }
+
+    private function paddock(string $name): Paddock
+    {
+        return Paddock::create(['company_id' => $this->company->id, 'name' => $name, 'kind' => 'PASTURE', 'area_ha' => 80, 'is_active' => true]);
+    }
+
+    private function stay(Batch $batch, Paddock $paddock): void
+    {
+        BatchPaddockStay::create(['company_id' => $this->company->id, 'batch_id' => $batch->id, 'paddock_id' => $paddock->id, 'entered_on' => '2026-11-01', 'source' => 'MANUAL']);
+    }
+
+    private function female(string $tag, Batch $batch): Caravan
+    {
+        return Caravan::create(['company_id' => $this->company->id, 'batch_id' => $batch->id, 'identification' => $tag, 'sex' => 'H', 'teeth' => 4]);
+    }
+
+    private function bullInTorada(string $tag): Caravan
+    {
+        $bull = Caravan::withoutGlobalScopes()->where('company_id', $this->company->id)->where('identification', $tag)->firstOrFail();
+        $bull->update(['batch_id' => $this->torada->id]);
+
+        return $bull;
+    }
+}

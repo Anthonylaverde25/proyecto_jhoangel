@@ -74,16 +74,12 @@ final class PreviewServiceOrderClosingUseCase
             'needs_bull_decision' => $needsBullDecision,
             'bulls_in_batch' => $bulls,
             'bull_actions' => $needsBullDecision ? array_map(static fn (ServiceClosureBullAction $a): string => $a->value, ServiceClosureBullAction::cases()) : [],
-            'empties_in_service_batch' => $named($this->serviceOrderRepository->findNonPregnantFemalesInBatch(
+            'empties_in_service_batch' => $named($this->serviceOrderRepository->findNonPregnantFemalesWithBulls(
                 $orderId,
-                $order->getBatchId(),
                 [FemaleReproductiveVerdict::EMPTY->value]
             )),
             // Every female that is not pregnant and would stay with the bulls if they do not leave now.
-            'non_pregnant_in_service_batch' => $named($this->serviceOrderRepository->findNonPregnantFemalesInBatch(
-                $orderId,
-                $order->getBatchId()
-            )),
+            'non_pregnant_in_service_batch' => $named($this->serviceOrderRepository->findNonPregnantFemalesWithBulls($orderId)),
         ];
     }
 }

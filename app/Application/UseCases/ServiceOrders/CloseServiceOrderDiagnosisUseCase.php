@@ -24,7 +24,9 @@ use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\IServiceOrderInseminationRepository;
+use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
+use App\Core\ValueObjects\ServicePlaceChoice;
 use App\Models\Caravan;
 use Illuminate\Support\Facades\DB;
 
@@ -52,7 +54,8 @@ final class CloseServiceOrderDiagnosisUseCase
         private readonly StartBatchServiceOrderUseCase $startServiceOrder,
         private readonly CreateTransferOrderUseCase $createTransferOrder,
         private readonly IServiceOrderInseminationRepository $inseminations,
-        private readonly OrderCompletionResolver $completionResolver
+        private readonly OrderCompletionResolver $completionResolver,
+        private readonly IServiceOrderPlaceRepository $places
     ) {
     }
 
@@ -159,9 +162,8 @@ final class CloseServiceOrderDiagnosisUseCase
 
         // Optional: the final empties still in the service batch leave it.
         if ($dto->emptiesTargetBatchId !== null) {
-            $empties = $this->serviceOrderRepository->findNonPregnantFemalesInBatch(
+            $empties = $this->serviceOrderRepository->findNonPregnantFemalesWithBulls(
                 $orderId,
-                $order->getBatchId(),
                 [FemaleReproductiveVerdict::EMPTY->value]
             );
             $movedFemaleIds = array_merge($movedFemaleIds, $this->relocation->relocate(
@@ -183,13 +185,15 @@ final class CloseServiceOrderDiagnosisUseCase
         );
         $order->closeDiagnosis($closingDate, $dto->observations !== null && trim($dto->observations) !== '' ? "Cierre: {$dto->observations}" : null);
         $order->recordCompletedBy($completedBy);
+        // The continuation inherits where the service was: read it before the close ends it.
+        $inherited = $continueWith !== [] ? $this->inheritedPlace((int) $order->getId(), $dto->companyId) : null;
         $closed = $this->serviceOrderRepository->save(
             $order,
             (int) $dto->userId,
             $this->closingReason($order, $activeBullIds, $dto->bullAction)
         );
 
-        $continuation = $continueWith !== [] ? $this->startContinuation($dto, $closed, $activeBullIds, $continueWith, $closingDate) : null;
+        $continuation = $inherited !== null ? $this->startContinuation($dto, $closed, $activeBullIds, $continueWith, $closingDate, $inherited) : null;
         $transfer = $scheduleBulls ? $this->scheduleBullTransfer($dto, $closed, $activeBullIds) : null;
 
         return [
@@ -215,7 +219,7 @@ final class CloseServiceOrderDiagnosisUseCase
         ServiceClosureBullAction $bullAction,
         string $closingDate
     ): array {
-        $remaining = $this->serviceOrderRepository->findNonPregnantFemalesInBatch((int) $order->getId(), $order->getBatchId());
+        $remaining = $this->serviceOrderRepository->findNonPregnantFemalesWithBulls((int) $order->getId());
         if ($remaining === []) {
             return [[], []];
         }
@@ -238,8 +242,8 @@ final class CloseServiceOrderDiagnosisUseCase
         $target = $dto->remainingFemalesTargetBatchId
             ?? throw ServiceOrderDomainException::domainError('Elegí el lote al que salen los vientres no preñados.');
 
-        if ($target === $order->getBatchId()) {
-            throw ServiceOrderDomainException::domainError('El lote de destino de los vientres no preñados no puede ser el lote de servicio.');
+        if (in_array($target, $this->serviceOrderRepository->servedBatchIdsOf((int) $order->getId()), true)) {
+            throw ServiceOrderDomainException::domainError('El lote de destino de los vientres no preñados no puede ser un lote del servicio.');
         }
 
         $moved = $this->relocation->relocate(
@@ -262,7 +266,8 @@ final class CloseServiceOrderDiagnosisUseCase
         ServiceOrderEntity $parent,
         array $bullIds,
         array $femaleIds,
-        string $closingDate
+        string $closingDate,
+        array $inherited
     ): ServiceOrderEntity {
         $assignments = array_values(array_filter(
             $parent->getFemaleSireAssignments(),
@@ -286,8 +291,29 @@ final class CloseServiceOrderDiagnosisUseCase
             femaleSireAssignments: $assignments,
             observations: "Continuación de la orden {$parent->getCode()}: los toros siguen con los vientres no preñados.",
             parentServiceOrderId: (int) $parent->getId(),
-            employeeId: $parent->getEmployeeId()
+            employeeId: $parent->getEmployeeId(),
+            otherServedBatchIds: $inherited['batch_ids'],
+            place: $inherited['place']
         ));
+    }
+
+    /**
+     * The batches the parent still served and the place of its bulls.
+     *
+     * @return array{batch_ids: list<int>, place: ServicePlaceChoice}
+     */
+    private function inheritedPlace(int $orderId, int $companyId): array
+    {
+        $location = $this->places->currentLocationOf($orderId, $companyId);
+
+        return [
+            'batch_ids' => array_map(static fn ($row): int => $row->batchId, $this->places->runningBatchesOf($orderId, $companyId)),
+            'place' => match (true) {
+                $location === null => ServicePlaceChoice::whereTheBatchIs(),
+                $location->paddockId === null => ServicePlaceChoice::unregistered(),
+                default => ServicePlaceChoice::paddock($location->paddockId),
+            },
+        ];
     }
 
     /**

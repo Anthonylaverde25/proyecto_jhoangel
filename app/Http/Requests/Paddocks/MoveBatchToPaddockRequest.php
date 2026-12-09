@@ -24,6 +24,8 @@ class MoveBatchToPaddockRequest extends FormRequest
             'date' => ['required', 'date_format:Y-m-d'],
             // AI channels: answers what the move would do and writes nothing (the review step).
             'dry_run' => ['sometimes', 'boolean'],
+            // The bulls of a service order serving the batch stay where they are (P22).
+            'bulls_stay' => ['sometimes', 'boolean'],
             // BATCH_REFILLED: the paddock chosen for an empty batch that received animals (P7).
             'source' => ['nullable', Rule::in([PaddockStaySource::MANUAL->value, PaddockStaySource::BATCH_REFILLED->value])],
         ];
@@ -53,5 +55,11 @@ class MoveBatchToPaddockRequest extends FormRequest
     public function dryRun(): bool
     {
         return $this->boolean('dry_run');
+    }
+
+    /** null: the bulls follow their served batches by default. */
+    public function bullsGo(): ?bool
+    {
+        return $this->has('bulls_stay') ? !$this->boolean('bulls_stay') : null;
     }
 }

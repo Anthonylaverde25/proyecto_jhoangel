@@ -719,10 +719,24 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
 
     public function findActiveServiceOnBatch(int $batchId): ?array
     {
-        $row = ServiceOrder::withoutGlobalScopes()
+        $statuses = [ServiceOrderStatus::DRAFT->value, ServiceOrderStatus::APPROVED->value];
+        $served = ServiceOrderBatch::withoutGlobalScopes()
             ->where('batch_id', $batchId)
-            ->whereIn('status', [ServiceOrderStatus::DRAFT->value, ServiceOrderStatus::APPROVED->value])
-            ->first(['id', 'status', 'is_controlled_service', 'service_method']);
+            ->whereNotNull('served_from')
+            ->whereNull('served_until')
+            ->select('service_order_id');
+
+        // Orders that serve their batches through service_order_batches win; an order without
+        // any served batch row is still found by its batch_id until that column goes (2.4).
+        $row = ServiceOrder::withoutGlobalScopes()
+            ->whereIn('id', $served)
+            ->whereIn('status', $statuses)
+            ->first(['id', 'status', 'is_controlled_service', 'service_method'])
+            ?? ServiceOrder::withoutGlobalScopes()
+                ->where('batch_id', $batchId)
+                ->whereIn('status', $statuses)
+                ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('service_order_batches')->whereColumn('service_order_batches.service_order_id', 'service_orders.id'))
+                ->first(['id', 'status', 'is_controlled_service', 'service_method']);
 
         if ($row === null) {
             return null;
@@ -785,7 +799,25 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             ->exists();
     }
 
-    public function openFemaleExposure(int $orderId, int $companyId, int $femaleId, string $date, bool $joinedAfterStart): void
+    public function closeExposuresOfBatch(int $orderId, int $batchId, string $date, ServiceExposureExitReason $reason): int
+    {
+        return ServiceOrderFemale::withoutGlobalScopes()
+            ->where('service_order_id', $orderId)
+            ->whereNotNull('exposed_from')
+            ->whereNull('exposed_until')
+            ->whereIn('female_caravan_id', Caravan::withoutGlobalScopes()->where('batch_id', $batchId)->select('id'))
+            ->update(['exposed_until' => $date, 'exit_reason' => $reason->value]);
+    }
+
+    public function updateExposedBatch(int $orderId, int $femaleId, int $batchId): void
+    {
+        ServiceOrderFemale::withoutGlobalScopes()
+            ->where('service_order_id', $orderId)
+            ->where('female_caravan_id', $femaleId)
+            ->update(['exposed_batch_id' => $batchId]);
+    }
+
+    public function openFemaleExposure(int $orderId, int $companyId, int $femaleId, string $date, bool $joinedAfterStart, ?int $exposedBatchId = null): void
     {
         $existing = ServiceOrderFemale::withoutGlobalScopes()
             ->where('service_order_id', $orderId)
@@ -799,6 +831,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
                 'exposed_from'  => $existing->exposed_from ?? $date,
                 'exposed_until' => null,
                 'exit_reason'   => null,
+                'exposed_batch_id' => $exposedBatchId ?? $existing->exposed_batch_id,
             ]);
 
             return;
@@ -811,6 +844,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             'reproductive_status' => 'UNCHECKED',
             'exposed_from'       => $date,
             'joined_after_start' => $joinedAfterStart,
+            'exposed_batch_id'   => $exposedBatchId,
         ]);
     }
 
@@ -998,12 +1032,33 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             ]);
     }
 
-    public function findNonPregnantFemalesInBatch(int $orderId, int $batchId, array $verdicts = []): array
+    public function servedBatchIdsOf(int $orderId): array
+    {
+        $served = ServiceOrderBatch::withoutGlobalScopes()
+            ->where('service_order_id', $orderId)
+            ->whereNotNull('served_from')
+            ->where(fn ($query) => $query->whereNull('exit_reason')->orWhere('exit_reason', '!=', ServiceExposureExitReason::LEFT_PADDOCK->value))
+            ->orderBy('id')
+            ->pluck('batch_id')
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+        if ($served !== []) {
+            return $served;
+        }
+
+        $batchId = ServiceOrder::withoutGlobalScopes()->whereKey($orderId)->value('batch_id');
+
+        return $batchId !== null ? [(int) $batchId] : [];
+    }
+
+    public function findNonPregnantFemalesWithBulls(int $orderId, array $verdicts = []): array
     {
         $query = DB::table('service_order_females')
             ->join('caravans', 'caravans.id', '=', 'service_order_females.female_caravan_id')
             ->where('service_order_females.service_order_id', $orderId)
-            ->where('caravans.batch_id', $batchId)
+            ->whereIn('caravans.batch_id', $this->servedBatchIdsOf($orderId))
             ->whereNotIn('service_order_females.reproductive_status', [
                 FemaleReproductiveVerdict::PREGNANT->value,
                 FemaleReproductiveVerdict::EXITED->value,
@@ -1081,6 +1136,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         $rows = DB::table('service_order_females')
             ->join('caravans', 'caravans.id', '=', 'service_order_females.female_caravan_id')
             ->leftJoin('batches', 'batches.id', '=', 'caravans.batch_id')
+            ->leftJoin('batches as exposed_batches', 'exposed_batches.id', '=', 'service_order_females.exposed_batch_id')
             ->leftJoin('caravan_gestations', 'caravan_gestations.id', '=', 'service_order_females.gestation_id')
             ->where('service_order_females.service_order_id', $orderId)
             ->orderBy('caravans.identification')
@@ -1098,6 +1154,8 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
                 'caravans.identification',
                 'caravans.batch_id',
                 'batches.name as batch_name',
+                'service_order_females.exposed_batch_id',
+                'exposed_batches.name as exposed_batch_name',
                 'caravan_gestations.gestation_stage',
                 'caravan_gestations.gestation_months',
             ]);
@@ -1141,6 +1199,9 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
                 'identification' => (string) $row->identification,
                 'current_batch_id' => $row->batch_id !== null ? (int) $row->batch_id : null,
                 'current_batch_name' => $row->batch_name,
+                // The batch she was with the bulls in: the tacto is grouped by it.
+                'exposed_batch_id' => $row->exposed_batch_id !== null ? (int) $row->exposed_batch_id : null,
+                'exposed_batch_name' => $row->exposed_batch_name,
                 'reproductive_status' => $current,
                 'diagnosed_at' => $row->diagnosed_at !== null ? substr((string) $row->diagnosed_at, 0, 10) : null,
                 'exposed_from' => $row->exposed_from !== null ? substr((string) $row->exposed_from, 0, 10) : null,

@@ -81,6 +81,7 @@ return Application::configure(basePath: dirname(__DIR__))
                     'message' => $exception->getMessage(),
                     // A stable reason ("UNTAGGED_ANIMAL") for the exceptions that carry one.
                     ...(method_exists($exception, 'getErrorCode') ? ['code' => $exception->getErrorCode()] : []),
+                    ...(method_exists($exception, 'getReasonCode') && $exception->getReasonCode() !== null ? ['code' => $exception->getReasonCode()] : []),
                     // Field keys ("lines.3.quantity") let a sheet mark the offending cells.
                     'errors' => $exception instanceof \App\Core\Exceptions\FieldValidationException
                         ? $exception->getErrors()

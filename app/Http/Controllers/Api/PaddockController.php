@@ -125,7 +125,7 @@ class PaddockController extends Controller
 
     public function move(MoveBatchToPaddockRequest $request, int $id): JsonResponse
     {
-        $move = ($this->paddocks->move)($id, $request->paddockId(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request), $request->source());
+        $move = ($this->paddocks->move)($id, $request->paddockId(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request), $request->source(), $request->bullsGo());
 
         return response()->json((new PaddockMovePreviewResource($move))->toArray($request));
     }
@@ -140,7 +140,7 @@ class PaddockController extends Controller
             : $this->journal->within(
                 $this->origins->resolve($request),
                 AiWriteAction::PADDOCK_MOVE,
-                fn (): array => [($this->paddocks->move)($id, $request->paddockId(), $date, $companyId, $this->userId($request), PaddockStaySource::AI)],
+                fn (): array => [($this->paddocks->move)($id, $request->paddockId(), $date, $companyId, $this->userId($request), PaddockStaySource::AI, $request->bullsGo())],
                 AiWriteSubjects::paddockMoves(...),
             );
 
@@ -156,7 +156,7 @@ class PaddockController extends Controller
 
     public function rotate(RotatePaddockRequest $request, int $id): JsonResponse
     {
-        $moves = ($this->paddocks->rotate)($id, (int) $request->validated('to_paddock_id'), $request->batchIds(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request));
+        $moves = ($this->paddocks->rotate)($id, (int) $request->validated('to_paddock_id'), $request->batchIds(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request), PaddockStaySource::PADDOCK_ROTATION, $request->bullsGo());
 
         return $this->moves($request, $moves);
     }
@@ -172,7 +172,7 @@ class PaddockController extends Controller
             : $this->journal->within(
                 $this->origins->resolve($request),
                 AiWriteAction::PADDOCK_ROTATE,
-                fn (): array => ($this->paddocks->rotate)($id, $to, $request->batchIds(), $date, $companyId, $this->userId($request), PaddockStaySource::AI),
+                fn (): array => ($this->paddocks->rotate)($id, $to, $request->batchIds(), $date, $companyId, $this->userId($request), PaddockStaySource::AI, $request->bullsGo()),
                 AiWriteSubjects::paddockMoves(...),
             );
 

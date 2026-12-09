@@ -9,6 +9,8 @@ use App\Core\Entities\ServiceOrderLocationEntity;
 use App\Core\Enums\PaddockStaySource;
 use App\Core\Enums\ServiceExposureExitReason;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
+use App\Core\Enums\AnimalSex;
+use App\Models\Caravan;
 use App\Models\ServiceOrderBatch;
 use App\Models\ServiceOrderLocation;
 use Illuminate\Support\Facades\DB;
@@ -162,5 +164,17 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
             movedByUserId: $row->moved_by_user_id !== null ? (int) $row->moved_by_user_id : null,
             paddockName: $row->paddock?->name,
         );
+    }
+
+    public function femaleIdsInBatch(int $batchId, int $companyId): array
+    {
+        return Caravan::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->where('batch_id', $batchId)
+            ->where('sex', AnimalSex::FEMALE->value)
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
     }
 }

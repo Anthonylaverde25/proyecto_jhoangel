@@ -201,7 +201,9 @@ interface IServiceOrderRepository
     public function relocateBull(int $bullId, int $companyId, int $batchId): ?int;
 
     /**
-     * The active (DRAFT or APPROVED) service running on a batch, as a lightweight reference.
+     * The active (DRAFT or APPROVED) service serving a batch, as a lightweight reference: the
+     * order with a running served-batch row for it, or (orders without served batches yet) the
+     * one whose batch_id it is.
      *
      * @return array{id: int, status: string, is_controlled_service: bool, service_method: string}|null
      */
@@ -234,9 +236,15 @@ interface IServiceOrderRepository
     public function isFemaleInOrder(int $orderId, int $femaleId): bool;
 
     /**
-     * Start (or reopen) the exposure of a female to the service.
+     * Start (or reopen) the exposure of a female to the service, in the batch she is in.
      */
-    public function openFemaleExposure(int $orderId, int $companyId, int $femaleId, string $date, bool $joinedAfterStart): void;
+    public function openFemaleExposure(int $orderId, int $companyId, int $femaleId, string $date, bool $joinedAfterStart, ?int $exposedBatchId = null): void;
+
+    /** End the open exposures of the females that are in a batch now. Returns how many. */
+    public function closeExposuresOfBatch(int $orderId, int $batchId, string $date, ServiceExposureExitReason $reason): int;
+
+    /** The batch an exposed female is in now, for an order that serves several. */
+    public function updateExposedBatch(int $orderId, int $femaleId, int $batchId): void;
 
     /**
      * End the open exposure of a female. Returns false when she had none.
@@ -316,12 +324,22 @@ interface IServiceOrderRepository
     public function reopenLostPregnancy(int $gestationId): void;
 
     /**
-     * Females of the order, other than the pregnant and the exited ones, still in the batch.
+     * The batches that were with the order's bulls: every batch it served, except those that left
+     * the bulls behind (LEFT_PADDOCK). An order without served batches yet falls back to its
+     * batch_id until that column goes (2.4).
+     *
+     * @return list<int>
+     */
+    public function servedBatchIdsOf(int $orderId): array;
+
+    /**
+     * Females of the order, other than the pregnant and the exited ones, still in a batch that was
+     * with the bulls (servedBatchIdsOf).
      *
      * @param string[] $verdicts restricts to these verdicts when given
      * @return int[]
      */
-    public function findNonPregnantFemalesInBatch(int $orderId, int $batchId, array $verdicts = []): array;
+    public function findNonPregnantFemalesWithBulls(int $orderId, array $verdicts = []): array;
 
     /**
      * The bulls end their part in the order without leaving the batch (they stay, or leave later

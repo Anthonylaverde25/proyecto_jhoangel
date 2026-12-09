@@ -42,4 +42,7 @@ interface IServiceOrderPlaceRepository
     public function openLocation(int $serviceOrderId, int $companyId, ?int $paddockId, string $enteredOn, PaddockStaySource $source, ?int $userId): int;
 
     public function closeLocation(int $locationId, int $companyId, string $leftOn): void;
+
+    /** @return list<int> the females in a batch today (dead or sold ones are in no live batch) */
+    public function femaleIdsInBatch(int $batchId, int $companyId): array;
 }

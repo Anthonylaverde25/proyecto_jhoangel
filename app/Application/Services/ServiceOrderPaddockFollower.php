@@ -1,0 +1,158 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\Services;
+
+use App\Core\Enums\PaddockStaySource;
+use App\Core\Enums\ServiceExposureExitReason;
+use App\Core\Enums\ServiceOrderStatus;
+use App\Core\Exceptions\ServiceOrderDomainException;
+use App\Core\Interfaces\IPaddockRepository;
+use App\Core\Interfaces\IServiceOrderPlaceRepository;
+use App\Core\Interfaces\IServiceOrderRepository;
+
+/**
+ * Keeps a service order where its bulls are when batches change paddock (P21, P22, P6).
+ *
+ * - Served batches that leave take the bulls with them by default: the order changes place and
+ *   the exposure goes on without a break. Only when the user says the bulls stayed, those batches
+ *   stop being served and their females' exposure ends (LEFT_PADDOCK).
+ * - When one served batch leaves and others stay, only the leaving one stops being served.
+ * - A batch that ends up sharing a paddock with an order's bulls joins that order from the day
+ *   (natural, non-controlled service only).
+ */
+final class ServiceOrderPaddockFollower
+{
+    public function __construct(
+        private readonly IServiceOrderPlaceRepository $places,
+        private readonly IServiceOrderRepository $orders,
+        private readonly IPaddockRepository $paddocks,
+        private readonly ServiceExposureSynchronizer $synchronizer,
+    ) {
+    }
+
+    /**
+     * Call after the batches' stays were written, inside the same transaction.
+     *
+     * @param list<int> $movedBatchIds
+     * @param bool|null $bullsGo null: the bulls go when every served batch of their order moved
+     *
+     * @throws \DomainException when the bulls would land in a paddock with another order's bulls
+     */
+    public function afterMove(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo = null): void
+    {
+        $followed = [];
+        foreach ($this->ordersServing($movedBatchIds, $companyId) as $orderId) {
+            if ($this->leave($orderId, $movedBatchIds, $toPaddockId, $date, $companyId, $userId, $source, $bullsGo)) {
+                $followed[] = $orderId;
+            }
+        }
+
+        if ($toPaddockId === null) {
+            return;
+        }
+
+        $orderHere = $this->places->orderInPaddock($toPaddockId, $companyId);
+        if ($orderHere === null) {
+            return;
+        }
+
+        // Batches that arrived where the bulls are, or that were there when the bulls arrived.
+        $candidates = $movedBatchIds;
+        if (in_array($orderHere, $followed, true)) {
+            foreach ($this->paddocks->batchesIn($toPaddockId, $companyId) as $batch) {
+                $candidates[] = $batch->id;
+            }
+        }
+        foreach (array_values(array_unique($candidates)) as $batchId) {
+            $this->join($orderHere, $batchId, $date, $companyId);
+        }
+    }
+
+    /** @return bool whether the bulls went with the batches */
+    private function leave(int $orderId, array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo): bool
+    {
+        $moving = [];
+        $staying = [];
+        foreach ($this->places->runningBatchesOf($orderId, $companyId) as $row) {
+            if (in_array($row->batchId, $movedBatchIds, true)) {
+                $moving[] = $row;
+            } else {
+                $staying[] = $row;
+            }
+        }
+
+        $location = $this->places->currentLocationOf($orderId, $companyId);
+        if ($location !== null && $location->paddockId === $toPaddockId) {
+            return true;
+        }
+
+        if ($bullsGo ?? $staying === []) {
+            $other = $toPaddockId !== null ? $this->places->orderInPaddock($toPaddockId, $companyId) : null;
+            if ($other !== null && $other !== $orderId) {
+                throw ServiceOrderDomainException::domainError(
+                    'En ese potrero ya están los toros de otra orden de servicio: mové el lote indicando que sus toros se quedan, o retirá primero esos toros.',
+                    'PADDOCK_HAS_SERVICE'
+                );
+            }
+            if ($location !== null) {
+                $this->places->closeLocation($location->id, $companyId, $date);
+            }
+            $this->places->openLocation($orderId, $companyId, $toPaddockId, $date, $source, $userId);
+            foreach ($staying as $row) {
+                $this->stopServing($orderId, $row->id, $row->batchId, $date, $companyId);
+            }
+
+            return true;
+        }
+
+        foreach ($moving as $row) {
+            $this->stopServing($orderId, $row->id, $row->batchId, $date, $companyId);
+        }
+
+        return false;
+    }
+
+    private function stopServing(int $orderId, int $rowId, int $batchId, string $date, int $companyId): void
+    {
+        $this->places->stopServing($rowId, $companyId, $date, ServiceExposureExitReason::LEFT_PADDOCK);
+        $this->orders->closeExposuresOfBatch($orderId, $batchId, $date, ServiceExposureExitReason::LEFT_PADDOCK);
+    }
+
+    private function join(int $orderId, int $batchId, string $date, int $companyId): void
+    {
+        // Already served (by this order or another one): nothing joins twice (P13 is 2.6).
+        if ($this->places->runningOrderServing($batchId, $companyId) !== null) {
+            return;
+        }
+
+        $order = $this->orders->findById($orderId, $companyId);
+        if ($order === null
+            || $order->getStatus() !== ServiceOrderStatus::APPROVED
+            || $order->isControlledService()
+            // An AI order picks its females one by one: a newcomer is not inseminated by being there (IA2).
+            || $order->isInsemination()) {
+            return;
+        }
+
+        $this->places->serveBatch($orderId, $companyId, $batchId, $date, true);
+        foreach ($this->places->femaleIdsInBatch($batchId, $companyId) as $femaleId) {
+            $this->synchronizer->onMovement($femaleId, null, $batchId, $date, 'TRANSFER');
+        }
+    }
+
+    /** @param list<int> $batchIds @return list<int> */
+    private function ordersServing(array $batchIds, int $companyId): array
+    {
+        $orderIds = [];
+        foreach ($batchIds as $batchId) {
+            $orderId = $this->places->runningOrderServing($batchId, $companyId);
+            if ($orderId !== null) {
+                $orderIds[$orderId] = $orderId;
+            }
+        }
+
+        return array_values($orderIds);
+    }
+}

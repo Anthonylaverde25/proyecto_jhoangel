@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\Paddocks;
 
+use App\Application\Services\ServiceOrderPaddockFollower;
 use App\Core\Enums\PaddockStayExitSource;
 use App\Core\Enums\PaddockStaySource;
 use App\Core\Interfaces\IPaddockRepository;
@@ -13,13 +14,15 @@ use Illuminate\Support\Facades\DB;
 /**
  * The only way a batch changes paddock: closes its open stay on the date and opens the new one on
  * the same date, in one transaction. A null paddock takes the batch out of every paddock (it is
- * then its own space again).
+ * then its own space again). A service order serving the batch follows it (P22) unless the bulls
+ * are said to stay.
  */
 final class MoveBatchToPaddockUseCase
 {
     public function __construct(
         private readonly IPaddockRepository $paddocks,
         private readonly PaddockMovePlanner $planner,
+        private readonly ServiceOrderPaddockFollower $follower,
     ) {
     }
 
@@ -30,10 +33,15 @@ final class MoveBatchToPaddockUseCase
         int $companyId,
         ?int $userId,
         PaddockStaySource $source = PaddockStaySource::MANUAL,
+        ?bool $bullsGo = null,
+        bool $followService = true,
     ): PaddockMovePreview {
-        return DB::transaction(function () use ($batchId, $paddockId, $date, $companyId, $userId, $source) {
+        return DB::transaction(function () use ($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, $followService) {
             $move = $this->planner->plan($batchId, $paddockId, $date, $companyId);
             $this->apply($move, $companyId, $userId, $source);
+            if ($followService) {
+                $this->follower->afterMove([$batchId], $paddockId, $move->date, $companyId, $userId, $source, $bullsGo);
+            }
 
             return $move;
         });
