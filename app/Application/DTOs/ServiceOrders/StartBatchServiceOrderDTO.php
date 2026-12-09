@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\DTOs\ServiceOrders;
 
 use App\Core\Enums\ServiceMethod;
+use App\Core\ValueObjects\ServicePlaceChoice;
 
 final class StartBatchServiceOrderDTO
 {
@@ -35,8 +36,18 @@ final class StartBatchServiceOrderDTO
         public readonly ?int $plannedOrderId = null,
         /** The user includes the females that would not rest enough after calving before the service ends. */
         public readonly bool $acceptNotRested = false,
-        public readonly ?int $employeeId = null
+        public readonly ?int $employeeId = null,
+        /** Other batches served with this one: they share the bulls' place (P17). */
+        public readonly array $otherServedBatchIds = [],
+        /** Where the bulls go; by default, the paddock the batch is in (P18). */
+        public readonly ?ServicePlaceChoice $place = null
     ) {
+    }
+
+    /** @return list<int> the batch the order starts from, then the others, once each */
+    public function servedBatchIds(): array
+    {
+        return array_values(array_unique([$this->batchId, ...$this->otherServedBatchIds]));
     }
 
     /**
@@ -64,7 +75,9 @@ final class StartBatchServiceOrderDTO
             serviceMethod: ServiceMethod::tryFrom((string) ($data['service_method'] ?? '')) ?? ServiceMethod::NATURAL,
             plannedSemen: self::plannedSemen((array) ($data['planned_semen'] ?? [])),
             acceptNotRested: (bool) ($data['accept_not_rested'] ?? false),
-            employeeId: isset($data['employee_id']) ? (int) $data['employee_id'] : null
+            employeeId: isset($data['employee_id']) ? (int) $data['employee_id'] : null,
+            otherServedBatchIds: array_map('intval', (array) ($data['served_batch_ids'] ?? [])),
+            place: ServicePlaceChoice::fromInput($data['paddock_id'] ?? null, $data['unregistered_place'] ?? false)
         );
     }
 

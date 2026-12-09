@@ -263,7 +263,7 @@ class ServiceOrderDiagnosisClosingTest extends VeterinaryTestCase
         ])->assertStatus(200);
 
         $closed->assertJsonPath('order.status', 'SUCCESS');
-        $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
         $this->assertSame($this->empties->id, $cows[1]->fresh()->batch_id);
         $this->assertSame($this->empties->id, $cows[2]->fresh()->batch_id);
         $this->assertSame($this->rodeo->id, $cows[0]->fresh()->batch_id);
@@ -317,12 +317,13 @@ class ServiceOrderDiagnosisClosingTest extends VeterinaryTestCase
     public function test_bulls_can_leave_on_a_scheduled_day_through_an_issued_transfer_order(): void
     {
         [$orderId, $cows, $bull] = $this->runningService(1, withBull: true);
+        $sale = $this->batch('Toros Venta', (int) $this->rodeo->activity_id);
 
         $response = $this->apiAs('POST', "/service-orders/{$orderId}/close-diagnosis", [
             'closing_date' => $this->day(0),
             'diagnoses' => [['caravan_id' => $cows[0]->id, 'is_pregnant' => true]],
             'bull_action' => 'SCHEDULE',
-            'bull_destination_batch_id' => $this->bullPaddock->id,
+            'bull_destination_batch_id' => $sale->id,
             'scheduled_movement_date' => $this->day(7),
         ])->assertStatus(200);
 
@@ -330,11 +331,11 @@ class ServiceOrderDiagnosisClosingTest extends VeterinaryTestCase
         $this->assertNotNull($response->json('transfer_order.code'));
         $this->assertDatabaseHas('transfer_orders', [
             'id' => $response->json('transfer_order.id'),
-            'source_batch_id' => $this->rodeo->id,
+            'source_batch_id' => $this->bullPaddock->id,
             'status' => 'ISSUED',
         ]);
-        // The bull has not moved yet.
-        $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
+        // The bull has not moved yet: he is in his Torada.
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
     }
 
     public function test_pregnant_found_outside_the_service_batch_after_an_empty_opens_an_incident(): void

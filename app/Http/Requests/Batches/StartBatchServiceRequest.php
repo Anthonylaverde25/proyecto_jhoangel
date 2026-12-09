@@ -35,6 +35,11 @@ class StartBatchServiceRequest extends FormRequest
             'observations'                  => 'nullable|string|max:1000',
             'employee_id'                   => ['nullable', 'integer', 'min:1'],
             'accept_not_rested' => 'sometimes|boolean',
+            // Potreros (Fase 2): other batches sharing the bulls' place, and where the bulls go.
+            'served_batch_ids'              => 'nullable|array',
+            'served_batch_ids.*'            => 'integer|min:1',
+            'paddock_id'                    => 'nullable|integer|min:1',
+            'unregistered_place'            => 'sometimes|boolean',
             'planned_semen'                 => 'nullable|array',
             'planned_semen.*.female_caravan_id' => 'required_with:planned_semen|integer',
             'planned_semen.*.item_id'       => 'nullable|integer',

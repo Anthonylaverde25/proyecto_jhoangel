@@ -11,15 +11,15 @@ use App\Models\Activity;
 use App\Models\Batch;
 use App\Models\BatchWeight;
 use App\Models\Caravan;
-use App\Models\CaravanMovement;
 use App\Models\ServiceOrder;
 use App\Models\ServiceOrderMale;
 use App\Models\WeighingType;
 use Tests\Feature\Veterinary\VeterinaryTestCase;
 
 /**
- * A bull of a running service is physically in the batch (5 cows + 1 bull = 6 head) but passing
- * through: the weights and the composition of the batch keep describing its herd.
+ * A bull of a running service stays in his batch, the Torada (Potreros, Fase 2): it still holds him
+ * as head, but its weights and composition describe the bulls that are home. His kilos show apart as
+ * bulls on service, so the company's kilos are kept. The cows' batch never holds him.
  *
  * ANTHONY-TORO-TEST-004..006 are seeded APT.
  */
@@ -37,64 +37,59 @@ class BullsOnServiceBatchFiguresTest extends VeterinaryTestCase
         $this->bullPaddock = $this->batch('Torada Figuras', $cria->id);
     }
 
-    public function test_a_bull_joining_a_service_counts_as_stock_and_measures_nothing(): void
+    public function test_a_bull_on_service_stays_in_the_torada_as_stock_and_leaves_its_measures(): void
     {
         $bull = $this->herdWithBull();
         $pointsBefore = $this->rodeoPoints();
 
         $this->start([$bull->id])->assertStatus(201);
 
-        $batch = $this->apiAs('GET', "/batches/{$this->rodeo->id}")->assertOk()->json();
-        $batch = $batch['data'] ?? $batch;
-
-        $this->assertSame(3, $batch['caravans_count']);
-        $this->assertSame(3, $batch['head_count']);
-        $this->assertSame(1, $batch['bulls_on_service_count']);
-        $this->assertSame(1, $batch['bulls_on_service_weighed_count']);
-        $this->assertEqualsWithDelta(800.0, $batch['bulls_on_service_total_weight'], 0.01);
-        $this->assertSame(2, $batch['weighed_count']);
-        $this->assertEqualsWithDelta(900.0, $batch['total_weight'], 0.01);
-        $this->assertEqualsWithDelta(450.0, $batch['current_weight'], 0.01);
-        $this->assertEqualsWithDelta(500.0, $batch['max_weight'], 0.01);
-        $this->assertSame(1, $batch['weighed_category_count']);
-
-        // The herd did not change: the curve has nothing to say.
+        $rodeo = $this->show($this->rodeo);
+        $this->assertSame(2, $rodeo['caravans_count']);
+        $this->assertSame(0, $rodeo['bulls_on_service_count']);
+        $this->assertEqualsWithDelta(900.0, $rodeo['total_weight'], 0.01);
         $this->assertSame($pointsBefore, $this->rodeoPoints());
+
+        $torada = $this->show($this->bullPaddock);
+        $this->assertSame(1, $torada['caravans_count']);
+        $this->assertSame(0, $torada['weighed_count']);
+        $this->assertSame(1, $torada['bulls_on_service_count']);
+        $this->assertSame(1, $torada['bulls_on_service_weighed_count']);
+        $this->assertEqualsWithDelta(800.0, $torada['bulls_on_service_total_weight'], 0.01);
+        // The company's kilos are kept: nobody counts the bull twice.
+        $this->assertEqualsWithDelta(1700.0, $rodeo['total_weight'] + $torada['total_weight'] + $torada['bulls_on_service_total_weight'], 0.01);
     }
 
-    public function test_the_overview_shows_the_herd_and_names_the_bull_apart(): void
+    public function test_the_torada_overview_names_the_bull_on_service_apart(): void
     {
         $bull = $this->herdWithBull();
         $orderId = (int) $this->start([$bull->id])->assertStatus(201)->json('id');
 
-        $overview = $this->apiAs('GET', "/batches/{$this->rodeo->id}/overview")->assertOk()->json();
+        $overview = $this->apiAs('GET', "/batches/{$this->bullPaddock->id}/overview")->assertOk()->json();
         $overview = $overview['data'] ?? $overview;
 
-        $this->assertSame(['M' => 0, 'H' => 2], $overview['sex_composition']);
-        $this->assertSame(2, array_sum(array_column($overview['category_composition'], 'count')));
+        $this->assertSame(0, array_sum(array_column($overview['category_composition'], 'count')));
         $this->assertCount(1, $overview['bulls_on_service']);
         $this->assertSame($bull->id, $overview['bulls_on_service'][0]['caravan_id']);
         $this->assertSame($orderId, $overview['bulls_on_service'][0]['order_id']);
-        $this->assertSame($this->bullPaddock->id, $overview['bulls_on_service'][0]['origin_batch_id']);
-        $this->assertSame('Torada Figuras', $overview['bulls_on_service'][0]['origin_batch_name']);
         $this->assertEqualsWithDelta(800.0, $overview['bulls_on_service'][0]['weight'], 0.01);
-        $this->assertSame([], array_values(array_filter($overview['alerts'], fn ($alert) => $alert['type'] === 'UNWEIGHED')));
+
+        $rodeo = $this->apiAs('GET', "/batches/{$this->rodeo->id}/overview")->assertOk()->json();
+        $this->assertSame([], ($rodeo['data'] ?? $rodeo)['bulls_on_service']);
     }
 
-    public function test_the_caravan_list_marks_only_the_bull_on_service(): void
+    public function test_the_caravan_list_marks_the_bull_on_service_in_his_torada(): void
     {
         $bull = $this->herdWithBull();
         $this->start([$bull->id])->assertStatus(201);
 
-        $rows = $this->apiAs('GET', "/caravans/summary?batch_id={$this->rodeo->id}&per_page=10")->assertOk()->json('data');
-        $codes = array_column($rows, 'service_order_code_on_stay', 'id');
+        $rows = $this->apiAs('GET', "/caravans/summary?batch_id={$this->bullPaddock->id}&per_page=10")->assertOk()->json('data');
 
-        $this->assertCount(3, $rows);
-        $this->assertNotNull($codes[$bull->id]);
-        $this->assertCount(1, array_filter($codes));
+        $this->assertCount(1, $rows);
+        $this->assertNotNull($rows[0]['service_order_code_on_stay']);
     }
 
-    public function test_withdrawing_the_bull_leaves_the_herd_figures_and_its_curve_untouched(): void
+    public function test_withdrawing_the_bull_brings_him_back_to_the_torada_measures(): void
     {
         $bull = $this->herdWithBull();
         $orderId = (int) $this->start([$bull->id])->assertStatus(201)->json('id');
@@ -102,15 +97,10 @@ class BullsOnServiceBatchFiguresTest extends VeterinaryTestCase
 
         $this->apiAs('POST', "/service-orders/{$orderId}/close-service", [
             'withdrawal_date' => '2026-12-30',
-            'default_destination_batch_id' => $this->bullPaddock->id,
         ])->assertStatus(200);
 
-        $rodeo = $this->rodeo->fresh();
-        $this->assertSame(2, (int) $rodeo->caravans_count);
-        $this->assertEqualsWithDelta(450.0, (float) $rodeo->current_weight, 0.01);
+        $this->assertSame($this->bullPaddock->id, (int) $bull->fresh()->batch_id);
         $this->assertSame($pointsBefore, $this->rodeoPoints());
-
-        // The batch he goes back to does measure him: he is its herd.
         $paddock = $this->bullPaddock->fresh();
         $this->assertSame(1, (int) $paddock->weighed_count);
         $this->assertEqualsWithDelta(800.0, (float) $paddock->total_weight, 0.01);
@@ -159,50 +149,15 @@ class BullsOnServiceBatchFiguresTest extends VeterinaryTestCase
         $point = BatchWeight::where('batch_id', $this->rodeo->id)->orderByDesc('id')->firstOrFail();
         $this->assertSame(3, (int) $point->caravans_count);
         $this->assertEqualsWithDelta(1200.0, (float) $point->total_weight, 0.01);
-        $this->assertSame(4, (int) $this->rodeo->fresh()->caravans_count);
+        $this->assertSame(3, (int) $this->rodeo->fresh()->caravans_count);
     }
 
-    public function test_the_migration_cleans_the_curve_of_a_running_service(): void
+    /** @return array<string, mixed> */
+    private function show(Batch $batch): array
     {
-        $bull = $this->herdWithBull();
-        $this->start([$bull->id])->assertStatus(201);
+        $json = $this->apiAs('GET', "/batches/{$batch->id}")->assertOk()->json();
 
-        // What the old rule left: a step when the bull entered, and the batch measuring him.
-        BatchWeight::where('batch_id', $this->rodeo->id)->delete();
-        $arrival = CaravanMovement::where('caravan_id', $bull->id)->where('to_batch_id', $this->rodeo->id)->firstOrFail()->created_at;
-        $write = function (string $type, int $head, float $total, string $date, $createdAt): int {
-            $point = BatchWeight::create([
-                'batch_id' => $this->rodeo->id,
-                'weight' => $total / $head,
-                'caravans_count' => $head,
-                'weighed_count' => $head,
-                'total_weight' => $total,
-                'type' => $type,
-                'weighing_date' => $date,
-            ]);
-            \DB::table('batch_weights')->where('id', $point->id)->update(['created_at' => $createdAt]);
-
-            return (int) $point->id;
-        };
-        $before = $write('CONTROL', 2, 900.0, '2026-09-01', $arrival->copy()->subDay());
-        $step = $write('MOVEMENT_IN', 3, 1700.0, '2026-10-01', $arrival);
-        $after = $write('CONTROL', 3, 1720.0, '2026-10-20', $arrival->copy()->addDay());
-        \DB::table('batches')->where('id', $this->rodeo->id)->update(['total_weight' => 1700, 'weighed_count' => 3, 'current_weight' => 566.67, 'max_weight' => 800]);
-
-        (require database_path('migrations/tenant/2026_11_05_000001_take_bulls_on_service_out_of_batch_weight_series.php'))->up();
-
-        $this->assertDatabaseHas('batch_weights', ['id' => $before, 'caravans_count' => 2]);
-        $this->assertDatabaseMissing('batch_weights', ['id' => $step]);
-        $point = BatchWeight::findOrFail($after);
-        $this->assertSame(2, (int) $point->caravans_count);
-        $this->assertEqualsWithDelta(920.0, (float) $point->total_weight, 0.01);
-        $this->assertEqualsWithDelta(460.0, (float) $point->weight, 0.01);
-
-        $rodeo = $this->rodeo->fresh();
-        $this->assertSame(3, (int) $rodeo->caravans_count);
-        $this->assertSame(2, (int) $rodeo->weighed_count);
-        $this->assertEqualsWithDelta(450.0, (float) $rodeo->current_weight, 0.01);
-        $this->assertEqualsWithDelta(500.0, (float) $rodeo->max_weight, 0.01);
+        return $json['data'] ?? $json;
     }
 
     /** Two weighed cows (400 and 500 kg) with a first point on their curve, and a weighed bull in the paddock. */

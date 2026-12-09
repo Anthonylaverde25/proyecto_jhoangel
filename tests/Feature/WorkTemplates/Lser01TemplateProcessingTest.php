@@ -81,12 +81,14 @@ class Lser01TemplateProcessingTest extends VeterinaryTestCase
             $this->assertNotNull($female->pivot->exposed_from);
         }
 
-        // The bull joins them.
-        $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
-        $this->assertDatabaseHas('caravan_movements', [
-            'caravan_id' => $bull->id,
-            'to_batch_id' => $this->rodeo->id,
-            'type' => 'TRANSFER',
+        // The bull stays in his own batch: the order records that he serves this one.
+        $bullBatchId = $bull->batch_id;
+        $this->assertSame($bullBatchId, $bull->fresh()->batch_id);
+        $this->assertSame(0, CaravanMovement::where('caravan_id', $bull->id)->count());
+        $this->assertDatabaseHas('service_order_batches', [
+            'service_order_id' => $order->id,
+            'batch_id' => $this->rodeo->id,
+            'served_until' => null,
         ]);
 
         // No batch is created for the service.

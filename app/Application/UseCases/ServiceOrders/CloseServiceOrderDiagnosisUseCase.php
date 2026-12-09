@@ -25,6 +25,7 @@ use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\IServiceOrderInseminationRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
+use App\Models\Caravan;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -307,10 +308,20 @@ final class CloseServiceOrderDiagnosisUseCase
         $target = $this->batchRepository->findById($targetBatchId)
             ?? throw ServiceOrderDomainException::domainError('El lote de destino de los toros no existe.');
 
+        // The bulls never left their batch (Potreros, Fase 2): the transfer starts there.
+        $sources = Caravan::withoutGlobalScopes()->where('company_id', $dto->companyId)->whereIn('id', $bullIds)->distinct()->pluck('batch_id')->filter()->values();
+        if ($sources->count() !== 1) {
+            throw ServiceOrderDomainException::domainError('Los toros están en lotes distintos: programá el traslado de cada lote por separado.');
+        }
+        $sourceBatchId = (int) $sources->first();
+        if ($sourceBatchId === $targetBatchId) {
+            throw ServiceOrderDomainException::domainError('Los toros ya están en ese lote: no hace falta programar un traslado.');
+        }
+
         return ($this->createTransferOrder)(new EmitTransferOrderDTO(
             companyId: $dto->companyId,
             requestedByUserId: $dto->userId,
-            sourceBatchId: $order->getBatchId(),
+            sourceBatchId: $sourceBatchId,
             destinationActivityId: (int) $target->getActivityId(),
             destinationMode: TransferOrderEntity::MODE_SINGLE,
             movementDate: substr($date, 0, 10),

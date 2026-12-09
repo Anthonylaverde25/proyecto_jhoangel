@@ -310,18 +310,19 @@ class Caravan extends Model
     }
 
     /**
-     * The bulls a running service keeps with the females of this batch. They are physically here
-     * (stock, movements, sanitary events), but they are passing through: what the batch measures
-     * is its own herd, so a bull joining a service must not bend its average or its composition.
-     * Nothing is stored on the caravan: the order already declares the fact. An order that did not
-     * start or was cancelled moved no bull, whatever the status of its male line says.
+     * The bulls of this batch (the Torada) out on a running service. They stay in their batch
+     * (Potreros, Fase 2): it still counts them as head, stock and owner of their sanitary events,
+     * but they are grazing with the females, so they are left out of what the batch measures
+     * (average, composition, weighing) until they come back. Nothing is stored on the caravan: the
+     * order already declares the fact. An order that did not start or was cancelled took no bull,
+     * whatever the status of its male line says.
      */
     public function scopeOnServiceInItsBatch(Builder $query): Builder
     {
         return $query->whereExists(self::runningServiceStay());
     }
 
-    /** The herd of a batch: every animal it holds except the bulls passing through on service. */
+    /** The herd of a batch: every animal it holds except its bulls out on a running service. */
     public function scopeResident(Builder $query): Builder
     {
         return $query->whereNotExists(self::runningServiceStay());
@@ -333,7 +334,6 @@ class Caravan extends Model
             ->from('service_order_males')
             ->join('service_orders', 'service_orders.id', '=', 'service_order_males.service_order_id')
             ->whereColumn('service_order_males.male_caravan_id', 'caravans.id')
-            ->whereColumn('service_orders.batch_id', 'caravans.batch_id')
             ->where('service_order_males.status', ServiceOrderMaleStatus::ACTIVE->value)
             ->where('service_orders.status', ServiceOrderStatus::APPROVED->value);
     }

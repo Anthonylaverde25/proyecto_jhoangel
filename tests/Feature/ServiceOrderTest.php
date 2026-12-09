@@ -222,7 +222,7 @@ class ServiceOrderTest extends TestCase
             ]);
         $orderId = $responseCreate->json('id');
 
-        // 2. Approve (de Borrador a Aprobada): sólo los toros entran al lote; los vientres ya están ahí
+        // 2. Approve: nobody moves; the bull stays in his batch and serves the cows' batch.
         $this->actingAs($this->user, 'sanctum')
             ->withHeader('X-Company-ID', (string)$this->company->id)
             ->postJson("http://test.localhost/api/service-orders/{$orderId}/approve", [
@@ -231,17 +231,15 @@ class ServiceOrderTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('status', ServiceOrderStatus::APPROVED->value);
 
-        // The bull joined the cows; the cows did not move.
-        $this->assertEquals($this->targetBatch->id, Caravan::find($this->bull1->id)->batch_id);
+        $this->assertEquals($this->sourceBatch->id, Caravan::find($this->bull1->id)->batch_id);
         $this->assertEquals($this->targetBatch->id, Caravan::find($this->cow1->id)->batch_id);
-
-        $this->assertDatabaseHas('caravan_movements', [
-            'caravan_id'    => $this->bull1->id,
-            'from_batch_id' => $this->sourceBatch->id,
-            'to_batch_id'   => $this->targetBatch->id,
-            'type'          => 'TRANSFER',
-        ]);
+        $this->assertDatabaseMissing('caravan_movements', ['caravan_id' => $this->bull1->id]);
         $this->assertDatabaseMissing('caravan_movements', ['caravan_id' => $this->cow1->id]);
+        $this->assertDatabaseHas('service_order_batches', [
+            'service_order_id' => $orderId,
+            'batch_id'         => $this->targetBatch->id,
+            'served_until'     => null,
+        ]);
 
         // Approval starts the exposure of the cows.
         $this->assertDatabaseMissing('service_order_females', [
@@ -297,8 +295,8 @@ class ServiceOrderTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('status', ServiceOrderStatus::APPROVED->value);
 
-        // The bull joined the cows; the cows did not move.
-        $this->assertEquals($this->targetBatch->id, Caravan::find($this->bull1->id)->batch_id);
+        // Nobody moves: the bull stays in his batch.
+        $this->assertEquals($this->sourceBatch->id, Caravan::find($this->bull1->id)->batch_id);
         $this->assertEquals($this->targetBatch->id, Caravan::find($this->cow1->id)->batch_id);
         $this->assertDatabaseMissing('caravan_movements', ['caravan_id' => $this->cow1->id]);
 

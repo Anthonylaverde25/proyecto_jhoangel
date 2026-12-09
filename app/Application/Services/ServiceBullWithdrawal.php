@@ -16,7 +16,8 @@ use App\Models\CaravanMovement;
 use App\Models\ServiceOrderMale;
 
 /**
- * Takes every active bull of a service out of the serviced batch.
+ * Ends the service of every active bull of an order. The bulls stay in their batch (the Torada)
+ * unless the user sends one elsewhere (Potreros, Fase 2).
  *
  * Shared by the bull withdrawal (the order then waits for its diagnosis) and by the closing of an
  * order whose bulls leave the same day. It never changes the order status: each caller does.
@@ -68,9 +69,9 @@ final class ServiceBullWithdrawal
 
             $destinationId = $bullDestinations[$bullId] ?? $defaultDestinationBatchId;
 
-            // Fallback: the batch the bull came from when he joined the service.
-            if ($destinationId === null) {
-                $destinationId = $this->serviceOrderRepository->findBullOrigins($serviceBatchId, [$bullId], $companyId)[$bullId]['batch_id'] ?? null;
+            // By default the bull stays where he is: his own batch.
+            if ($destinationId === null && $bull->batch_id !== null) {
+                $destinationId = (int) $bull->batch_id;
             }
 
             if ($destinationId === null) {
@@ -103,7 +104,7 @@ final class ServiceBullWithdrawal
                 'retired_at' => $withdrawalDate,
             ]);
 
-            $previousBatchId = $bull->batch_id;
+            $previousBatchId = $bull->batch_id !== null ? (int) $bull->batch_id : null;
             if ($previousBatchId !== $destinationId) {
                 $bull->batch_id = $destinationId;
                 $bull->save();
@@ -129,11 +130,9 @@ final class ServiceBullWithdrawal
             ServiceExposureExitReason::BULLS_WITHDRAWN
         );
 
-        $this->batchWeightService->recalculateServicedBatch($serviceBatchId, BatchWeightCause::MOVEMENT_OUT);
+        // Back from the service, each bull counts again in his batch's measures.
         foreach (array_unique(array_values($resolvedDestinations)) as $destinationId) {
-            if ($destinationId !== $serviceBatchId) {
-                $this->batchWeightService->recalculateBatchWeight($destinationId, BatchWeightCause::MOVEMENT_IN);
-            }
+            $this->batchWeightService->recalculateBatchWeight($destinationId, BatchWeightCause::MOVEMENT_IN);
         }
 
         return count($activeServiceMales);

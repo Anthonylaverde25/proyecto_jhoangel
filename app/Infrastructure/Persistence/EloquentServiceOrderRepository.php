@@ -19,7 +19,9 @@ use App\Models\Caravan;
 use App\Models\CaravanMovement;
 use App\Models\ServiceOrder;
 use App\Models\ServiceOrderDiagnosisRound;
+use App\Models\ServiceOrderBatch;
 use App\Models\ServiceOrderFemale;
+use App\Models\ServiceOrderLocation;
 use App\Models\ServiceOrderFemaleDiagnosis;
 use App\Models\ServiceOrderMale;
 use Illuminate\Support\Facades\DB;
@@ -194,33 +196,25 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         return array_unique(array_merge($maleConflicts, $femaleConflicts));
     }
 
-    public function findBullOrigins(int $serviceBatchId, array $bullIds, int $companyId): array
+    public function findBullOrigins(int $serviceOrderId, array $bullIds, int $companyId): array
     {
+        $rows = DB::table('caravans as c')
+            ->join('batches as b', 'b.id', '=', 'c.batch_id')
+            ->join('service_order_males as m', function ($join) use ($serviceOrderId) {
+                $join->on('m.male_caravan_id', '=', 'c.id')->where('m.service_order_id', $serviceOrderId);
+            })
+            ->where('c.company_id', $companyId)
+            ->whereIn('c.id', array_values(array_unique($bullIds)))
+            ->orderByDesc('m.id')
+            ->get(['c.id', 'b.id as batch_id', 'b.name', 'm.joined_at']);
+
         $origins = [];
-
-        foreach (array_unique($bullIds) as $bullId) {
-            // The last entry decides: one without a source batch (a purchase) leaves the origin
-            // unknown instead of falling back to an older, stale movement.
-            $entry = DB::table('caravan_movements')
-                ->where('company_id', $companyId)
-                ->where('caravan_id', $bullId)
-                ->where('to_batch_id', $serviceBatchId)
-                ->orderByDesc('movement_date')
-                ->orderByDesc('id')
-                ->first(['from_batch_id', 'movement_date']);
-
-            $origin = $entry?->from_batch_id === null ? null : DB::table('batches')
-                ->where('id', $entry->from_batch_id)
-                ->where('company_id', $companyId)
-                ->first(['id', 'name']);
-
-            if ($origin !== null) {
-                $origins[(int) $bullId] = [
-                    'batch_id'   => (int) $origin->id,
-                    'batch_name' => (string) $origin->name,
-                    'moved_on'   => substr((string) $entry->movement_date, 0, 10),
-                ];
-            }
+        foreach ($rows as $row) {
+            $origins[(int) $row->id] ??= [
+                'batch_id'   => (int) $row->batch_id,
+                'batch_name' => (string) $row->name,
+                'moved_on'   => substr((string) $row->joined_at, 0, 10),
+            ];
         }
 
         return $origins;
@@ -258,53 +252,6 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             ->whereIn('id', $caravanIds)
             ->pluck('sex', 'id')
             ->toArray();
-    }
-
-    public function moveBullsToBatch(array $bullIds, int $batchId, int $companyId, string $movementDate, string $orderCode): array
-    {
-        $batch = Batch::withoutGlobalScopes()->with('farm')->find($batchId);
-        $batchName = (string) $batch?->name;
-        // The movement carries the RENSPA of the destination: its farm's, or the company's for a
-        // batch without a farm.
-        $renspa = $batch?->farm?->renspa;
-        if ($renspa === null || $renspa === '') {
-            $renspa = DB::table('companies')->where('id', $companyId)->value('renspa');
-        }
-        $renspa = $renspa !== null && $renspa !== '' ? (string) $renspa : 'NO_DEFINIDO';
-        $donorBatchIds = [];
-
-        $bulls = Caravan::withoutGlobalScopes()
-            ->where('company_id', $companyId)
-            ->whereIn('id', $bullIds)
-            ->get();
-
-        foreach ($bulls as $bull) {
-            $fromBatchId = $bull->batch_id !== null ? (int) $bull->batch_id : null;
-            if ($fromBatchId === $batchId) {
-                continue;
-            }
-
-            if ($fromBatchId !== null) {
-                $donorBatchIds[$fromBatchId] = true;
-            }
-
-            $bull->batch_id = $batchId;
-            $bull->save();
-
-            // Eloquent create, so the movement observers (service exposure) see it.
-            CaravanMovement::create([
-                'company_id'    => $companyId,
-                'caravan_id'    => $bull->id,
-                'renspa'        => $renspa,
-                'type'          => 'TRANSFER',
-                'movement_date' => $movementDate,
-                'from_batch_id' => $fromBatchId,
-                'to_batch_id'   => $batchId,
-                'observations'  => "Ingreso de reproductor a servicio en '{$batchName}' (Orden {$orderCode})",
-            ]);
-        }
-
-        return array_map('intval', array_keys($donorBatchIds));
     }
 
     public function createPlanned(array $attributes, array $femaleIds, array $maleIds, array $plannedSemen, string $reason): int
@@ -645,6 +592,10 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             ->where('status', ServiceOrderMaleStatus::ACTIVE->value)
             ->update(['status' => ServiceOrderMaleStatus::COMPLETED->value]);
 
+        // A voided order never happened: it served no batch and held no place (P17, P18).
+        ServiceOrderBatch::withoutGlobalScopes()->where('service_order_id', $orderId)->delete();
+        ServiceOrderLocation::withoutGlobalScopes()->where('service_order_id', $orderId)->delete();
+
         DB::table('service_order_histories')->insert([
             'company_id' => $companyId,
             'service_order_id' => $orderId,
@@ -875,6 +826,17 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
 
     public function closeOpenExposures(int $orderId, string $date, ServiceExposureExitReason $reason): int
     {
+        // Without bulls the order no longer serves its batches nor holds a place (P17, P18).
+        ServiceOrderBatch::withoutGlobalScopes()
+            ->where('service_order_id', $orderId)
+            ->whereNotNull('served_from')
+            ->whereNull('served_until')
+            ->update(['served_until' => $date, 'exit_reason' => $reason->value]);
+        ServiceOrderLocation::withoutGlobalScopes()
+            ->where('service_order_id', $orderId)
+            ->whereNull('left_on')
+            ->update(['left_on' => $date]);
+
         return ServiceOrderFemale::withoutGlobalScopes()
             ->where('service_order_id', $orderId)
             ->whereNotNull('exposed_from')

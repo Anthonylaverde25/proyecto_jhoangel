@@ -121,9 +121,8 @@ final class ServiceBullRetirement
     }
 
     /**
-     * Where the bull goes: the requested batch, or back to the batch he came from (nowhere
-     * when he died). With neither, the user has to say it: a bull never stays with the
-     * females once he is out of the service.
+     * Where the bull goes: the requested batch, or his own batch (the Torada), which he never left
+     * while in service (Potreros, Fase 2). Nowhere when he died.
      *
      * @throws ServiceOrderDomainException
      */
@@ -139,7 +138,7 @@ final class ServiceBullRetirement
         }
 
         if ($destinationBatchId === null) {
-            $destinationBatchId = $this->orders->findBullOrigins((int) $serviceOrder->batch_id, [(int) $bull->id], $companyId)[(int) $bull->id]['batch_id'] ?? null;
+            $destinationBatchId = $bull->batch_id !== null ? (int) $bull->batch_id : null;
         }
 
         if ($destinationBatchId === null) {
@@ -160,7 +159,7 @@ final class ServiceBullRetirement
     }
 
     /**
-     * Close the bull's stay in the order and move him out of the serviced batch.
+     * Close the bull's stay in the order; he changes batch only when sent to another one.
      */
     public function retire(
         ServiceOrder $serviceOrder,
@@ -200,7 +199,7 @@ final class ServiceBullRetirement
             return;
         }
 
-        if ($destinationBatchId !== null) {
+        if ($destinationBatchId !== null && $destinationBatchId !== ($previousBatchId !== null ? (int) $previousBatchId : null)) {
             $bull->batch_id = $destinationBatchId;
             $bull->save();
 

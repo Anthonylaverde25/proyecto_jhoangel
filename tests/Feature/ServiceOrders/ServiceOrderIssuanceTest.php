@@ -38,7 +38,7 @@ class ServiceOrderIssuanceTest extends VeterinaryTestCase
         $this->bullPaddock = $this->batch('Torada Test', $cria->id);
     }
 
-    public function test_one_form_starts_one_order_per_batch_and_moves_each_bull_to_its_batch(): void
+    public function test_one_form_starts_one_order_per_batch_and_the_bulls_stay_in_their_torada(): void
     {
         $this->cow('ISS-A-1', $this->rodeoA);
         $this->cow('ISS-B-1', $this->rodeoB);
@@ -55,8 +55,8 @@ class ServiceOrderIssuanceTest extends VeterinaryTestCase
         $this->assertCount(2, $response->json('orders'));
         $this->assertSame('APPROVED', $response->json('orders.0.status'));
         $this->assertSame('ISSUED', $response->json('orders.0.kind'));
-        $this->assertSame($this->rodeoA->id, $bullA->fresh()->batch_id);
-        $this->assertSame($this->rodeoB->id, $bullB->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $bullA->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $bullB->fresh()->batch_id);
     }
 
     public function test_if_one_batch_fails_no_order_exists_and_no_bull_moved(): void
@@ -222,7 +222,7 @@ class ServiceOrderIssuanceTest extends VeterinaryTestCase
         $this->assertSame($planned['planned_start_date'], $response->json('order.planned_start_date'));
         $this->assertSame(now()->toDateString(), $response->json('order.actual_start_date'));
         $this->assertEqualsCanonicalizing([$cow->id, $late->id], $response->json('order.female_caravan_ids'));
-        $this->assertSame($this->rodeoA->id, $bull->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
         $this->assertSame(1, $this->ordersOn($this->rodeoA));
     }
 
@@ -411,7 +411,7 @@ class ServiceOrderIssuanceTest extends VeterinaryTestCase
             ['batch_id' => $this->rodeoA->id, 'male_caravan_ids' => [$bull->id], 'service_type' => 'single'],
         ], today: true, startDate: '2026-10-01')->assertStatus(201);
 
-        $this->assertSame($this->rodeoA->id, $bull->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
     }
 
     public function test_a_start_cannot_land_before_the_last_movement_of_the_bull(): void

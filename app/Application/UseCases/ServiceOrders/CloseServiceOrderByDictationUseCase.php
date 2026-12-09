@@ -265,7 +265,7 @@ final class CloseServiceOrderByDictationUseCase
     private function bullPlan(ServiceOrderEntity $order, AiClosingDictationDTO $dto): array
     {
         $active = $order->getActiveMaleCaravanIds();
-        $origins = $this->orders->findBullOrigins($order->getBatchId(), $active, $dto->companyId);
+        $origins = $this->orders->findBullOrigins((int) $order->getId(), $active, $dto->companyId);
         $plan = [];
         foreach ($order->getMaleDetails() as $male) {
             $id = (int) $male['male_caravan_id'];

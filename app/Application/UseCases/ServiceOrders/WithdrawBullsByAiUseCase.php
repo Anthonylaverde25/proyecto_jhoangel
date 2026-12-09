@@ -48,7 +48,7 @@ final class WithdrawBullsByAiUseCase
         $this->assertInService($order);
 
         $bulls = $this->activeBulls($order);
-        $origins = $this->orders->findBullOrigins($order->getBatchId(), array_keys($bulls), $dto->companyId);
+        $origins = $this->orders->findBullOrigins((int) $order->getId(), array_keys($bulls), $dto->companyId);
         $problems = [];
 
         $said = [];

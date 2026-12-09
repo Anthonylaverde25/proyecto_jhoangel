@@ -99,7 +99,6 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
             ->join('service_order_males', 'service_order_males.male_caravan_id', '=', 'caravans.id')
             ->join('service_orders', function ($join) {
                 $join->on('service_orders.id', '=', 'service_order_males.service_order_id')
-                    ->on('service_orders.batch_id', '=', 'caravans.batch_id')
                     ->where('service_orders.status', ServiceOrderStatus::APPROVED->value);
             })
             ->where('service_order_males.status', ServiceOrderMaleStatus::ACTIVE->value)

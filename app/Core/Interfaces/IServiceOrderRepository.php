@@ -45,14 +45,14 @@ interface IServiceOrderRepository
     public function findBullsInActiveOrders(int $companyId): array;
 
     /**
-     * The batch each bull came from when he last entered the serviced batch, read from his
-     * movements. A bull without such a movement (or whose origin no longer exists) is left out:
-     * his origin is unknown, never guessed.
+     * The batch each bull of the order goes back to: his own (the Torada), which he does not leave
+     * while in service (Potreros, Fase 2). moved_on is the day he joined the order. A bull without
+     * a batch is left out: the user says where he goes.
      *
      * @param int[] $bullIds
      * @return array<int, array{batch_id: int, batch_name: string, moved_on: string}> keyed by bull id
      */
-    public function findBullOrigins(int $serviceBatchId, array $bullIds, int $companyId): array;
+    public function findBullOrigins(int $serviceOrderId, array $bullIds, int $companyId): array;
 
     /**
      * Verify if animals exist, belong to the company, and match the specified sex.
@@ -62,15 +62,6 @@ interface IServiceOrderRepository
      * @return array<int, string>
      */
     public function verifyAnimalsSexAndOwnership(array $caravanIds, int $companyId): array;
-
-    /**
-     * Move the bulls of a service into the serviced batch and log one movement per bull.
-     * Females never move: they already are in the batch.
-     *
-     * @param int[] $bullIds
-     * @return int[] IDs of the batches the bulls left (their aggregates must be recalculated).
-     */
-    public function moveBullsToBatch(array $bullIds, int $batchId, int $companyId, string $movementDate, string $orderCode): array;
 
     /**
      * The last code starting with the prefix, read with a row lock so concurrent
@@ -253,7 +244,8 @@ interface IServiceOrderRepository
     public function closeFemaleExposure(int $orderId, int $femaleId, string $date, ServiceExposureExitReason $reason): bool;
 
     /**
-     * End every open exposure of the order. Returns how many were closed.
+     * End every open exposure of the order, and with it the batches it serves and the bulls'
+     * place. Returns how many exposures were closed.
      */
     public function closeOpenExposures(int $orderId, string $date, ServiceExposureExitReason $reason): int;
 

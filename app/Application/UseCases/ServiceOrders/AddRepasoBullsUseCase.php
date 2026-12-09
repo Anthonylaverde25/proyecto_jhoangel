@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\Services\BullPresenceGuard;
+use App\Application\Services\ServiceOrderPlacement;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\AnimalSex;
-use App\Core\Enums\BatchWeightCause;
+use App\Core\Enums\PaddockStaySource;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
+use App\Core\Interfaces\IPaddockRepository;
+use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
-use App\Core\Services\BatchWeightService;
 use App\Core\Services\BullServiceFitnessPolicy;
 use App\Models\Caravan;
 use App\Models\ServiceOrderHistory;
@@ -28,7 +30,9 @@ final class AddRepasoBullsUseCase
     public function __construct(
         private readonly IServiceOrderRepository $orders,
         private readonly BullServiceFitnessPolicy $fitnessPolicy,
-        private readonly BatchWeightService $batchWeightService,
+        private readonly IServiceOrderPlaceRepository $places,
+        private readonly IPaddockRepository $paddocks,
+        private readonly ServiceOrderPlacement $placement,
         private readonly BullPresenceGuard $bullPresence,
     ) {
     }
@@ -100,11 +104,13 @@ final class AddRepasoBullsUseCase
                 ]);
             }
 
-            $donorBatchIds = $this->orders->moveBullsToBatch($maleCaravanIds, $order->getBatchId(), $companyId, $joinedAt, $order->getCode());
-            foreach ($donorBatchIds as $donorBatchId) {
-                $this->batchWeightService->recalculateBatchWeight($donorBatchId, BatchWeightCause::MOVEMENT_OUT);
+            $this->placement->bullsWentOut($maleCaravanIds, $companyId);
+
+            // The repaso bulls stay in their batch: they join the order's place, not the females' batch.
+            // An AI order had no place: the first bulls open it where the served batch is (P24).
+            if ($this->places->currentLocationOf($order->getId(), $companyId) === null) {
+                $this->places->openLocation($order->getId(), $companyId, $this->paddocks->openStayOf($order->getBatchId(), $companyId)?->paddockId, $joinedAt, PaddockStaySource::SERVICE_START, $userId);
             }
-            $this->batchWeightService->recalculateServicedBatch($order->getBatchId(), BatchWeightCause::MOVEMENT_IN);
 
             $labels = implode(', ', array_map(fn (int $id) => (string) $bulls->get($id)->identification, $maleCaravanIds));
             ServiceOrderHistory::create([

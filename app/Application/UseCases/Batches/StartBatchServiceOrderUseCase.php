@@ -8,24 +8,25 @@ use App\Application\DTOs\ServiceOrders\StartBatchServiceOrderDTO;
 use App\Application\Services\BullPresenceGuard;
 use App\Application\Services\PendingTactoFemales;
 use App\Application\Services\PostpartumRestReview;
+use App\Application\Services\ServiceOrderPlacement;
 use App\Application\Services\Insemination\PlannedSemenGuard;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\AnimalSex;
-use App\Core\Enums\BatchWeightCause;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
-use App\Core\Services\BatchWeightService;
 use App\Core\Services\BullServiceFitnessPolicy;
 use App\Core\Services\ServiceOrderCodeGenerator;
 use App\Core\Services\ServiceStartPolicy;
+use App\Core\ValueObjects\ServicePlaceChoice;
 use App\Models\Caravan;
 use App\Models\ServiceOrder;
 use App\Models\ServiceOrderFemale;
 use App\Models\ServiceOrderHistory;
+use App\Models\ServiceOrderBatch;
 use App\Models\ServiceOrderMale;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -33,9 +34,11 @@ use Illuminate\Support\Facades\DB;
 /**
  * Puts an operational Cría batch into service.
  *
- * The service is an order over the batch, not a batch of its own: the females stay where they
- * are, the bulls join them, and the order keeps the policies (type, bull ratio, window), the
- * exposure window of every female and the trace of the campaign.
+ * The service is an order over one or more batches that share a place, not a batch of its own:
+ * the females stay in their batches and the bulls in theirs (the Torada). What they share is the
+ * place, recorded once per order (P17, P18). The order keeps the policies (type, bull ratio,
+ * window), the exposure window of every female with the batch she was exposed in, and the trace
+ * of the campaign.
  *
  * An AI service (semen S-B) starts the same way without bulls: its females are picked one by one,
  * each with the semen planned for her, and no animal moves (IA1-IA4).
@@ -49,12 +52,12 @@ final class StartBatchServiceOrderUseCase
         private readonly ServiceStartPolicy $startPolicy,
         private readonly ServiceOrderCodeGenerator $codeGenerator,
         private readonly BullServiceFitnessPolicy $fitnessPolicy,
-        private readonly BatchWeightService $batchWeightService,
         private readonly PlannedSemenGuard $plannedSemenGuard,
         private readonly PendingTactoFemales $pendingTacto,
         private readonly BullPresenceGuard $bullPresence,
         private readonly PostpartumRestReview $postpartumRest,
-        private readonly IEmployeeRepository $employees
+        private readonly IEmployeeRepository $employees,
+        private readonly ServiceOrderPlacement $placement
     ) {
     }
 
@@ -77,17 +80,29 @@ final class StartBatchServiceOrderUseCase
             $batch,
             $this->serviceOrderRepository->findUnclosedOrderOnBatch($dto->batchId)
         );
+        // Every other served batch passes the same check: own, Cría, without another service.
+        foreach ($dto->otherServedBatchIds as $otherId) {
+            if ($otherId === $dto->batchId) {
+                continue;
+            }
+            $other = $this->batchRepository->findById($otherId);
+            if ($other === null) {
+                throw ServiceOrderDomainException::domainError("El lote con ID {$otherId} no existe.");
+            }
+            $this->startPolicy->assertBatchCanStartService($other, $this->serviceOrderRepository->findUnclosedOrderOnBatch($otherId));
+        }
 
-        // 2. Exposed females: the whole batch in natural service (the owner's breeding exclusion
-        // cannot keep a cow away from bulls sharing her paddock), only eligible ones in a
-        // controlled service / AI.
+        // 2. Exposed females: every female of the served batches in natural service (the owner's
+        // breeding exclusion cannot keep a cow away from bulls sharing her paddock), only eligible
+        // ones in a controlled service / AI.
         $individually = $dto->picksFemalesIndividually();
-        $femaleIds = $this->startPolicy->resolveExposedFemales(
-            $individually,
-            $this->caravanRepository->findServiceableFemaleIdsInBatch($dto->batchId, $individually),
-            $dto->selectedFemaleCaravanIds,
-            $this->caravanRepository->findBreedingExcludedFemaleIdsInBatch($dto->batchId)
-        );
+        $serviceable = [];
+        $excluded = [];
+        foreach ($dto->servedBatchIds() as $servedId) {
+            array_push($serviceable, ...$this->caravanRepository->findServiceableFemaleIdsInBatch($servedId, $individually));
+            array_push($excluded, ...$this->caravanRepository->findBreedingExcludedFemaleIdsInBatch($servedId));
+        }
+        $femaleIds = $this->startPolicy->resolveExposedFemales($individually, $serviceable, $dto->selectedFemaleCaravanIds, $excluded);
         // Picked one by one, she can wait for her verdict. In a natural service she shares the paddock
         // anyway: the sheet warns and the exposure is recorded. A continuation only follows its parent.
         if ($individually && $dto->parentServiceOrderId === null) {
@@ -191,7 +206,6 @@ final class StartBatchServiceOrderUseCase
                         'requested_by_user_id'    => $dto->userId,
                         'employee_id'             => $dto->employeeId,
                     ]);
-                $orderCode = (string) $order->code;
 
                 $sireByFemale = [];
                 if ($dto->isControlledService) {
@@ -211,6 +225,7 @@ final class StartBatchServiceOrderUseCase
                         'snapshot_body_condition'  => $female->currentBodyCondition?->score ?? $female->femaleDetail?->body_condition,
                         'reproductive_status'      => 'UNCHECKED',
                         'exposed_from'             => $dto->plannedStartDate,
+                        'exposed_batch_id'         => $female->batch_id,
                     ]);
                 }
 
@@ -227,21 +242,17 @@ final class StartBatchServiceOrderUseCase
                     ]);
                 }
 
-                // The bulls join the females in the batch; both sides of the move are recomputed.
-                if ($maleCaravanIdsToStart !== []) {
-                    $donorBatchIds = $this->serviceOrderRepository->moveBullsToBatch(
-                        $maleCaravanIdsToStart,
-                        (int) $batch->getId(),
-                        $dto->companyId,
-                        $dto->plannedStartDate,
-                        $orderCode
-                    );
-                    foreach ($donorBatchIds as $donorBatchId) {
-                        $this->batchWeightService->recalculateBatchWeight($donorBatchId, BatchWeightCause::MOVEMENT_OUT);
-                    }
-                    // Only a bull that already lived here changes the herd: he stops being part of it.
-                    $this->batchWeightService->recalculateServicedBatch((int) $batch->getId(), BatchWeightCause::MOVEMENT_OUT);
-                }
+                // The bulls stay in their batch; the order records the batches it serves and where.
+                $this->placement->place(
+                    (int) $order->id,
+                    $dto->companyId,
+                    $dto->servedBatchIds(),
+                    $dto->plannedStartDate,
+                    !$isInsemination,
+                    $dto->place ?? ServicePlaceChoice::whereTheBatchIs(),
+                    $dto->userId
+                );
+                $this->placement->bullsWentOut($maleCaravanIdsToStart, $dto->companyId);
 
                 ServiceOrderHistory::create([
                     'company_id'       => $dto->companyId,
@@ -295,6 +306,7 @@ final class StartBatchServiceOrderUseCase
 
         ServiceOrderFemale::withoutGlobalScopes()->where('service_order_id', $order->id)->delete();
         ServiceOrderMale::withoutGlobalScopes()->where('service_order_id', $order->id)->delete();
+        ServiceOrderBatch::withoutGlobalScopes()->where('service_order_id', $order->id)->whereNull('served_from')->delete();
         $order->update($attributes);
 
         return $order;
@@ -310,6 +322,8 @@ final class StartBatchServiceOrderUseCase
 
         return str_contains($message, 'uq_so_one_active_per_batch')
             || str_contains($message, 'active_batch_guard')
-            || str_contains($message, 'service_orders.batch_id');
+            || str_contains($message, 'service_orders.batch_id')
+            || str_contains($message, 'uq_sob_one_running_per_batch')
+            || str_contains($message, 'service_order_batches.batch_id');
     }
 }

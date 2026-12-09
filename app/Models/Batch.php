@@ -141,9 +141,9 @@ class Batch extends Model
     }
 
     /**
-     * Bulls of a running service inside caravans_count but outside every measure of the batch.
-     * Adds `bulls_on_service_count`, and their weighed head and kilos, so the stock of the company
-     * can still add them up: the batch they came from no longer holds them.
+     * Bulls of this batch out on a running service: inside caravans_count but outside every
+     * measure of the batch. Adds `bulls_on_service_count`, and their weighed head and kilos, so the
+     * stock of the company can still add them up.
      */
     public function scopeWithBullsOnService(Builder $query): Builder
     {

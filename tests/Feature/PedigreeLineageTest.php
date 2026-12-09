@@ -623,36 +623,6 @@ class PedigreeLineageTest extends TestCase
         $this->assertEquals($this->company->renspa, $movement->renspa);
     }
 
-    public function test_service_order_transfer_to_own_batch_resolves_company_renspa(): void
-    {
-        // 1. Create own batch
-        $batchType = \App\Models\BatchType::where('code', 'OPERATIONAL')->first();
-        $ownBatch = \App\Models\Batch::create([
-            'company_id' => $this->company->id,
-            'name' => 'OWN-BATCH-SO',
-            'farm_id' => null,
-            'batch_type_id' => $batchType->id,
-        ]);
-
-        $calf = Caravan::create([
-            'company_id' => $this->company->id,
-            'identification' => 'CALF-SO',
-            'sex' => AnimalSex::MALE,
-            'teeth' => 2,
-        ]);
-
-        // 2. Bring the bull into the serviced batch through the repository
-        $repo = $this->app->make(\App\Infrastructure\Persistence\EloquentServiceOrderRepository::class);
-        $repo->moveBullsToBatch([$calf->id], $ownBatch->id, $this->company->id, now()->toDateString(), 'SO-TEST-001');
-
-        // 3. Verify movement created with company's renspa
-        $movement = \App\Models\CaravanMovement::where('caravan_id', $calf->id)
-            ->where('type', 'TRANSFER')
-            ->first();
-        $this->assertNotNull($movement);
-        $this->assertEquals($this->company->renspa, $movement->renspa);
-    }
-
     public function test_can_get_single_caravan_pedigree_and_inbreeding_breakdown(): void
     {
         // 1. Create Sire and Dam with lineage

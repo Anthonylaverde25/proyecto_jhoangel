@@ -7,6 +7,7 @@ namespace App\Application\UseCases\ServiceOrders;
 use App\Application\DTOs\ServiceOrders\ReplaceServiceBullDTO;
 use App\Application\Services\BullPresenceGuard;
 use App\Application\Services\ServiceBullRetirement;
+use App\Application\Services\ServiceOrderPlacement;
 use App\Application\UseCases\Veterinary\RaiseSanitaryExposureAlertUseCase;
 use App\Core\Enums\AnimalSex;
 use App\Core\Enums\BatchWeightCause;
@@ -31,7 +32,8 @@ final class ReplaceServiceBullUseCase
         private readonly BatchWeightService $batchWeightService,
         private readonly ServiceBullRetirement $retirement,
         private readonly RaiseSanitaryExposureAlertUseCase $raiseExposureAlert,
-        private readonly BullPresenceGuard $bullPresence
+        private readonly BullPresenceGuard $bullPresence,
+        private readonly ServiceOrderPlacement $placement
     ) {
     }
 
@@ -106,9 +108,8 @@ final class ReplaceServiceBullUseCase
             $replacementSanitaryStatus
         ) {
             $replacementTimestamp = $dto->replacementDate;
-            $targetServiceBatchId = (int) $serviceOrder->batch_id;
 
-            // A-B. Close the outgoing bull's stay and move him out of the serviced batch.
+            // A-B. Close the outgoing bull's stay; he moves only if sent to another batch.
             $this->retirement->retire(
                 $serviceOrder,
                 $retiredBull,
@@ -133,21 +134,8 @@ final class ReplaceServiceBullUseCase
                 'status'                         => ServiceOrderMaleStatus::ACTIVE->value,
             ]);
 
-            // D. Mover físicamente al toro suplente hacia el lote de servicio
-            $donorBatchId = $replacementBull->batch_id;
-            $replacementBull->batch_id = $targetServiceBatchId;
-            $replacementBull->save();
-
-            CaravanMovement::create([
-                'company_id'    => $dto->companyId,
-                'caravan_id'    => $replacementBull->id,
-                'renspa'        => $replacementBull->renspa ?: 'NO_DEFINIDO',
-                'type'          => 'TRANSFER',
-                'movement_date' => $replacementTimestamp,
-                'from_batch_id' => $donorBatchId,
-                'to_batch_id'   => $targetServiceBatchId,
-                'observations'  => "Ingreso como reproductor suplente en orden {$serviceOrder->code}",
-            ]);
+            // D. The replacement bull stays in his batch: he joins the order's place (Potreros, Fase 2).
+            $this->placement->bullsWentOut([(int) $replacementBull->id], $dto->companyId);
 
             // E. Registrar la auditoría en service_order_bull_replacements
             $replacementRecord = ServiceOrderBullReplacement::create([
@@ -162,18 +150,9 @@ final class ReplaceServiceBullUseCase
                 'user_id'                     => $dto->userId,
             ]);
 
-            // F. Recalcular masas en BatchWeightService
-            // 1. Lote de servicio (sale un toro, entra un toro)
-            $this->batchWeightService->recalculateServicedBatch($targetServiceBatchId, BatchWeightCause::MOVEMENT_IN);
-
-            // 2. Lote destino del toro retirado (si aplica)
-            if ($destinationBatchId !== null && $destinationBatchId !== $targetServiceBatchId) {
+            // F. Back from the service, the retired bull counts again in his batch's measures.
+            if ($destinationBatchId !== null) {
                 $this->batchWeightService->recalculateBatchWeight($destinationBatchId, BatchWeightCause::MOVEMENT_IN);
-            }
-
-            // 3. Lote donante del toro suplente (si aplica)
-            if ($donorBatchId !== null && $donorBatchId !== $targetServiceBatchId) {
-                $this->batchWeightService->recalculateBatchWeight($donorBatchId, BatchWeightCause::MOVEMENT_OUT);
             }
 
             // G. Auditoría en historial de la orden

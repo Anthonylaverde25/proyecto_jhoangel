@@ -403,7 +403,7 @@ class AiTactoTest extends McpTestCase
             ->assertJsonPath('data.suggested_diagnosis_date', $this->day(45));
 
         $this->assertSame('APPROVED', ServiceOrder::find($orderId)->status);
-        $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
         $this->assertSame(0, DB::table('ai_client_writes')->where('action', 'service_order.bulls_withdraw')->count());
     }
 
@@ -531,7 +531,7 @@ class AiTactoTest extends McpTestCase
         ])->assertCreated();
 
         $this->assertNotNull($closed->json('data.continuation_order'));
-        $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
         $this->assertSame($this->rodeo->id, $cows[1]->fresh()->batch_id);
     }
 
@@ -543,7 +543,7 @@ class AiTactoTest extends McpTestCase
         $closed = $this->closeByAi($orderId, [
             'empties' => [$cows[1]->id],
             'bull_action' => 'SCHEDULE',
-            'bull_destination_batch_id' => $this->bullPaddock->id,
+            'bull_destination_batch_id' => Batch::create(['company_id' => $this->company->id, 'name' => 'Toros Venta IA', 'is_active' => true, 'activity_id' => $this->rodeo->activity_id])->id,
             'scheduled_movement_date' => $this->day(0),
             'remaining_females_action' => 'MOVE_OUT',
             'remaining_females_target_batch_id' => $this->empties->id,
@@ -596,7 +596,7 @@ class AiTactoTest extends McpTestCase
         $ready->assertJsonPath('data.after.empty', 1);
         $ready->assertJsonPath('data.after.not_diagnosed', 1);
         $this->assertSame('APPROVED', ServiceOrder::find($orderId)->status);
-        $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
 
         // Recording takes the full tags only; with them it closes and the bull goes back to his origin.
         $this->closeByAi($orderId, ['bull_action' => 'MOVE_NOW', 'empties' => [$this->numberOf($cows[1])],

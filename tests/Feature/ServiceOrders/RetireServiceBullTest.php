@@ -53,8 +53,9 @@ class RetireServiceBullTest extends VeterinaryTestCase
             'service_order_id' => $orderId, 'male_caravan_id' => $in->id, 'status' => 'ACTIVE',
             'joined_at' => $this->day(-10), 'sanitary_status_at_entry' => 'APT',
         ]);
+        // Neither bull changes batch: the order only shares a place with the cows.
         $this->assertSame($this->bullPaddock->id, $out->fresh()->batch_id);
-        $this->assertSame($this->rodeo->id, $in->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $in->fresh()->batch_id);
     }
 
     public function test_a_bull_is_retired_without_replacement(): void
@@ -81,9 +82,7 @@ class RetireServiceBullTest extends VeterinaryTestCase
         $this->assertSame('RETIRED_SANITARY', $row->status);
         $this->assertSame($this->day(-15), $row->retired_at->format('Y-m-d'));
         $this->assertSame($this->bullPaddock->id, $positive->fresh()->batch_id);
-        $this->assertDatabaseHas('caravan_movements', [
-            'caravan_id' => $positive->id, 'from_batch_id' => $this->rodeo->id, 'to_batch_id' => $this->bullPaddock->id,
-        ]);
+        $this->assertDatabaseMissing('caravan_movements', ['caravan_id' => $positive->id]);
     }
 
     public function test_retiring_the_last_bull_warns_that_the_order_has_none(): void
@@ -101,7 +100,7 @@ class RetireServiceBullTest extends VeterinaryTestCase
         $response->assertStatus(200);
         $this->assertSame(0, $response->json('remaining_active_bulls'));
         $this->assertStringContainsString('sin toros', (string) $response->json('warning'));
-        // Without a destination the bull goes back where he came from.
+        // Without a destination the bull stays in his own batch.
         $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
     }
 
@@ -116,7 +115,7 @@ class RetireServiceBullTest extends VeterinaryTestCase
         $this->apiAs('POST', "/service-orders/{$orderId}/retire-bull", $payload)->assertStatus(422);
     }
 
-    public function test_the_origin_of_each_bull_is_the_batch_his_movement_came_from(): void
+    public function test_the_origin_of_each_bull_is_his_own_batch(): void
     {
         $this->cow('RET-V-05');
         $moved = $this->bullIn('ANTHONY-TORO-TEST-004');
@@ -129,12 +128,12 @@ class RetireServiceBullTest extends VeterinaryTestCase
 
         $this->assertSame($this->bullPaddock->id, $origins[$moved->id]['batch_id']);
         $this->assertSame('Torada Retiro', $origins[$moved->id]['batch_name']);
-        $this->assertNotNull($origins[$moved->id]['moved_on']);
-        // Already with the females before the order: no movement says where he came from.
-        $this->assertNull($origins[$resident->id]['batch_id']);
+        $this->assertSame($this->day(-30), $origins[$moved->id]['moved_on']);
+        // A bull kept in the cows' batch goes back to it.
+        $this->assertSame($this->rodeo->id, $origins[$resident->id]['batch_id']);
     }
 
-    public function test_a_bull_of_unknown_origin_is_not_replaced_without_a_destination(): void
+    public function test_without_a_destination_the_replaced_bull_stays_in_his_batch(): void
     {
         $this->cow('RET-V-06');
         $out = $this->bullIn('ANTHONY-TORO-TEST-004');
@@ -147,12 +146,10 @@ class RetireServiceBullTest extends VeterinaryTestCase
             'replacement_male_caravan_id' => $in->id,
             'replacement_date' => $this->day(-10),
             'reason' => 'LAMENESS_FOOT',
-        ])->assertStatus(422)->assertJsonFragment(['message' => 'No se sabe de qué lote vino el toro #ANTHONY-TORO-TEST-004: indicá a qué lote va.']);
+        ])->assertStatus(201);
 
-        $this->assertDatabaseHas('service_order_males', [
-            'service_order_id' => $orderId, 'male_caravan_id' => $out->id, 'status' => 'ACTIVE',
-        ]);
         $this->assertSame($this->rodeo->id, $out->fresh()->batch_id);
+        $this->assertDatabaseMissing('caravan_movements', ['caravan_id' => $out->id]);
     }
 
     public function test_a_stay_cannot_close_in_the_future(): void
@@ -190,7 +187,7 @@ class RetireServiceBullTest extends VeterinaryTestCase
             'destination_batch_id' => $this->bullPaddock->id,
         ])->assertStatus(422);
 
-        $this->assertSame($this->rodeo->id, $out->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $out->fresh()->batch_id);
     }
 
     public function test_the_incoming_bull_cannot_join_before_his_last_movement(): void

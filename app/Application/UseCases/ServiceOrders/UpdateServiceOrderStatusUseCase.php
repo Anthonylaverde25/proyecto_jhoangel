@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\ServiceOrders;
 
+use App\Application\Services\ServiceOrderPlacement;
+use App\Core\ValueObjects\ServicePlaceChoice;
 use App\Core\Access\Permission;
 use App\Core\Exceptions\AccessDeniedException;
 use App\Core\Interfaces\IAccessControl;
@@ -24,6 +26,7 @@ final class UpdateServiceOrderStatusUseCase
         private readonly IServiceOrderInseminationRepository $inseminations,
         private readonly IAccessControl $access,
         private readonly VoidServiceOrderUseCase $voidOrder,
+        private readonly ServiceOrderPlacement $placement,
     ) {
     }
 
@@ -60,20 +63,10 @@ final class UpdateServiceOrderStatusUseCase
             $entity->changeStatus($newStatus, $userId, $liveInseminations);
             $savedEntity = $this->repository->save($entity, $userId, 'Status updated via administrative patch');
 
-            // On approval only the bulls enter the serviced batch: the females already are there.
+            // On approval the order takes its place; the bulls stay in their batch.
             if ($newStatus === ServiceOrderStatus::APPROVED && !$wasApproved) {
-                $donorBatchIds = $this->repository->moveBullsToBatch(
-                    $entity->getMaleCaravanIds(),
-                    $entity->getBatchId(),
-                    $companyId,
-                    (string) $entity->getActualStartDate(),
-                    $entity->getCode()
-                );
-                foreach ($donorBatchIds as $donorBatchId) {
-                    $this->batchWeightService->recalculateBatchWeight($donorBatchId, BatchWeightCause::MOVEMENT_OUT);
-                }
-                // Only a bull that already lived here changes the herd: he stops being part of it.
-                $this->batchWeightService->recalculateServicedBatch($entity->getBatchId(), BatchWeightCause::MOVEMENT_OUT);
+                $this->placement->place((int) $entity->getId(), $companyId, [$entity->getBatchId()], (string) $entity->getActualStartDate(), !$entity->isInsemination(), ServicePlaceChoice::whereTheBatchIs(), $userId);
+                $this->placement->bullsWentOut($entity->getMaleCaravanIds(), $companyId);
             }
 
             // The order stopped running with its bulls still here: they are part of the herd again.

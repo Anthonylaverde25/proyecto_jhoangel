@@ -40,7 +40,7 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
         $this->bullPaddock = $this->batch('Torada Descanso Test', $cria->id);
     }
 
-    public function test_natural_service_exposes_every_empty_female_and_only_the_bull_moves(): void
+    public function test_natural_service_exposes_every_empty_female_and_no_animal_moves(): void
     {
         $cows = [$this->cow('SRV-V-01'), $this->cow('SRV-V-02'), $this->cow('SRV-V-03')];
         $pregnant = $this->cow('SRV-V-04');
@@ -64,12 +64,9 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
             $this->assertSame(0, CaravanMovement::where('caravan_id', $cow->id)->count());
         }
 
-        $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
-        $this->assertDatabaseHas('caravan_movements', [
-            'caravan_id' => $bull->id,
-            'from_batch_id' => $this->bullPaddock->id,
-            'to_batch_id' => $this->rodeo->id,
-        ]);
+        // The bull stays in his Torada: the order records the place he shares with the cows.
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
+        $this->assertSame(0, CaravanMovement::where('caravan_id', $bull->id)->count());
 
         // No batch is created for the service, and the batch reports the running service.
         $this->assertSame(0, Batch::withoutGlobalScopes()->where('name', 'like', '%Servicio SO-%')->count());
@@ -274,7 +271,7 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
         $repository = app(ICaravanRepository::class);
         $this->assertSame(PhysiologicalState::IN_SERVICE, $repository->findById($cow->id)->getPhysiologicalState());
 
-        // Closing without destinations: each bull goes back to the batch it came from (F1).
+        // Closing without destinations: each bull stays in his own batch.
         $this->apiAs('POST', "/service-orders/{$orderId}/close-service", [
             'withdrawal_date' => '2026-12-30',
         ])->assertStatus(200);
@@ -282,9 +279,7 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
         $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
         $this->assertSame('BULLS_WITHDRAWN', $this->exposure($orderId, $cow)->exit_reason);
         $this->assertNotSame(PhysiologicalState::IN_SERVICE, $repository->findById($cow->id)->getPhysiologicalState());
-
-        // The batch the bulls left is recomputed: only the cow remains.
-        $this->assertSame(1, (int) $this->rodeo->fresh()->caravans_count);
+        $this->assertSame(0, CaravanMovement::where('caravan_id', $bull->id)->count());
     }
 
     public function test_the_batch_keeps_its_service_history(): void

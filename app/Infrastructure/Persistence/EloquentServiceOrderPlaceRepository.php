@@ -11,6 +11,7 @@ use App\Core\Enums\ServiceExposureExitReason;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Models\ServiceOrderBatch;
 use App\Models\ServiceOrderLocation;
+use Illuminate\Support\Facades\DB;
 
 final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRepository
 {
@@ -50,6 +51,15 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
             'served_from' => $servedFrom,
             'joined_after_start' => $joinedAfterStart,
         ])->id;
+    }
+
+    public function stampExposedBatches(int $serviceOrderId, int $companyId): void
+    {
+        DB::table('service_order_females')
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $serviceOrderId)
+            ->whereNull('exposed_batch_id')
+            ->update(['exposed_batch_id' => DB::raw('(SELECT c.batch_id FROM caravans c WHERE c.id = service_order_females.female_caravan_id)')]);
     }
 
     public function stopServing(int $rowId, int $companyId, string $servedUntil, ServiceExposureExitReason $reason): void

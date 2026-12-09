@@ -94,7 +94,9 @@ class InseminationServiceLifecycleTest extends InseminationTestCase
         $this->apiAs('POST', "/service-orders/{$orderId}/repaso-bulls", ['male_caravan_ids' => [$bull->id], 'joined_at' => now()->subDays(10)->toDateString()])
             ->assertOk()
             ->assertJsonPath('insemination_summary.repaso_bulls_active', 1);
-        $this->assertSame($this->rodeo->id, $bull->fresh()->batch_id);
+        // The repaso bull stays in his Torada; the AI order now records where he serves (P24).
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
+        $this->assertSame(1, \Illuminate\Support\Facades\DB::table('service_order_locations')->where('service_order_id', $orderId)->whereNull('left_on')->count());
 
         // With repaso every female shares the paddock with the bull: an empty that stays is refused.
         $this->tacto($orderId, $b, false, now()->subDays(2)->toDateString())->assertStatus(422);

@@ -8,9 +8,8 @@ use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IServiceOrderRepository;
 
 /**
- * Where each active bull of an order came from, so "Sustituir" and "Retirar torada" can offer to
- * send him back. The origin is the one his movements record; without one it stays null and the
- * user picks the destination.
+ * The batch each active bull of an order goes back to, so "Sustituir" and "Retirar torada" can
+ * offer it: his own batch (the Torada), which he does not leave while in service (Potreros, Fase 2).
  */
 final class GetServiceOrderBullOriginsUseCase
 {
@@ -30,14 +29,14 @@ final class GetServiceOrderBullOriginsUseCase
             throw ServiceOrderDomainException::domainError("La orden de servicio con ID {$serviceOrderId} no existe.");
         }
 
-        $bullIds = array_map('intval', $order->getActiveMaleCaravanIds());
-        $origins = $this->orders->findBullOrigins($order->getBatchId(), $bullIds, $companyId);
+        $bullIds = array_values(array_unique(array_map('intval', $order->getActiveMaleCaravanIds())));
+        $origins = $this->orders->findBullOrigins($serviceOrderId, $bullIds, $companyId);
 
         return array_map(static fn (int $bullId): array => [
             'caravan_id' => $bullId,
             'batch_id'   => $origins[$bullId]['batch_id'] ?? null,
             'batch_name' => $origins[$bullId]['batch_name'] ?? null,
             'moved_on'   => $origins[$bullId]['moved_on'] ?? null,
-        ], array_values(array_unique($bullIds)));
+        ], $bullIds);
     }
 }

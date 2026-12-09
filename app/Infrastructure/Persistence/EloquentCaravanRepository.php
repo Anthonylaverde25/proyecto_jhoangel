@@ -307,7 +307,6 @@ class EloquentCaravanRepository implements ICaravanRepository
             ->addSelect(['service_order_code_on_stay' => DB::table('service_orders')
                 ->join('service_order_males', 'service_order_males.service_order_id', '=', 'service_orders.id')
                 ->whereColumn('service_order_males.male_caravan_id', 'caravans.id')
-                ->whereColumn('service_orders.batch_id', 'caravans.batch_id')
                 ->where('service_order_males.status', \App\Core\Enums\ServiceOrderMaleStatus::ACTIVE->value)
                 ->where('service_orders.status', \App\Core\Enums\ServiceOrderStatus::APPROVED->value)
                 ->select('service_orders.code')

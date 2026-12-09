@@ -26,6 +26,9 @@ interface IServiceOrderPlaceRepository
 
     public function serveBatch(int $serviceOrderId, int $companyId, int $batchId, ?string $servedFrom, bool $joinedAfterStart = false): int;
 
+    /** Each exposed female without one gets the batch she is in now as her exposed batch. */
+    public function stampExposedBatches(int $serviceOrderId, int $companyId): void;
+
     public function stopServing(int $rowId, int $companyId, string $servedUntil, ServiceExposureExitReason $reason): void;
 
     public function currentLocationOf(int $serviceOrderId, int $companyId): ?ServiceOrderLocationEntity;

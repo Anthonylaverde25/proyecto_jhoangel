@@ -41,7 +41,7 @@ class VoidServiceOrderTest extends VeterinaryTestCase
         $this->cow('VOID-B-1', $this->rodeoB);
         $bull = $this->bullIn('ANTHONY-TORO-TEST-004', $this->bullPaddock);
         $orderId = $this->issue($this->rodeoA, $bull, '2026-08-01')->assertStatus(201)->json('orders.0.id');
-        $this->assertSame($this->rodeoA->id, $bull->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
 
         $this->void($orderId, 'Se cargó en el lote equivocado')
             ->assertOk()
@@ -58,9 +58,14 @@ class VoidServiceOrderTest extends VeterinaryTestCase
                 ->exists()
         );
 
-        // His days are free again: the right batch can have him from the same day.
+        $this->assertSame(0, DB::table('service_order_batches')->where('service_order_id', $orderId)->count());
+        $this->assertSame(0, DB::table('service_order_locations')->where('service_order_id', $orderId)->count());
+
+        // His days are free again: the right batch can have him from the same day, and the
+        // wrong one can start another service.
         $this->issue($this->rodeoB, $bull, '2026-08-01')->assertStatus(201);
-        $this->assertSame($this->rodeoB->id, $bull->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
+        $this->issue($this->rodeoA, $this->bullIn('ANTHONY-TORO-TEST-005', $this->bullPaddock), '2026-08-01')->assertStatus(201);
     }
 
     public function test_voiding_a_registered_order_erases_both_movements_of_its_bull(): void
@@ -104,29 +109,31 @@ class VoidServiceOrderTest extends VeterinaryTestCase
         $response->assertStatus(422);
         $this->assertStringContainsString('tacto', $response->json('message'));
         $this->assertSame('APPROVED', ServiceOrder::find($orderId)->status);
-        $this->assertSame($this->rodeoA->id, $bull->fresh()->batch_id);
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
     }
 
-    public function test_a_bull_that_moved_after_the_order_keeps_it_from_being_voided(): void
+    public function test_a_bull_that_moved_after_the_order_does_not_keep_it_from_being_voided(): void
     {
         $this->cow('VOID-A-1', $this->rodeoA);
         $bull = $this->bullIn('ANTHONY-TORO-TEST-004', $this->bullPaddock);
         $orderId = $this->issue($this->rodeoA, $bull, '2026-08-01')->assertStatus(201)->json('orders.0.id');
+        // The order never took him out of his Torada: a later move of his is his own.
+        $this->apiAs('POST', "/service-orders/{$orderId}/close-service", ['withdrawal_date' => '2026-09-10'])->assertOk();
         CaravanMovement::create([
             'company_id' => $this->company->id,
             'caravan_id' => $bull->id,
             'renspa' => 'NO_DEFINIDO',
             'type' => 'TRANSFER',
             'movement_date' => '2026-09-15',
-            'from_batch_id' => $this->rodeoA->id,
+            'from_batch_id' => $this->bullPaddock->id,
             'to_batch_id' => $this->rodeoB->id,
         ]);
+        $bull->update(['batch_id' => $this->rodeoB->id]);
 
-        $response = $this->void($orderId, 'Me equivoqué de lote');
+        $this->void($orderId, 'Me equivoqué de lote')->assertOk();
 
-        $response->assertStatus(422);
-        $this->assertStringContainsString('15/09/2026', $response->json('message'));
-        $this->assertSame('APPROVED', ServiceOrder::find($orderId)->status);
+        $this->assertSame($this->rodeoB->id, $bull->fresh()->batch_id);
+        $this->assertSame(1, CaravanMovement::where('caravan_id', $bull->id)->count());
     }
 
     public function test_an_order_that_did_not_start_is_cancelled_from_its_row_not_voided(): void

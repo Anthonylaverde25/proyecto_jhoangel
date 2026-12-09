@@ -64,9 +64,8 @@ final class RetireServiceBullUseCase
                 $dto->companyId
             );
 
-            $servicedBatchId = (int) $serviceOrder->batch_id;
-            $this->batchWeightService->recalculateServicedBatch($servicedBatchId, BatchWeightCause::MOVEMENT_OUT);
-            if ($destinationBatchId !== null && $destinationBatchId !== $servicedBatchId) {
+            // Back from the service, the bull counts again in his batch's measures.
+            if ($destinationBatchId !== null) {
                 $this->batchWeightService->recalculateBatchWeight($destinationBatchId, BatchWeightCause::MOVEMENT_IN);
             }
 
