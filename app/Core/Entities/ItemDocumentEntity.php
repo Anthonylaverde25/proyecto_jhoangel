@@ -48,6 +48,7 @@ final class ItemDocumentEntity
         private readonly ?int $serviceOrderId = null,
         private readonly ?string $serviceOrderCode = null,
         private readonly ?string $source = null,
+        private readonly ?string $fiscalProviderName = null,
     ) {
         if ($lines === []) {
             throw ItemDocumentException::on('lines', 'La operación no tiene renglones.');
@@ -136,6 +137,37 @@ final class ItemDocumentEntity
     /** Semen S-A: where an entry's semen came from; no debt nor invoice. */
     public function getProviderId(): ?int { return $this->providerId; }
     public function getProviderName(): ?string { return $this->providerName; }
+    public function getFiscalProviderName(): ?string { return $this->fiscalProviderName; }
+
+    /** +1 inbound, -1 outbound, 0 value only; null when no line moved stock (e.g. an exact count). */
+    public function effectiveDirection(): ?int
+    {
+        $fixed = $this->type->direction();
+        if ($fixed !== null) {
+            return $fixed;
+        }
+
+        $directions = [];
+        foreach ($this->lines as $line) {
+            $movement = $line->getMovement();
+            if ($movement !== null) {
+                $directions[$movement->direction] = true;
+            }
+        }
+
+        return count($directions) === 1 ? (int) array_key_first($directions) : null;
+    }
+
+    public function hasUnvaluedLines(): bool
+    {
+        foreach ($this->lines as $line) {
+            if (bccomp($line->getUnvaluedQuantity(), '0', 4) > 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public function totalCost(): string
     {

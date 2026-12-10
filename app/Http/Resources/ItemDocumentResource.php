@@ -39,6 +39,8 @@ class ItemDocumentResource extends JsonResource
             'number' => $document->getNumber(),
             'type' => $document->getType()->value,
             'type_label' => $document->getType()->label(),
+            'direction' => $document->effectiveDirection(),
+            'has_unvalued' => $document->hasUnvaluedLines(),
             'occurred_at' => $document->getOccurredAt(),
             'warehouse' => ['id' => $document->getWarehouseId(), 'code' => $document->getWarehouseCode(), 'name' => $document->getWarehouseName()],
             // Semen S-A: where a semen entry came from (no debt nor invoice).
@@ -56,7 +58,11 @@ class ItemDocumentResource extends JsonResource
                 ],
             ],
             'fiscal_document' => $document->getFiscalDocumentId() === null ? null
-                : ['id' => $document->getFiscalDocumentId(), 'label' => $document->getFiscalDocumentLabel()],
+                : [
+                    'id' => $document->getFiscalDocumentId(),
+                    'label' => $document->getFiscalDocumentLabel(),
+                    'provider' => $document->getFiscalProviderName(),
+                ],
             'batch' => $document->getBatchId() === null ? null : ['id' => $document->getBatchId(), 'name' => $document->getBatchName()],
             'heads_treated' => $document->getHeadsTreated(),
             'reverses' => $document->getReversesDocumentId() === null ? null

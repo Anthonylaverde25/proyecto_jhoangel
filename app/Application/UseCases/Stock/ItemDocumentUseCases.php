@@ -14,6 +14,7 @@ final class ItemDocumentUseCases
         public readonly RegisterStockCountUseCase $registerCount,
         public readonly ReverseItemDocumentUseCase $reverse,
         public readonly RegisterStockTransferUseCase $registerTransfer,
+        public readonly GetStockAccountingSummaryUseCase $accountingSummary,
     ) {
     }
 }

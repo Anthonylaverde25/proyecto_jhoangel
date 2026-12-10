@@ -11,6 +11,7 @@ use App\Application\Services\Stock\LedgerResult;
 use App\Application\UseCases\Stock\ItemDocumentUseCases;
 use App\Core\Entities\ItemDocumentEntity;
 use App\Core\ValueObjects\ItemDocumentFilters;
+use App\Core\ValueObjects\StockAccountingFilters;
 use App\Http\Controllers\Api\Concerns\ResolvesActiveCompany;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Stock\ReasonRequest;
@@ -46,6 +47,13 @@ class ItemDocumentController extends Controller
             'page' => $filters->page,
             'per_page' => $filters->perPage,
         ]);
+    }
+
+    public function accountingSummary(Request $request): JsonResponse
+    {
+        $filters = StockAccountingFilters::fromArray($request->query());
+
+        return response()->json(($this->documents->accountingSummary)($filters, $this->activeCompanyId()));
     }
 
     public function show(Request $request, int $id): JsonResponse

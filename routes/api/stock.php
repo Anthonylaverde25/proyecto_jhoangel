@@ -79,6 +79,7 @@ Route::patch('/items/{itemId}/semen-profile', [SemenController::class, 'updatePr
 
 Route::controller(ItemDocumentController::class)->prefix('item-documents')->group(function (): void {
     Route::get('/', 'index');
+    Route::get('/accounting-summary', 'accountingSummary');
     Route::get('/{id}', 'show')->whereNumber('id');
     Route::post('/initial-stock', 'storeInitialStock');
     Route::post('/consumptions', 'storeConsumption');

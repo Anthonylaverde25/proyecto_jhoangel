@@ -144,4 +144,66 @@ class StockReadingsTest extends StockTestCase
 
         $this->assertSame(0, Artisan::call('stock:reconcile'));
     }
+
+    public function test_the_item_document_list_exposes_direction_provider_and_filters_by_direction_and_warehouse(): void
+    {
+        [$item] = $this->stockedItem();
+        $mainId = (int) $this->apiAs('GET', '/warehouses')->assertOk()->json('0.id');
+        $otherId = (int) $this->apiAs('POST', '/warehouses', ['code' => 'ALM-T' . random_int(10, 99), 'name' => 'Galpón secundario'])->assertStatus(201)->json('id');
+
+        // Purchase (+1) in main warehouse with provider
+        $this->invoice([$this->line($item, '100', '10')])->assertStatus(201);
+        // Consumption (-1) in main warehouse, then reversed (+1)
+        $consumptionId = (int) $this->consume([$this->stockLine($item, '20')])->assertStatus(201)->json('id');
+        $reversalId = (int) $this->apiAs('POST', "/item-documents/{$consumptionId}/reversal", ['reason' => 'Error de carga'])->assertStatus(201)->json('id');
+        // Count with surplus (+1), shortage (-1), and exact match (null)
+        $surplusId = (int) $this->apiAs('POST', '/item-documents/counts', [
+            'item_id' => $item, 'warehouse_id' => $mainId, 'system_quantity_seen' => '100', 'counted_quantity' => '110',
+            'input_unit_id' => $this->unitId('ML'), 'reason' => 'Sobrante', 'occurred_at' => now()->toDateString(), 'idempotency_key' => (string) Str::uuid(),
+        ])->assertStatus(201)->json('id');
+        $shortageId = (int) $this->apiAs('POST', '/item-documents/counts', [
+            'item_id' => $item, 'warehouse_id' => $mainId, 'system_quantity_seen' => '110', 'counted_quantity' => '105',
+            'input_unit_id' => $this->unitId('ML'), 'reason' => 'Faltante', 'occurred_at' => now()->toDateString(), 'idempotency_key' => (string) Str::uuid(),
+        ])->assertStatus(201)->json('id');
+        $exactCountId = (int) $this->apiAs('POST', '/item-documents/counts', [
+            'item_id' => $item, 'warehouse_id' => $mainId, 'system_quantity_seen' => '105', 'counted_quantity' => '105',
+            'input_unit_id' => $this->unitId('ML'), 'reason' => null, 'occurred_at' => now()->toDateString(), 'idempotency_key' => (string) Str::uuid(),
+        ])->assertStatus(201)->json('id');
+        // Initial stock (+1) in second warehouse
+        $otherInitialId = (int) $this->apiAs('POST', '/item-documents/initial-stock', [
+            'warehouse_id' => $otherId, 'occurred_at' => now()->toDateString(), 'idempotency_key' => (string) Str::uuid(),
+            'lines' => [$this->stockLine($item, '10') + ['input_unit_price' => '12']],
+        ])->assertStatus(201)->json('id');
+
+        $all = collect($this->apiAs('GET', '/item-documents?per_page=50')->assertOk()->json('data'))->keyBy('id');
+
+        $purchase = $all->firstWhere('type', 'PURCHASE');
+        $this->assertSame(1, $purchase['direction']);
+        $this->assertFalse($purchase['has_unvalued']);
+        $this->assertSame($this->seller->name, $purchase['fiscal_document']['provider']);
+        $this->assertSame(-1, $all[$consumptionId]['direction']);
+        $this->assertSame(1, $all[$reversalId]['direction']);
+        $this->assertSame(1, $all[$surplusId]['direction']);
+        $this->assertSame(-1, $all[$shortageId]['direction']);
+        $this->assertNull($all[$exactCountId]['direction']);
+
+        $inboundIds = array_column($this->apiAs('GET', '/item-documents?direction=1&per_page=50')->assertOk()->json('data'), 'id');
+        $this->assertContains($purchase['id'], $inboundIds);
+        $this->assertContains($reversalId, $inboundIds);
+        $this->assertContains($surplusId, $inboundIds);
+        $this->assertContains($otherInitialId, $inboundIds);
+        $this->assertNotContains($consumptionId, $inboundIds);
+        $this->assertNotContains($shortageId, $inboundIds);
+        $this->assertNotContains($exactCountId, $inboundIds);
+
+        $outboundIds = array_column($this->apiAs('GET', '/item-documents?direction=-1&per_page=50')->assertOk()->json('data'), 'id');
+        $this->assertContains($consumptionId, $outboundIds);
+        $this->assertContains($shortageId, $outboundIds);
+        $this->assertNotContains($reversalId, $outboundIds);
+        $this->assertNotContains($surplusId, $outboundIds);
+        $this->assertNotContains($exactCountId, $outboundIds);
+
+        $otherIds = array_column($this->apiAs('GET', "/item-documents?warehouse_id={$otherId}&per_page=50")->assertOk()->json('data'), 'id');
+        $this->assertSame([$otherInitialId], $otherIds);
+    }
 }

@@ -76,6 +76,7 @@ final class StockMapper
             $model->service_order_id === null ? null : (int) $model->service_order_id,
             $model->relationLoaded('serviceOrder') ? $model->serviceOrder?->code : null,
             $model->source,
+            $fiscal !== null && $fiscal->relationLoaded('provider') ? $fiscal->provider?->name : null,
         );
     }
 

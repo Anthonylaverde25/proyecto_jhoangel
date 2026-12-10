@@ -15,6 +15,7 @@ use App\Core\Interfaces\IItemDocumentRepository;
 use App\Core\Interfaces\IItemRepository;
 use App\Core\Interfaces\IItemStockRepository;
 use App\Core\Interfaces\IItemUsageReader;
+use App\Core\Interfaces\IStockAccountingReader;
 use App\Core\Interfaces\IStockIncidentRepository;
 use App\Core\Interfaces\IUnitOfMeasureRepository;
 use App\Core\Interfaces\IUnvaluedLotRepository;
@@ -31,6 +32,7 @@ use App\Infrastructure\Persistence\EloquentItemDocumentRepository;
 use App\Infrastructure\Persistence\EloquentItemRepository;
 use App\Infrastructure\Persistence\EloquentItemStockRepository;
 use App\Infrastructure\Persistence\EloquentItemUsageReader;
+use App\Infrastructure\Persistence\EloquentStockAccountingReader;
 use App\Infrastructure\Persistence\EloquentStockIncidentRepository;
 use App\Infrastructure\Persistence\EloquentUnitOfMeasureRepository;
 use App\Infrastructure\Persistence\EloquentUnvaluedLotRepository;
@@ -57,6 +59,7 @@ final class InventoryServiceProvider extends ServiceProvider
         IItemRepository::class => EloquentItemRepository::class,
         IItemStockRepository::class => EloquentItemStockRepository::class,
         IItemUsageReader::class => EloquentItemUsageReader::class,
+        IStockAccountingReader::class => EloquentStockAccountingReader::class,
         IStockIncidentRepository::class => EloquentStockIncidentRepository::class,
         IUnitOfMeasureRepository::class => EloquentUnitOfMeasureRepository::class,
         IUnvaluedLotRepository::class => EloquentUnvaluedLotRepository::class,

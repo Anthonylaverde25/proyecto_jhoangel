@@ -26,7 +26,7 @@ class EloquentItemDocumentRepository implements IItemDocumentRepository
 {
     private const RELATIONS = [
         'lines.item.unit', 'lines.inputUnit', 'lines.inputPresentation', 'lines.movement', 'lines.semenLot', 'provider', 'serviceOrder',
-        'warehouse', 'fiscalDocument.type', 'batch', 'reverses', 'reversedBy', 'creator',
+        'warehouse', 'fiscalDocument.type', 'fiscalDocument.provider', 'batch', 'reverses', 'reversedBy', 'creator',
         'paired.warehouse', 'pairedBy.warehouse',
     ];
 
@@ -83,6 +83,32 @@ class EloquentItemDocumentRepository implements IItemDocumentRepository
         $query = $this->query($companyId)
             ->when($filters->type !== null, fn (Builder $q) => $q->where('type', $filters->type->value))
             ->when($filters->transfers, fn (Builder $q) => $q->whereIn('type', [ItemDocumentType::TRANSFER_OUT->value, ItemDocumentType::TRANSFER_IN->value]))
+            ->when($filters->warehouseId !== null, fn (Builder $q) => $q->where('warehouse_id', $filters->warehouseId))
+            ->when($filters->direction !== null, function (Builder $q) use ($filters) {
+                $fixed = array_map(
+                    fn (ItemDocumentType $t) => $t->value,
+                    array_values(array_filter(ItemDocumentType::cases(), fn (ItemDocumentType $t) => $t->direction() === $filters->direction))
+                );
+                $variable = array_map(
+                    fn (ItemDocumentType $t) => $t->value,
+                    array_values(array_filter(ItemDocumentType::cases(), fn (ItemDocumentType $t) => $t->direction() === null))
+                );
+
+                $q->where(function (Builder $group) use ($fixed, $variable, $filters) {
+                    if ($fixed !== []) {
+                        $group->whereIn('type', $fixed);
+                    }
+                    if ($variable !== []) {
+                        $group->orWhere(function (Builder $var) use ($variable, $filters) {
+                            $var->whereIn('type', $variable)
+                                ->whereHas(
+                                    'lines.movement',
+                                    fn (Builder $m) => $m->withoutGlobalScopes()->where('direction', $filters->direction)
+                                );
+                        });
+                    }
+                });
+            })
             ->when($filters->batchId !== null, fn (Builder $q) => $q->where('batch_id', $filters->batchId))
             ->when($filters->itemId !== null, fn (Builder $q) => $q->whereHas(
                 'lines',
@@ -93,7 +119,11 @@ class EloquentItemDocumentRepository implements IItemDocumentRepository
 
         $total = (clone $query)->count();
         $models = $query
-            ->with(['lines.item.unit', 'warehouse', 'fiscalDocument.type', 'batch', 'reverses', 'reversedBy', 'paired.warehouse', 'pairedBy.warehouse', 'serviceOrder'])
+            ->with([
+                'lines.item.unit', 'lines.movement', 'provider', 'warehouse',
+                'fiscalDocument.type', 'fiscalDocument.provider', 'batch',
+                'reverses', 'reversedBy', 'paired.warehouse', 'pairedBy.warehouse', 'serviceOrder',
+            ])
             ->orderByDesc('id')
             ->forPage($filters->page, $filters->perPage)
             ->get();
