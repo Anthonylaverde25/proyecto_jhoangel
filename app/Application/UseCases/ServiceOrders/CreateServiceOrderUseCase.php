@@ -145,7 +145,6 @@ final class CreateServiceOrderUseCase
             $entity = new ServiceOrderEntity(
                 id: null,
                 companyId: $dto->companyId,
-                batchId: $dto->batchId,
                 code: $this->codeGenerator->next($dto->companyId, $dto->plannedStartDate),
                 status: ServiceOrderStatus::DRAFT,
                 requestedByUserId: $dto->requestedByUserId,
@@ -158,6 +157,7 @@ final class CreateServiceOrderUseCase
                 femaleSireAssignments: $dto->femaleSireAssignments,
                 employeeId: $dto->employeeId
             );
+            $entity->planOnBatch($dto->batchId);
 
             $saved = $this->repository->save($entity, $dto->requestedByUserId);
             foreach ($sanitaryStatusByBull as $maleId => $status) {

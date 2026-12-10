@@ -133,7 +133,6 @@ class ServiceOrderMapper
         $entity = new ServiceOrderEntity(
             id: $model->id,
             companyId: (int) $model->company_id,
-            batchId: (int) $model->batch_id,
             code: $model->code,
             status: ServiceOrderStatus::from($model->status),
             plannedStartDate: $model->planned_start_date instanceof \DateTimeInterface 
@@ -170,7 +169,6 @@ class ServiceOrderMapper
             bullReplacements: $bullReplacements,
             allMaleCaravanIds: $allMaleIds,
             femaleExposures: $femaleExposures,
-            batchName: $model->relationLoaded('batch') ? $model->batch?->name : null,
             diagnosisCompletedAt: self::dateOrNull($model->diagnosis_completed_at),
             parentServiceOrderId: $model->parent_service_order_id !== null ? (int) $model->parent_service_order_id : null,
             serviceMethod: ServiceMethod::tryFrom((string) ($model->service_method ?? '')) ?? ServiceMethod::NATURAL,
@@ -210,7 +208,6 @@ class ServiceOrderMapper
         }
 
         $model->company_id = $entity->getCompanyId();
-        $model->batch_id = $entity->getBatchId();
         $model->code = $entity->getCode();
         $model->status = $entity->getStatus()->value;
         $model->requested_by_user_id = $entity->getRequestedByUserId();

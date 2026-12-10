@@ -216,13 +216,12 @@ class CalvingSeasonOrderTest extends BirthOrderTestCase
 
         $seeded = ServiceOrder::create([
             'company_id' => $this->company->id,
-            'batch_id' => $this->breedingA->id,
             'code' => "SO-CS-{$this->orderSequence}",
             'status' => 'SUCCESS',
             'service_type' => 'single',
             'planned_start_date' => now()->subMonths(10)->toDateString(),
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($seeded, (int) $seeded->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($seeded, (int) $this->breedingA->id);
 
         return $seeded;
     }

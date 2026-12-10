@@ -189,7 +189,7 @@ final class AiWriteSubjects
             $order->getCode(),
             implode(' · ', $parts),
             [
-                'batch_name' => $order->getBatchName(),
+                'batch_name' => $order->getServedBatchesLabel(),
                 'moved_female_ids' => $result['moved_female_ids'],
                 'continuation_order_code' => $result['continuation_order']?->getCode(),
                 'transfer_order_code' => $transferCode,

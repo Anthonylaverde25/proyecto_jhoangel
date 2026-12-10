@@ -361,7 +361,6 @@ class GeneticTraceabilityTestSeeder extends Seeder
         $order = ServiceOrder::withoutGlobalScopes()->firstOrCreate(
             ['company_id' => $this->companyId, 'code' => $code],
             [
-                'batch_id' => $batchId,
                 'status' => ServiceOrderStatus::SUCCESS->value,
                 'kind' => 'REGISTERED',
                 'service_type' => $method === ServiceMethod::AI ? 'CONCEPCION' : 'ESTACIONADO',

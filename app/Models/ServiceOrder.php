@@ -20,7 +20,6 @@ class ServiceOrder extends Model
      */
     protected $fillable = [
         'company_id',
-        'batch_id',
         'planned_paddock_id',
         'parent_service_order_id',
         'code',
@@ -57,7 +56,6 @@ class ServiceOrder extends Model
     protected $casts = [
         'is_unplanned' => 'boolean',
         'company_id' => 'integer',
-        'batch_id' => 'integer',
         'planned_paddock_id' => 'integer',
         'requested_by_user_id' => 'integer',
         'employee_id' => 'integer',
@@ -79,15 +77,6 @@ class ServiceOrder extends Model
         'final_pregnancy_rate' => 'float',
         'is_controlled_service' => 'boolean',
     ];
-
-    /**
-     * The batch the order was started from. Kept until the column goes (Potreros 2.4b): read the
-     * batches it serves through servedBatches() / scopeServingBatch().
-     */
-    public function batch(): BelongsTo
-    {
-        return $this->belongsTo(Batch::class);
-    }
 
     /** The batches the order serves or served, with their dates (P17). */
     public function servedBatches(): HasMany

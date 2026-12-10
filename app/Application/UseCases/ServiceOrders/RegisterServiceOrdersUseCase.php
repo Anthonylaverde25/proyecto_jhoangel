@@ -86,7 +86,6 @@ final class RegisterServiceOrdersUseCase
         $orderId = $this->orders->createRegistered(
             [
                 'company_id'            => $dto->companyId,
-                'batch_id'              => $lot['batch_id'],
                 'code'                  => $code,
                 'status'                => ($natural ? ServiceOrderStatus::BULLS_WITHDRAWN : ServiceOrderStatus::SERVICE_ENDED)->value,
                 'service_type'          => count($lot['bulls']) === 1 ? 'single' : 'multi',
@@ -105,6 +104,7 @@ final class RegisterServiceOrdersUseCase
                 'observations'          => $dto->observations,
                 'is_unplanned'          => $dto->unplanned,
             ],
+            $lot['batch_id'],
             $lot['female_caravan_ids'],
             array_map(fn ($bull) => [
                 'male_caravan_id' => $bull->maleCaravanId,

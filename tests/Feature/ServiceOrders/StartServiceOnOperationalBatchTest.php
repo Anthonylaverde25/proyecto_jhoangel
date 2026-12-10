@@ -53,7 +53,7 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
 
         $response->assertStatus(201);
         $this->assertMatchesRegularExpression('/^SO-\d{4}-\d{3}$/', $response->json('code'));
-        $this->assertSame($this->rodeo->id, $response->json('batch_id'));
+        $this->assertSame($this->rodeo->id, $response->json('batches.0.batch_id'));
         $this->assertSame('Rodeo Servicio Test', $response->json('batch_name'));
         $this->assertEqualsCanonicalizing(
             array_map(fn (Caravan $c) => $c->id, $cows),
@@ -135,7 +135,7 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
             'withdrawal_date' => '2026-12-30',
             'default_destination_batch_id' => $this->bullPaddock->id,
         ])->assertStatus(200);
-        ServiceOrder::withoutGlobalScopes()->where('batch_id', $this->rodeo->id)->update(['status' => 'SUCCESS']);
+        ServiceOrder::withoutGlobalScopes()->servingBatch($this->rodeo->id)->update(['status' => 'SUCCESS']);
 
         $controlled = $this->start([$bull->id], null, '2027-01-15', controlled: true)->assertStatus(201);
         $this->assertNotContains($calf->id, $controlled->json('female_caravan_ids'));
@@ -168,7 +168,7 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
 
         $response->assertStatus(422);
         $this->assertStringContainsString('ya tiene un servicio activo', (string) $response->json('message'));
-        $this->assertSame(1, ServiceOrder::withoutGlobalScopes()->where('batch_id', $this->rodeo->id)->count());
+        $this->assertSame(1, ServiceOrder::withoutGlobalScopes()->servingBatch($this->rodeo->id)->count());
     }
 
     public function test_a_batch_cannot_start_a_service_while_its_last_order_waits_for_the_tacto(): void
@@ -184,7 +184,7 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
 
         $response->assertStatus(422);
         $this->assertStringContainsString("{$code} sin cerrar", (string) $response->json('message'));
-        $this->assertSame(1, ServiceOrder::withoutGlobalScopes()->where('batch_id', $this->rodeo->id)->count());
+        $this->assertSame(1, ServiceOrder::withoutGlobalScopes()->servingBatch($this->rodeo->id)->count());
     }
 
     public function test_a_female_entering_with_her_tacto_pending_leaves_an_incident_on_the_order(): void
@@ -233,12 +233,11 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
         $other = Company::where('id', '!=', $this->company->id)->firstOrFail();
         $seeded = ServiceOrder::withoutGlobalScopes()->create([
             'company_id' => $other->id,
-            'batch_id' => Batch::withoutGlobalScopes()->where('company_id', $other->id)->value('id'),
             'code' => $next,
             'status' => 'SUCCESS',
             'planned_start_date' => '2026-01-10',
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($seeded, (int) $seeded->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($seeded, (int) Batch::withoutGlobalScopes()->where('company_id', $other->id)->value('id'));
 
         $response = $this->start([$bull->id])->assertStatus(201);
 

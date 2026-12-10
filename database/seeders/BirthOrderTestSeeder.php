@@ -193,7 +193,6 @@ class BirthOrderTestSeeder extends Seeder
         $order = ServiceOrder::withoutGlobalScopes()->updateOrCreate(
             ['company_id' => $companyId, 'code' => self::OPEN_SERVICE_CODE],
             [
-                'batch_id' => $batchId,
                 'status' => ServiceOrderStatus::BULLS_WITHDRAWN->value,
                 'service_type' => 'single',
                 'service_method' => 'NATURAL',

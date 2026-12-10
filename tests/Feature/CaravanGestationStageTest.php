@@ -340,13 +340,12 @@ class CaravanGestationStageTest extends TestCase
         // 2. Create a service order associated with the batch
         $so = \App\Models\ServiceOrder::create([
             'company_id' => $this->company->id,
-            'batch_id' => $batch->id,
             'code' => 'SO-TEST-123',
             'status' => 'APPROVED',
             'service_type' => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $batch->id);
 
         // 3. Perform import of a pregnant cow
         $response = $this->postJson('http://test.localhost/api/caravans/import', [

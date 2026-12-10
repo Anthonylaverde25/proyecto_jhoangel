@@ -214,12 +214,11 @@ class ChangeCaravanCategoryTest extends TestCase
         $bull = $this->caravan('CC-TORO-02', 'M', 'TORITO');
         $order = ServiceOrder::create([
             'company_id' => $this->company->id,
-            'batch_id' => $this->batch->id,
             'code' => 'SO-CAT-01',
             'status' => 'IN_SERVICE',
             'planned_start_date' => '2026-10-01',
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($order, (int) $order->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($order, (int) $this->batch->id);
         ServiceOrderMale::create(['service_order_id' => $order->id, 'male_caravan_id' => $bull->id, 'status' => 'ACTIVE']);
 
         $this->change([$bull->id], 'NOVILLO', 'MANAGEMENT_DECISION')

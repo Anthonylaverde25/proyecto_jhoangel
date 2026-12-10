@@ -99,12 +99,11 @@ class CastrationCandidatesTest extends TestCase
 
         $so = ServiceOrder::create([
             'company_id' => $this->company->id,
-            'batch_id' => $this->batch->id,
             'code' => 'SO-BLOCKED-01',
             'status' => 'IN_SERVICE',
             'planned_start_date' => '2026-10-01',
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $this->batch->id);
 
         ServiceOrderMale::create([
             'service_order_id' => $so->id,

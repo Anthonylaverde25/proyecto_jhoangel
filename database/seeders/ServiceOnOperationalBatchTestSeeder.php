@@ -281,7 +281,7 @@ class ServiceOnOperationalBatchTestSeeder extends Seeder
      */
     private function reset(array $batchIds): void
     {
-        $orderIds = ServiceOrder::withoutGlobalScopes()->whereIn('batch_id', $batchIds)->pluck('id');
+        $orderIds = DB::table('service_order_batches')->whereIn('batch_id', $batchIds)->distinct()->pluck('service_order_id');
         $caravanIds = Caravan::withoutGlobalScopes()->where('identification', 'like', 'SRV-%')->pluck('id');
 
         DB::table('service_order_incidents')->whereIn('service_order_id', $orderIds)->delete();
@@ -453,7 +453,6 @@ class ServiceOnOperationalBatchTestSeeder extends Seeder
     {
         $order = ServiceOrder::withoutGlobalScopes()->create([
             'company_id' => $companyId,
-            'batch_id' => $batch->id,
             'code' => $code,
             'status' => $status,
             'service_type' => 'multi',

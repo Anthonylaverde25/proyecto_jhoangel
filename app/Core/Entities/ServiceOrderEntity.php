@@ -29,7 +29,6 @@ final class ServiceOrderEntity
     public function __construct(
         private readonly ?int $id,
         private readonly int $companyId,
-        private int $batchId,
         private readonly string $code,
         private ServiceOrderStatus $status,
         private string $plannedStartDate,
@@ -58,7 +57,6 @@ final class ServiceOrderEntity
         private array $bullReplacements = [],
         private array $allMaleCaravanIds = [],
         private array $femaleExposures = [],
-        private ?string $batchName = null,
         private ?string $diagnosisCompletedAt = null,
         private ?int $parentServiceOrderId = null,
         private ServiceMethod $serviceMethod = ServiceMethod::NATURAL,
@@ -413,16 +411,6 @@ final class ServiceOrderEntity
         return $this->companyId;
     }
 
-    public function getBatchId(): int
-    {
-        return $this->batchId;
-    }
-
-    public function getBatchName(): ?string
-    {
-        return $this->batchName;
-    }
-
     /** @var list<array{batch_id: int, batch_name: ?string, served_from: ?string, served_until: ?string, joined_after_start: bool, exit_reason: ?string}> */
     private array $servedBatches = [];
 
@@ -443,9 +431,32 @@ final class ServiceOrderEntity
     }
 
     /**
-     * How a person names the order's batches: every batch it serves or served ("Vientres 1 + Vientres 2"),
-     * or the batch it was started from when the served batches were not loaded.
+     * A new order is planned on one batch (P17): saving it writes the batch's row in the served batches,
+     * still without dates.
      */
+    public function planOnBatch(int $batchId): void
+    {
+        if ($this->id !== null) {
+            throw new \LogicException('Only a new service order is planned on a batch.');
+        }
+
+        $this->servedBatches = [[
+            'batch_id' => $batchId,
+            'batch_name' => null,
+            'served_from' => null,
+            'served_until' => null,
+            'joined_after_start' => false,
+            'exit_reason' => null,
+        ]];
+    }
+
+    /** The batch the order was started from: the first of its served batches. */
+    public function getFirstServedBatchId(): ?int
+    {
+        return $this->servedBatches[0]['batch_id'] ?? null;
+    }
+
+    /** How a person names the order's batches: every batch it serves or served ("Vientres 1 + Vientres 2"). */
     public function getServedBatchesLabel(): ?string
     {
         $names = array_values(array_unique(array_filter(
@@ -453,7 +464,7 @@ final class ServiceOrderEntity
             static fn (?string $name): bool => $name !== null && $name !== ''
         )));
 
-        return $names !== [] ? implode(' + ', $names) : $this->batchName;
+        return $names !== [] ? implode(' + ', $names) : null;
     }
 
     public function getCode(): string

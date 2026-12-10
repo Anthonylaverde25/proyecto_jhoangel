@@ -195,7 +195,6 @@ class EloquentServiceOrderInseminationRepository implements IServiceOrderInsemin
             ->join('caravans as c', 'c.id', '=', 'i.female_caravan_id')
             ->leftJoin('batches as cb', 'cb.id', '=', 'c.batch_id')
             ->join('service_orders as o', 'o.id', '=', 'i.service_order_id')
-            ->leftJoin('batches as ob', 'ob.id', '=', 'o.batch_id')
             ->join('items as it', 'it.id', '=', 'i.item_id')
             ->leftJoin('item_semen_details as d', 'd.item_id', '=', 'i.item_id')
             ->leftJoin('semen_sires as s', 's.id', '=', 'd.semen_sire_id')
@@ -226,7 +225,7 @@ class EloquentServiceOrderInseminationRepository implements IServiceOrderInsemin
             ->forPage($filters->page, $filters->perPage)
             ->get([
                 'i.id', 'i.female_caravan_id', 'c.identification', 'c.batch_id as current_batch_id', 'cb.name as current_batch_name',
-                'i.service_order_id', 'o.code as order_code', 'o.batch_id as order_batch_id', 'ob.name as order_batch_name',
+                'i.service_order_id', 'o.code as order_code',
                 'i.inseminated_on', 'i.item_id', 'it.name as item_name', 'd.semen_type', 'd.semen_sire_id', 's.name as sire_name',
                 'i.semen_lot_id', 'l.code as lot_code', 'i.straws_used', 'i.warehouse_id', 'w.code as warehouse_code',
                 'doc.id as document_id', 'doc.number as document_number', 'i.voided_at', 'i.void_reason',
@@ -239,7 +238,6 @@ class EloquentServiceOrderInseminationRepository implements IServiceOrderInsemin
                 'identification' => (string) $row->identification,
                 'current_batch' => $row->current_batch_id === null ? null : ['id' => (int) $row->current_batch_id, 'name' => $row->current_batch_name],
                 'service_order' => ['id' => (int) $row->service_order_id, 'code' => $row->order_code],
-                'order_batch' => $row->order_batch_id === null ? null : ['id' => (int) $row->order_batch_id, 'name' => $row->order_batch_name],
                 'inseminated_on' => substr((string) $row->inseminated_on, 0, 10),
                 'item' => ['id' => (int) $row->item_id, 'name' => $row->item_name],
                 'semen_type' => $row->semen_type,

@@ -90,13 +90,12 @@ class CalfLossStateTest extends BirthOrderTestCase
         // Served after the loss, the bulls withdrawn, and found empty: she failed that service.
         $service = ServiceOrder::create([
             'company_id' => $this->company->id,
-            'batch_id' => $this->breedingA->id,
             'code' => 'SO-CL-1',
             'status' => 'SUCCESS',
             'service_type' => 'single',
             'planned_start_date' => now()->subDays(50)->toDateString(),
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($service, (int) $service->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($service, (int) $this->breedingA->id);
         ServiceOrderFemale::create([
             'company_id' => $this->company->id,
             'service_order_id' => $service->id,
@@ -151,13 +150,12 @@ class CalfLossStateTest extends BirthOrderTestCase
         ]);
         $service = ServiceOrder::create([
             'company_id' => $this->company->id,
-            'batch_id' => $this->breedingA->id,
             'code' => 'SO-CL-H',
             'status' => 'SUCCESS',
             'service_type' => 'single',
             'planned_start_date' => now()->subDays(150)->toDateString(),
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($service, (int) $service->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($service, (int) $this->breedingA->id);
         ServiceOrderFemale::create([
             'company_id' => $this->company->id,
             'service_order_id' => $service->id,

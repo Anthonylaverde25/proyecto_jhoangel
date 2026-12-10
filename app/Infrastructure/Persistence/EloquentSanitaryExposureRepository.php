@@ -314,7 +314,7 @@ final class EloquentSanitaryExposureRepository implements ISanitaryExposureRepos
     }
 
     /**
-     * @return array{service_order_id: int, code: string, batch_id: int}|null
+     * @return array{service_order_id: int, code: string, batch_ids: list<int>}|null
      */
     private function activeOrderOf(int $bullId): ?array
     {
@@ -323,11 +323,22 @@ final class EloquentSanitaryExposureRepository implements ISanitaryExposureRepos
             ->where('service_order_males.male_caravan_id', $bullId)
             ->where('service_order_males.status', ServiceOrderMaleStatus::ACTIVE->value)
             ->where('service_orders.status', ServiceOrderStatus::APPROVED->value)
-            ->first(['service_orders.id', 'service_orders.code', 'service_orders.batch_id']);
+            ->first(['service_orders.id', 'service_orders.code']);
+        if ($row === null) {
+            return null;
+        }
 
-        return $row !== null
-            ? ['service_order_id' => (int) $row->id, 'code' => (string) $row->code, 'batch_id' => (int) $row->batch_id]
-            : null;
+        // Every batch the order serves (P17): a bull retired from it never goes back to one of them.
+        $batchIds = DB::table('service_order_batches')
+            ->where('service_order_id', $row->id)
+            ->orderBy('id')
+            ->pluck('batch_id')
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        return ['service_order_id' => (int) $row->id, 'code' => (string) $row->code, 'batch_ids' => $batchIds];
     }
 
     private function date(string $value): DateTimeImmutable

@@ -78,7 +78,6 @@ class CloseServiceOrderTest extends VeterinaryTestCase
     {
         $order = ServiceOrder::create([
             'company_id'           => $this->company->id,
-            'batch_id'             => $this->serviceBatch->id,
             'code'                 => 'SO-TEST-' . uniqid(),
             'status'               => ServiceOrderStatus::APPROVED->value,
             'planned_start_date'   => '2026-10-01',
@@ -89,7 +88,7 @@ class CloseServiceOrderTest extends VeterinaryTestCase
             'approved_at'          => now(),
             'executed_at'          => now(),
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($order, (int) $order->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($order, (int) $this->serviceBatch->id);
 
         ServiceOrderFemale::create([
             'company_id'          => $this->company->id,

@@ -682,7 +682,6 @@ class LegacyLivestockScenarioSeeder extends Seeder
 
             $serviceOrderId = DB::table('service_orders')->insertGetId([
                 'company_id' => $serviceOrderData['company_id'],
-                'batch_id' => $serviceOrderData['batch_id'],
                 // Out of the range of the rodeo, whose services number from 001.
                 'code' => 'SO-' . now()->subDays(30)->format('Y') . '-801',
                 'status' => 'APPROVED',

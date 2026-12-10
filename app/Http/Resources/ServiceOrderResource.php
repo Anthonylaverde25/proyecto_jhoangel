@@ -21,10 +21,9 @@ class ServiceOrderResource extends JsonResource
         return [
             'id'                   => $this->resource->getId(),
             'company_id'           => $this->resource->getCompanyId(),
-            'batch_id'             => $this->resource->getBatchId(),
-            'batch_name'           => $this->resource->getBatchName(),
-            // Every batch the order serves or served, with its dates (P17). batch_id / batch_name
-            // above name the batch it was started from and go with the column (Potreros 2.4b).
+            // How a person names the order's batches ("Vientres 1 + Vientres 2") and every batch it
+            // serves or served, with its dates (P17): an order has no batch of its own.
+            'batch_name'           => $this->resource->getServedBatchesLabel(),
             'batches'              => $this->resource->getServedBatches(),
             'code'                 => $this->resource->getCode(),
             'status'               => $this->resource->getStatus()->value,

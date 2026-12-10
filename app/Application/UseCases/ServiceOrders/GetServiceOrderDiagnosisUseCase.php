@@ -147,7 +147,6 @@ final class GetServiceOrderDiagnosisUseCase
         return [
             'order_id' => $orderId,
             'code' => $order->getCode(),
-            'batch_id' => $order->getBatchId(),
             'batch_name' => $order->getServedBatchesLabel(),
             'batches' => $order->getServedBatches(),
             'status' => $order->getStatus()->value,

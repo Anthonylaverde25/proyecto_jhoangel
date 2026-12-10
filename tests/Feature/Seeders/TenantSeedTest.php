@@ -185,12 +185,13 @@ class TenantSeedTest extends TestCase
             $this->assertSame('APPROVED', $order->status);
             $this->assertSame('NATURAL', $order->service_method);
 
-            $cows = DB::table('caravans')->where('batch_id', $order->batch_id)->where('sex', 'H')->count();
+            $batchId = DB::table('service_order_batches')->where('service_order_id', $order->id)->orderBy('id')->value('batch_id');
+            $cows = DB::table('caravans')->where('batch_id', $batchId)->where('sex', 'H')->count();
             $this->assertSame($cows, DB::table('service_order_females')->where('service_order_id', $order->id)->count());
 
             $bulls = DB::table('service_order_males')->where('service_order_id', $order->id)->pluck('male_caravan_id');
             $this->assertCount(2, $bulls);
-            $this->assertSame(2, DB::table('caravans')->where('batch_id', $order->batch_id)->whereIn('id', $bulls)->count());
+            $this->assertSame(2, DB::table('caravans')->where('batch_id', $batchId)->whereIn('id', $bulls)->count());
             foreach (Caravan::withoutGlobalScopes()->whereIn('id', $bulls)->with('bullHealthEvaluation')->get() as $bull) {
                 $this->assertSame('APT', $bull->bullHealthEvaluation?->status);
             }
@@ -222,8 +223,9 @@ class TenantSeedTest extends TestCase
                 ->whereNotExists(fn ($stay) => $stay->selectRaw('1')
                     ->from('service_order_males')
                     ->join('service_orders', 'service_orders.id', '=', 'service_order_males.service_order_id')
+                    ->join('service_order_batches', 'service_order_batches.service_order_id', '=', 'service_orders.id')
                     ->whereColumn('service_order_males.male_caravan_id', 'caravans.id')
-                    ->whereColumn('service_orders.batch_id', 'caravans.batch_id')
+                    ->whereColumn('service_order_batches.batch_id', 'caravans.batch_id')
                     ->where('service_order_males.status', 'ACTIVE')
                     ->where('service_orders.status', 'APPROVED'));
 

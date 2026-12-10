@@ -136,12 +136,11 @@ class DehorningCandidatesTest extends TestCase
         ]);
         $so = ServiceOrder::create([
             'company_id' => $this->company->id,
-            'batch_id' => $this->batch->id,
             'code' => 'SO-DH-CAND',
             'status' => 'APPROVED',
             'planned_start_date' => '2026-10-01',
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $this->batch->id);
         ServiceOrderMale::create([
             'company_id' => $this->company->id,
             'service_order_id' => $so->id,

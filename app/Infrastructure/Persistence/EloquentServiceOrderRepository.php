@@ -29,7 +29,6 @@ use Illuminate\Support\Facades\DB;
 class EloquentServiceOrderRepository implements IServiceOrderRepository
 {
     private const RELATIONS = [
-        'batch',
         'servedBatches.batch:id,name',
         'assignee',
         'completedByEmployee',
@@ -64,8 +63,10 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             $model = ServiceOrderMapper::toModel($entity, $model);
             $model->save();
             // A new order is planned on its batch until it starts (P17).
-            if ($isNew && $model->batch_id !== null) {
-                $this->writeServedBatch($model, null, null);
+            if ($isNew) {
+                foreach ($entity->getServedBatches() as $served) {
+                    $this->writeServedBatch($model, (int) $served['batch_id'], null, null);
+                }
             }
 
             // Sync pivote tables with company_id
@@ -273,12 +274,12 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             ->toArray();
     }
 
-    public function createPlanned(array $attributes, array $femaleIds, array $maleIds, array $plannedSemen, array $otherBatchIds, string $reason): int
+    public function createPlanned(array $attributes, int $batchId, array $femaleIds, array $maleIds, array $plannedSemen, array $otherBatchIds, string $reason): int
     {
         $order = ServiceOrder::create($attributes + ['status' => ServiceOrderStatus::PLANNED->value]);
         $companyId = (int) $order->company_id;
-        $this->writeServedBatch($order, null, null);
-        foreach (array_diff(array_unique($otherBatchIds), [(int) $order->batch_id]) as $otherId) {
+        $this->writeServedBatch($order, $batchId, null, null);
+        foreach (array_diff(array_unique($otherBatchIds), [$batchId]) as $otherId) {
             ServiceOrderBatch::withoutGlobalScopes()->create([
                 'company_id' => $companyId,
                 'service_order_id' => $order->id,
@@ -318,12 +319,12 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
     }
 
     /** The order's row in service_order_batches for its batch: planned when $from is null. */
-    private function writeServedBatch(ServiceOrder $order, ?string $from, ?string $until, ?ServiceExposureExitReason $reason = null): void
+    private function writeServedBatch(ServiceOrder $order, int $batchId, ?string $from, ?string $until, ?ServiceExposureExitReason $reason = null): void
     {
         ServiceOrderBatch::withoutGlobalScopes()->create([
             'company_id' => $order->company_id,
             'service_order_id' => $order->id,
-            'batch_id' => $order->batch_id,
+            'batch_id' => $batchId,
             'served_from' => $from,
             'served_until' => $until,
             'exit_reason' => $until !== null ? ($reason ?? ServiceExposureExitReason::SERVICE_CLOSED)->value : null,
@@ -343,12 +344,12 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         }
     }
 
-    public function createRegistered(array $attributes, array $femaleIds, array $bulls, ServiceExposureExitReason $exitReason, int $userId, string $reason): int
+    public function createRegistered(array $attributes, int $batchId, array $femaleIds, array $bulls, ServiceExposureExitReason $exitReason, int $userId, string $reason): int
     {
         $order = ServiceOrder::create($attributes + ['kind' => ServiceOrderKind::REGISTERED->value]);
         $companyId = (int) $order->company_id;
         // A registered service already happened: its batch was served for the whole period.
-        $this->writeServedBatch($order, $attributes['actual_start_date'], $attributes['actual_end_date'] ?? null, $exitReason);
+        $this->writeServedBatch($order, $batchId, $attributes['actual_start_date'], $attributes['actual_end_date'] ?? null, $exitReason);
 
         foreach ($femaleIds as $femaleId) {
             ServiceOrderFemale::create([

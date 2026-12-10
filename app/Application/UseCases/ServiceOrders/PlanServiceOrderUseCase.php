@@ -99,7 +99,6 @@ final class PlanServiceOrderUseCase
         $orderId = $this->orders->createPlanned(
             [
                 'company_id'            => $dto->companyId,
-                'batch_id'              => $lot->batchId,
                 // Only the intention (P8): starting the order compares it with where the batch is.
                 'planned_paddock_id'    => $lot->paddockId,
                 'code'                  => $this->codeGenerator->next($dto->companyId, $dto->startDate),
@@ -112,6 +111,7 @@ final class PlanServiceOrderUseCase
                 'employee_id'           => $dto->employeeId,
                 'observations'          => $dto->observations,
             ],
+            $lot->batchId,
             $femaleIds,
             $maleIds,
             $plannedSemen,

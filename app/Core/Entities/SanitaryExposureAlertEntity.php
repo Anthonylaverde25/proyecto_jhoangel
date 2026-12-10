@@ -16,7 +16,7 @@ final readonly class SanitaryExposureAlertEntity
     public const STATUS_RESOLVED = 'RESOLVED';
 
     /**
-     * @param array{service_order_id: int, code: string, batch_id: int}|null $bullActiveOrder The order the bull
+     * @param array{service_order_id: int, code: string, batch_ids: list<int>}|null $bullActiveOrder The order the bull
      *        is still working in, if any: he must be taken out.
      * @param list<ExposedFemaleEntry> $females Empty when listed without detail.
      */

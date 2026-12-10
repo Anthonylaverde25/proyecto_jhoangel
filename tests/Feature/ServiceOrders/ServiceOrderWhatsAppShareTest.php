@@ -160,7 +160,6 @@ class ServiceOrderWhatsAppShareTest extends VeterinaryTestCase
 
         $order = ServiceOrder::create([
             'company_id' => $this->company->id,
-            'batch_id' => $this->rodeo->id,
             'code' => 'SO-CTRL-001',
             'status' => 'APPROVED',
             'kind' => 'ISSUED',
@@ -171,7 +170,7 @@ class ServiceOrderWhatsAppShareTest extends VeterinaryTestCase
             'actual_start_date' => '2026-08-01',
             'requested_by_user_id' => $this->user->id,
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($order, (int) $order->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($order, (int) $this->rodeo->id);
 
         foreach ([$bullA, $bullB] as $bull) {
             DB::table('service_order_males')->insert([

@@ -165,9 +165,14 @@ class ServiceOrderTest extends TestCase
         $this->assertNotSame('SO-TEST-001', $code);
 
         $this->assertDatabaseHas('service_orders', [
-            'code'     => $code,
-            'batch_id' => $this->targetBatch->id,
-            'status'   => ServiceOrderStatus::DRAFT->value,
+            'code'   => $code,
+            'status' => ServiceOrderStatus::DRAFT->value,
+        ]);
+        // The draft is planned on its batch (P17): a served-batch row still without dates.
+        $this->assertDatabaseHas('service_order_batches', [
+            'service_order_id' => $response->json('id'),
+            'batch_id'         => $this->targetBatch->id,
+            'served_from'      => null,
         ]);
 
         $this->assertDatabaseHas('service_order_males', [
@@ -421,10 +426,11 @@ class ServiceOrderTest extends TestCase
         $response->assertJsonPath('is_controlled_service', false);
 
         $this->assertDatabaseHas('service_orders', [
-            'batch_id'              => $this->targetBatch->id,
+            'id'                    => $response->json('id'),
             'service_type'          => 'multi',
             'is_controlled_service' => false,
         ]);
+        $this->assertDatabaseHas('service_order_batches', ['service_order_id' => $response->json('id'), 'batch_id' => $this->targetBatch->id]);
     }
 
     public function test_can_create_multi_sire_controlled_service_order(): void
@@ -456,10 +462,11 @@ class ServiceOrderTest extends TestCase
         $response->assertJsonPath('is_controlled_service', true);
 
         $this->assertDatabaseHas('service_orders', [
-            'batch_id'              => $this->targetBatch->id,
+            'id'                    => $response->json('id'),
             'service_type'          => 'multi',
             'is_controlled_service' => true,
         ]);
+        $this->assertDatabaseHas('service_order_batches', ['service_order_id' => $response->json('id'), 'batch_id' => $this->targetBatch->id]);
 
         $this->assertDatabaseHas('service_order_females', [
             'female_caravan_id'        => $this->cow1->id,

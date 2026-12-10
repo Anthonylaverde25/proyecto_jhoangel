@@ -101,13 +101,12 @@ final class ImportOCRGestationTest extends TestCase
 
         $this->serviceOrder = ServiceOrder::create([
             'company_id'         => $this->company->id,
-            'batch_id'           => $batch->id,
             'code'               => 'SO-20260605-092008-5727',
             'status'             => 'APPROVED',
             'service_type'       => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($this->serviceOrder, (int) $this->serviceOrder->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($this->serviceOrder, (int) $batch->id);
 
         // 7. Create female caravan
         $this->femaleCaravan = Caravan::create([
@@ -204,7 +203,7 @@ final class ImportOCRGestationTest extends TestCase
 
         // 2. Set the caravan's initial batch to the service order's batch
         $this->femaleCaravan->update([
-            'batch_id' => $this->serviceOrder->batch_id,
+            'batch_id' => $this->serviceOrder->servedBatches()->value('batch_id'),
             'is_empty' => false,
         ]);
 

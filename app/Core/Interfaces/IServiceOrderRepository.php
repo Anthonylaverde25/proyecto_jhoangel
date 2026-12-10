@@ -76,9 +76,10 @@ interface IServiceOrderRepository
      * @param int[] $femaleIds
      * @param int[] $maleIds
      * @param array<int, int> $plannedSemen female_caravan_id => semen item id
+     * @param int $batchId the batch the order is planned on (its first served batch)
      * @param int[] $otherBatchIds batches planned to be served together with the order's batch
      */
-    public function createPlanned(array $attributes, array $femaleIds, array $maleIds, array $plannedSemen, array $otherBatchIds, string $reason): int;
+    public function createPlanned(array $attributes, int $batchId, array $femaleIds, array $maleIds, array $plannedSemen, array $otherBatchIds, string $reason): int;
 
     /**
      * Changes what a planned order says; its bulls are replaced by the given ones.
@@ -93,9 +94,10 @@ interface IServiceOrderRepository
      *
      * @param array<string, mixed> $attributes columns of the order
      * @param int[] $femaleIds
+     * @param int $batchId the batch that was served
      * @param list<array{male_caravan_id: int, joined_at: string, retired_at: string}> $bulls
      */
-    public function createRegistered(array $attributes, array $femaleIds, array $bulls, ServiceExposureExitReason $exitReason, int $userId, string $reason): int;
+    public function createRegistered(array $attributes, int $batchId, array $femaleIds, array $bulls, ServiceExposureExitReason $exitReason, int $userId, string $reason): int;
 
     /**
      * Code of an order of the batch that ran on these days, if any. Touching on one day is no overlap.

@@ -222,7 +222,6 @@ final class StartBatchServiceOrderUseCase
         try {
             $orderId = DB::transaction(function () use ($dto, $batch, $femaleCaravans, $maleCaravans, $sanitaryStatusByBull, $plannedSemen, $isInsemination, $maleCaravanIdsToStart, $servedBatchIds, $placePlan): int {
                 $attributes = [
-                    'batch_id'              => $batch->getId(),
                     'status'                => ServiceOrderStatus::APPROVED->value,
                     'service_type'          => $dto->serviceType,
                     'service_method'        => $dto->serviceMethod->value,
@@ -356,17 +355,14 @@ final class StartBatchServiceOrderUseCase
     }
 
     /**
-     * The "one active service per batch" guard: named in MySQL (index over the generated
-     * `active_batch_guard` column), reported by column in SQLite (partial index over `batch_id`).
+     * The "one running service per batch" guard over service_order_batches (P17): named in MySQL,
+     * reported by column in SQLite (partial index over `batch_id`).
      */
     private static function isOneActivePerBatchViolation(UniqueConstraintViolationException $e): bool
     {
         $message = $e->getMessage();
 
-        return str_contains($message, 'uq_so_one_active_per_batch')
-            || str_contains($message, 'active_batch_guard')
-            || str_contains($message, 'service_orders.batch_id')
-            || str_contains($message, 'uq_sob_one_running_per_batch')
+        return str_contains($message, 'uq_sob_one_running_per_batch')
             || str_contains($message, 'service_order_batches.batch_id');
     }
 }

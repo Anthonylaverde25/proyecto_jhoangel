@@ -115,13 +115,12 @@ class BullsOnServiceBatchFiguresTest extends VeterinaryTestCase
         foreach (['PLANNED', 'CANCELLED'] as $index => $status) {
             $order = ServiceOrder::create([
                 'company_id' => $this->company->id,
-                'batch_id' => $this->rodeo->id,
                 'code' => "SO-FIG-{$index}",
                 'status' => $status,
                 'service_type' => 'single',
                 'planned_start_date' => '2026-12-01',
             ]);
-            \App\Models\ServiceOrderBatch::forOrder($order, (int) $order->batch_id);
+            \App\Models\ServiceOrderBatch::forOrder($order, (int) $this->rodeo->id);
             ServiceOrderMale::create([
                 'company_id' => $this->company->id,
                 'service_order_id' => $order->id,

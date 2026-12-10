@@ -69,7 +69,7 @@ class PostpartumRestTest extends VeterinaryTestCase
         $this->calved($this->cow('PP-LATE'), now()->subDays(5)->toDateString());
 
         $this->issue(endInDays: 30)->assertStatus(422)->assertJsonStructure(['errors' => ['lots.0']]);
-        $this->assertSame(0, ServiceOrder::where('batch_id', $this->rodeo->id)->count());
+        $this->assertSame(0, ServiceOrder::servingBatch($this->rodeo->id)->count());
 
         $response = $this->issue(endInDays: 30, accept: true);
 

@@ -64,13 +64,12 @@ final class OCRServiceOrderResolverTest extends TestCase
     {
         $so = ServiceOrder::create([
             'company_id'         => $this->company->id,
-            'batch_id'           => $this->batchId,
             'code'               => 'SO-12345',
             'status'             => 'APPROVED',
             'service_type'       => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $this->batchId);
 
         $analysis = [
             'tables' => [
@@ -96,13 +95,12 @@ final class OCRServiceOrderResolverTest extends TestCase
     {
         $so = ServiceOrder::create([
             'company_id'         => $this->company->id,
-            'batch_id'           => $this->batchId,
             'code'               => 'SO-20260605-092008-5727',
             'status'             => 'APPROVED',
             'service_type'       => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $this->batchId);
 
         $analysis = [
             'tables' => [
@@ -132,13 +130,12 @@ final class OCRServiceOrderResolverTest extends TestCase
     {
         $so = ServiceOrder::create([
             'company_id'         => $this->company->id,
-            'batch_id'           => $this->batchId,
             'code'               => 'SO-20260605-085740-4334',
             'status'             => 'APPROVED',
             'service_type'       => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $this->batchId);
 
         $file = UploadedFile::fake()->create('Planilla_De_REP-01_SO-20260605-085740-4334_filled.pdf');
 
@@ -152,13 +149,12 @@ final class OCRServiceOrderResolverTest extends TestCase
     {
         $so = ServiceOrder::create([
             'company_id'         => $this->company->id,
-            'batch_id'           => $this->batchId,
             'code'               => 'SO-20260605-085740-4334',
             'status'             => 'APPROVED',
             'service_type'       => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $this->batchId);
 
         $analysis = [
             'tables' => [
@@ -184,13 +180,12 @@ final class OCRServiceOrderResolverTest extends TestCase
     {
         $so = ServiceOrder::create([
             'company_id'         => $this->company->id,
-            'batch_id'           => $this->batchId,
             'code'               => 'SO-20260605-085740-4334',
             'status'             => 'APPROVED',
             'service_type'       => 'IATF',
             'planned_start_date' => date('Y-m-d'),
         ]);
-        \App\Models\ServiceOrderBatch::forOrder($so, (int) $so->batch_id);
+        \App\Models\ServiceOrderBatch::forOrder($so, (int) $this->batchId);
 
         $analysis = [
             'metadata' => [

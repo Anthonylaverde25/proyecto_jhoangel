@@ -705,7 +705,7 @@ class ServiceOrderIssuanceTest extends VeterinaryTestCase
 
     private function ordersOn(Batch ...$batches): int
     {
-        return ServiceOrder::whereIn('batch_id', array_map(fn (Batch $batch) => $batch->id, $batches))->count();
+        return ServiceOrder::whereHas('servedBatches', fn ($q) => $q->whereIn('batch_id', array_map(fn (Batch $batch) => $batch->id, $batches)))->count();
     }
 
     /** @param list<array<string, mixed>> $lots */

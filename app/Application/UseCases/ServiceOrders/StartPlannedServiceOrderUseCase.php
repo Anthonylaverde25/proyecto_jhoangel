@@ -91,7 +91,7 @@ final class StartPlannedServiceOrderUseCase
         }
         $rest = $this->postpartumRest->warning(
             $this->postpartumRest->review($started->getFemaleCaravanIds(), $order->getServiceMethod(), $day, $order->getPlannedEndDate()),
-            $order->getBatchName() ?? $order->getCode()
+            $order->getServedBatchesLabel() ?? $order->getCode()
         );
         if ($rest !== null) {
             $warnings[] = $rest;

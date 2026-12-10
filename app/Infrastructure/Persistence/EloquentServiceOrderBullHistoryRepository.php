@@ -12,11 +12,10 @@ final class EloquentServiceOrderBullHistoryRepository implements IServiceOrderBu
     public function findOrder(int $serviceOrderId, int $companyId): ?array
     {
         $row = DB::table('service_orders as so')
-            ->leftJoin('batches as b', 'b.id', '=', 'so.batch_id')
             ->where('so.id', $serviceOrderId)
             ->where('so.company_id', $companyId)
             ->first([
-                'so.id', 'so.code', 'so.status', 'so.service_method', 'so.service_type', 'so.batch_id', 'b.name as batch_name',
+                'so.id', 'so.code', 'so.status', 'so.service_method', 'so.service_type',
                 'so.actual_start_date', 'so.planned_start_date', 'so.actual_end_date', 'so.planned_end_date',
             ]);
 
@@ -40,8 +39,7 @@ final class EloquentServiceOrderBullHistoryRepository implements IServiceOrderBu
             'status' => (string) $row->status,
             'service_method' => (string) ($row->service_method ?: 'NATURAL'),
             'service_type' => $row->service_type,
-            'batch_id' => (int) $row->batch_id,
-            'batch_name' => $served !== [] ? implode(' + ', $served) : $row->batch_name,
+            'batch_name' => $served !== [] ? implode(' + ', $served) : null,
             'start_date' => self::day($row->actual_start_date ?? $row->planned_start_date),
             'end_date' => self::day($row->actual_end_date ?? $row->planned_end_date),
         ];

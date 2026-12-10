@@ -222,7 +222,7 @@ class PostpartumRestTestSeeder extends Seeder
     private function reset(array $batchIds): void
     {
         $orderIds = ServiceOrder::withoutGlobalScopes()
-            ->whereIn('batch_id', $batchIds)
+            ->whereHas('servedBatches', fn ($served) => $served->whereIn('batch_id', $batchIds))
             ->orWhere('code', self::ORDER_CODE)
             ->pluck('id');
         $caravanIds = Caravan::withoutGlobalScopes()->where('identification', 'like', 'DESC-%')->pluck('id');
@@ -302,7 +302,6 @@ class PostpartumRestTestSeeder extends Seeder
     {
         $order = ServiceOrder::withoutGlobalScopes()->create([
             'company_id' => $companyId,
-            'batch_id' => $rodeo->id,
             'code' => self::ORDER_CODE,
             'status' => 'BULLS_WITHDRAWN',
             'service_type' => 'single',
