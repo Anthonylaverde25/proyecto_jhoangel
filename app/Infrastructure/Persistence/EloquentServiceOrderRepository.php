@@ -802,6 +802,33 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         ];
     }
 
+    public function findPlannedOrderIdsServingBatch(int $batchId, int $companyId): array
+    {
+        return ServiceOrder::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->servingBatch($batchId)
+            ->where('status', ServiceOrderStatus::PLANNED->value)
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+    }
+
+    public function dropBatchFromPlanned(int $orderId, int $batchId, int $companyId): void
+    {
+        ServiceOrderBatch::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $orderId)
+            ->where('batch_id', $batchId)
+            ->whereNull('served_from')
+            ->delete();
+        ServiceOrderFemale::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $orderId)
+            ->whereIn('female_caravan_id', Caravan::withoutGlobalScopes()->where('batch_id', $batchId)->select('id'))
+            ->delete();
+    }
+
     public function findOpenOrderIdsHoldingFemales(?array $femaleIds, int $companyId): array
     {
         return DB::table('service_order_females')

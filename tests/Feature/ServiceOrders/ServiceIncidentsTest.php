@@ -12,6 +12,8 @@ use App\Models\CaravanGestation;
 use App\Models\Paddock;
 use App\Models\Pathogen;
 use App\Models\ServiceOrder;
+use App\Models\ServiceOrderBatch;
+use App\Models\ServiceOrderMale;
 use App\Models\ServiceOrderFemale;
 use App\Models\ServiceOrderIncident;
 use App\Models\ServiceOrderLocation;
@@ -249,6 +251,79 @@ class ServiceIncidentsTest extends VeterinaryTestCase
 
         $this->apiAs('POST', "/service-incidents/{$incident->id}/register-service", ['start_date' => '2026-10-01', 'end_date' => '2026-10-20'])
             ->assertStatus(422)->assertJsonPath('message', 'Esta novedad no se resuelve registrando un servicio.');
+    }
+
+    public function test_a_batch_with_a_planned_service_that_joins_the_bulls_cancels_it_and_brings_its_bull(): void
+    {
+        $orderId = $this->startOnCows();
+        $second = $this->batch('Vientres 2');
+        $this->stay($second, $this->north);
+        $this->female('S-001', $second);
+        $plannedBull = $this->bull('ANTHONY-TORO-TEST-005');
+        $plannedId = $this->plan($second, $plannedBull);
+
+        // H4: the preview says it before the user confirms.
+        $preview = $this->apiAs('POST', "/batches/{$second->id}/paddock-move/preview", ['paddock_id' => $this->south->id, 'date' => self::MOVE])->assertOk();
+        $joins = $preview->json('joins_service') ?? $preview->json('data.joins_service');
+        $this->assertSame($orderId, (int) $joins['order_id']);
+        $this->assertSame('CANCEL', $joins['planned_orders'][0]['action']);
+        $this->assertSame([$plannedBull->id], array_column($joins['planned_orders'][0]['bulls'], 'id'));
+        $this->assertStringContainsString('se suma a ese servicio', implode(' ', $preview->json('warnings') ?? $preview->json('data.warnings')));
+
+        $this->moveTo($second, $this->south)->assertOk();
+
+        $this->assertSame('CANCELLED', ServiceOrder::whereKey($plannedId)->value('status'));
+        $active = ServiceOrderMale::where('service_order_id', $orderId)->where('status', 'ACTIVE')->pluck('male_caravan_id')->map(fn ($id) => (int) $id)->all();
+        $this->assertContains($plannedBull->id, $active);
+        $this->assertSame(self::MOVE, substr((string) ServiceOrderMale::where('service_order_id', $orderId)->where('male_caravan_id', $plannedBull->id)->value('joined_at'), 0, 10));
+        $this->assertSame($this->torada->id, (int) $plannedBull->fresh()->batch_id);
+        $joined = ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'BATCH_JOINED_SERVICE')->sole();
+        $this->assertStringContainsString("La planificada {$this->code($plannedId)} se canceló", $joined->detail);
+    }
+
+    public function test_a_planned_service_with_other_batches_only_loses_the_batch_that_joined(): void
+    {
+        $orderId = $this->startOnCows();
+        $second = $this->batch('Vientres 2');
+        $third = $this->batch('Vientres 3');
+        $this->stay($second, $this->north);
+        $this->stay($third, $this->north);
+        $this->female('S-001', $second);
+        $this->female('T-001', $third);
+        $plannedBull = $this->bull('ANTHONY-TORO-TEST-005');
+        $plannedId = $this->plan($second, $plannedBull, [$third]);
+
+        $this->moveTo($second, $this->south)->assertOk();
+
+        $this->assertSame('PLANNED', ServiceOrder::whereKey($plannedId)->value('status'));
+        $this->assertSame([$third->id], ServiceOrderBatch::where('service_order_id', $plannedId)->pluck('batch_id')->map(fn ($id) => (int) $id)->all());
+        $this->assertNotContains($plannedBull->id, ServiceOrderMale::where('service_order_id', $orderId)->pluck('male_caravan_id')->map(fn ($id) => (int) $id)->all());
+    }
+
+    public function test_starting_a_service_on_a_batch_with_a_planned_one_cancels_the_plan_without_adding_its_bulls(): void
+    {
+        $plannedBull = $this->bull('ANTHONY-TORO-TEST-005');
+        $plannedId = $this->plan($this->cows, $plannedBull);
+
+        $orderId = $this->startOnCows();
+
+        $this->assertSame('CANCELLED', ServiceOrder::whereKey($plannedId)->value('status'));
+        $this->assertNotContains($plannedBull->id, ServiceOrderMale::where('service_order_id', $orderId)->pluck('male_caravan_id')->map(fn ($id) => (int) $id)->all());
+    }
+
+    /** @param list<Batch> $others */
+    private function plan(Batch $batch, Caravan $bull, array $others = []): int
+    {
+        $orderId = (int) $this->apiAs('POST', '/service-orders/issue', [
+            'service_method' => 'NATURAL',
+            'start_date' => '2026-12-25',
+            'lots' => [['batch_id' => $batch->id, 'male_caravan_ids' => [$bull->id]]],
+        ])->assertSuccessful()->json('orders.0.id');
+        foreach ($others as $other) {
+            ServiceOrderBatch::create(['company_id' => $this->company->id, 'service_order_id' => $orderId, 'batch_id' => $other->id]);
+        }
+
+        return $orderId;
     }
 
     private function crossing(): int

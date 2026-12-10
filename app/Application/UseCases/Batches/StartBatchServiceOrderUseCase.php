@@ -21,6 +21,7 @@ use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\BullServiceFitnessPolicy;
 use App\Core\Services\ServiceOrderCodeGenerator;
 use App\Core\Services\ServiceStartPolicy;
+use App\Application\Services\PlannedOrderAbsorber;
 use App\Application\Services\ServicePlaceReview;
 use App\Core\Exceptions\ServicePlaceException;
 use App\Core\ValueObjects\ServicePlaceChoice;
@@ -60,7 +61,8 @@ final class StartBatchServiceOrderUseCase
         private readonly PostpartumRestReview $postpartumRest,
         private readonly IEmployeeRepository $employees,
         private readonly ServiceOrderPlacement $placement,
-        private readonly ServicePlaceReview $placeReview
+        private readonly ServicePlaceReview $placeReview,
+        private readonly PlannedOrderAbsorber $plannedOrders
     ) {
     }
 
@@ -306,6 +308,17 @@ final class StartBatchServiceOrderUseCase
                         ? "Servicio de IA iniciado sobre el lote '{$batch->getName()}'"
                         : "Servicio iniciado sobre el lote '{$batch->getName()}'",
                 ]);
+
+                // H1: a served batch with its own planned service gives way to this one (the planned
+                // order is cancelled, or loses the batch). The bulls are the ones picked here.
+                if (!$dto->picksFemalesIndividually()) {
+                    $running = $this->serviceOrderRepository->findById((int) $order->id, $dto->companyId);
+                    $joining = array_values(array_unique([...$servedBatchIds, ...($placePlan?->acceptedBatchIds ?? [])]));
+                    foreach ($running !== null ? $joining : [] as $servedId) {
+                        $name = $this->batchRepository->findById($servedId)?->getName() ?? "#{$servedId}";
+                        $this->plannedOrders->absorb($servedId, $name, $running, $joining, $dto->plannedStartDate, $dto->companyId, $dto->userId, false);
+                    }
+                }
 
                 return (int) $order->id;
             });

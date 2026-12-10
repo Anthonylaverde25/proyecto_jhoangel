@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\Paddocks;
 
+use App\Application\Services\PlannedOrderAbsorber;
+use App\Core\Enums\ServiceOrderStatus;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use App\Core\Exceptions\PaddockException;
 use App\Core\Interfaces\IPaddockRepository;
@@ -26,6 +28,7 @@ final class PaddockMovePlanner
         private readonly PaddockMovePolicy $policy,
         private readonly IServiceOrderPlaceRepository $places,
         private readonly IServiceOrderRepository $orders,
+        private readonly PlannedOrderAbsorber $plannedOrders,
     ) {
     }
 
@@ -60,7 +63,35 @@ final class PaddockMovePlanner
             now()->toDateString(),
         );
 
-        return $preview->withService($this->serviceOf($batchId, array_merge([$batchId], $alsoArriving), $companyId));
+        $preview = $preview->withService($this->serviceOf($batchId, array_merge([$batchId], $alsoArriving), $companyId));
+
+        return $paddockId === null ? $preview : $this->joining($preview, $paddockId, array_merge([$batchId], $alsoArriving), $date, $companyId);
+    }
+
+    /**
+     * Entering where another order's bulls are, the batch joins that service (the same conditions
+     * ServiceOrderPaddockFollower::join applies on write), and its planned order gives way (H1).
+     *
+     * @param list<int> $moving
+     */
+    private function joining(PaddockMovePreview $preview, int $paddockId, array $moving, string $date, int $companyId): PaddockMovePreview
+    {
+        $batchId = $preview->batch->id;
+        $orderId = $this->places->orderInPaddock($paddockId, $companyId);
+        if ($orderId === null || $orderId === $preview->service?->orderId || $this->places->runningOrderServing($batchId, $companyId) !== null) {
+            return $preview;
+        }
+        $order = $this->orders->findById($orderId, $companyId);
+        if ($order === null || $order->getStatus() !== ServiceOrderStatus::APPROVED || $order->isControlledService() || $order->isInsemination()) {
+            return $preview;
+        }
+
+        $plans = $this->plannedOrders->preview($batchId, $order, $moving, $date, $companyId);
+        $day = date('d/m/Y', (int) strtotime($date));
+        $warning = "Ahí están los toros de {$order->getCode()}: {$preview->batch->name} se suma a ese servicio desde el {$day}."
+            . ($plans === [] ? '' : ' ' . PlannedOrderAbsorber::describe($plans, $preview->batch->name, true));
+
+        return $preview->withJoin(['order_id' => $orderId, 'code' => $order->getCode(), 'planned_orders' => $plans], $warning);
     }
 
     /**

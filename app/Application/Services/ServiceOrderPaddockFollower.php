@@ -36,6 +36,7 @@ final class ServiceOrderPaddockFollower
         private readonly PlaceBatchReader $placeBatches,
         private readonly PaddockOccupancyPolicy $policy,
         private readonly UnplannedCrossingDetector $crossings,
+        private readonly PlannedOrderAbsorber $plannedOrders,
     ) {
     }
 
@@ -75,8 +76,9 @@ final class ServiceOrderPaddockFollower
                 $candidates[] = $batch->id;
             }
         }
-        foreach (array_values(array_unique($candidates)) as $batchId) {
-            $this->join($orderHere, $batchId, $date, $companyId, $userId);
+        $candidates = array_values(array_unique($candidates));
+        foreach ($candidates as $batchId) {
+            $this->join($orderHere, $batchId, $candidates, $date, $companyId, $userId);
         }
     }
 
@@ -130,7 +132,8 @@ final class ServiceOrderPaddockFollower
         $this->orders->closeExposuresOfBatch($orderId, $batchId, $date, ServiceExposureExitReason::LEFT_PADDOCK);
     }
 
-    private function join(int $orderId, int $batchId, string $date, int $companyId, ?int $userId): void
+    /** @param list<int> $joining every batch that may join the order in this operation */
+    private function join(int $orderId, int $batchId, array $joining, string $date, int $companyId, ?int $userId): void
     {
         // Already served (by this order or another one): nothing joins twice (P13 is 2.6).
         if ($this->places->runningOrderServing($batchId, $companyId) !== null) {
@@ -152,8 +155,12 @@ final class ServiceOrderPaddockFollower
             $this->synchronizer->onMovement($femaleId, null, $batchId, $date, 'TRANSFER');
         }
 
+        // H1: a planned service of the batch gives way to the one it joined.
+        $batchName = $this->paddocks->findBatch($batchId, $companyId)?->name ?? "#{$batchId}";
+        $plans = $this->plannedOrders->absorb($batchId, $batchName, $order, $joining, $date, $companyId, $userId);
+
         if ($femaleIds !== []) {
-            $this->reportJoined($order->getCode(), $orderId, $batchId, $date, $companyId, $userId);
+            $this->reportJoined($order->getCode(), $orderId, $batchId, $date, $companyId, $userId, $plans);
         }
     }
 
@@ -162,7 +169,8 @@ final class ServiceOrderPaddockFollower
      * should not be with the bulls, they stay exposed (it already happened) and are reported to be
      * set aside.
      */
-    private function reportJoined(string $code, int $orderId, int $batchId, string $date, int $companyId, ?int $userId): void
+    /** @param list<array<string, mixed>> $plans the planned orders of the batch that gave way (H1) */
+    private function reportJoined(string $code, int $orderId, int $batchId, string $date, int $companyId, ?int $userId, array $plans = []): void
     {
         $batch = $this->placeBatches->read([$batchId], [$batchId], $companyId, $orderId)[0];
         $day = date('d/m/Y', (int) strtotime($date));
@@ -172,7 +180,7 @@ final class ServiceOrderPaddockFollower
             $orderId,
             null,
             ServiceOrderIncidentType::BATCH_JOINED_SERVICE,
-            "{$batch->name} se sumó al servicio {$code} el {$day} sin estar planificado.",
+            "{$batch->name} se sumó al servicio {$code} el {$day}" . ($plans === [] ? ' sin estar planificado.' : '. ' . PlannedOrderAbsorber::describe($plans, $batch->name)),
             ['batch_id' => $batchId, 'date' => $date],
             $userId
         );

@@ -221,6 +221,17 @@ interface IServiceOrderRepository
     public function findUnclosedOrderOnBatch(int $batchId, ?int $exceptOrderId = null): ?array;
 
     /**
+     * The planned orders that name the batch (H1): when the batch joins another service they are
+     * cancelled or lose the batch.
+     *
+     * @return list<int>
+     */
+    public function findPlannedOrderIdsServingBatch(int $batchId, int $companyId): array;
+
+    /** Takes a batch out of a planned order: its row and the females of that batch. */
+    public function dropBatchFromPlanned(int $orderId, int $batchId, int $companyId): void;
+
+    /**
      * The orders in service or waiting for their diagnosis that hold these females; all of them when null.
      *
      * @param int[]|null $femaleIds

@@ -35,6 +35,8 @@ class PaddockMovePreviewResource extends JsonResource
             'warnings' => $m->warnings,
             // The order whose bulls are with the batch: the screen asks whether they go with it (P22).
             'service' => $m->service?->toArray(),
+            // The running service the batch joins by entering there, and its planned orders that give way (H1/H4).
+            'joins_service' => $m->joinsService,
         ];
     }
 }
