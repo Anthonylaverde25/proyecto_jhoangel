@@ -442,6 +442,20 @@ final class ServiceOrderEntity
         return $this->servedBatches;
     }
 
+    /**
+     * How a person names the order's batches: every batch it serves or served ("Vientres 1 + Vientres 2"),
+     * or the batch it was started from when the served batches were not loaded.
+     */
+    public function getServedBatchesLabel(): ?string
+    {
+        $names = array_values(array_unique(array_filter(
+            array_map(static fn (array $batch): ?string => $batch['batch_name'] ?? null, $this->servedBatches),
+            static fn (?string $name): bool => $name !== null && $name !== ''
+        )));
+
+        return $names !== [] ? implode(' + ', $names) : $this->batchName;
+    }
+
     public function getCode(): string
     {
         return $this->code;

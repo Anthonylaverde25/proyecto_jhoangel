@@ -91,7 +91,7 @@ final class WithdrawBullsByAiUseCase
             'recorded' => false,
             'order_id' => (int) $order->getId(),
             'code' => $order->getCode(),
-            'batch_name' => $order->getBatchName(),
+            'batch_name' => $order->getServedBatchesLabel(),
             'withdrawal_date' => $dto->withdrawalDate,
             'bulls' => $plan,
             'problems' => $problems,

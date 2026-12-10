@@ -380,6 +380,34 @@ final class AiWriteSubjects
         }, $moves);
     }
 
+    /**
+     * An unplanned crossing registered as a service: one subject per order it created.
+     *
+     * @param array<string, mixed> $answer RegisterServiceFromIncidentByAiUseCase's answer
+     * @return list<AiWriteSubject>
+     */
+    public static function unplannedService(array $answer): array
+    {
+        if (!($answer['recorded'] ?? false)) {
+            return [];
+        }
+
+        return array_map(static fn (array $order): AiWriteSubject => new AiWriteSubject(
+            AiWriteSubject::SERVICE_ORDER,
+            (int) $order['order_id'],
+            (string) $order['code'],
+            sprintf(
+                'Cruce del %s al %s registrado como servicio · %s · %d vientre(s) · toros %s',
+                self::day((string) $answer['start_date']),
+                self::day((string) $answer['end_date']),
+                (string) ($order['batch_name'] ?? 'sin lote'),
+                (int) $order['females'],
+                implode(', ', $answer['bulls']) ?: '—'
+            ),
+            ['incident_id' => $answer['incident_id'], 'start_date' => $answer['start_date'], 'end_date' => $answer['end_date'], 'bulls' => $answer['bulls']],
+        ), $answer['orders']);
+    }
+
     private static function day(string $date): string
     {
         $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', substr($date, 0, 10));

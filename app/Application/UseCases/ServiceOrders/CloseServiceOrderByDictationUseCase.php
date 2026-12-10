@@ -60,7 +60,7 @@ final class CloseServiceOrderByDictationUseCase
             'ready' => false,
             'order_id' => (int) $order->getId(),
             'code' => $order->getCode(),
-            'batch_name' => $order->getBatchName(),
+            'batch_name' => $order->getServedBatchesLabel(),
             'closing_date' => $dto->closingDate,
         ];
 

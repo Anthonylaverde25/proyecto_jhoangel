@@ -606,9 +606,13 @@ class ServiceOrderIssuanceTest extends VeterinaryTestCase
         $this->issue([['batch_id' => $this->rodeoB->id, 'male_caravan_ids' => [$planned->id]]], today: false)->assertStatus(201);
 
         // The base seed has orders of its own: look only at the bulls of this test.
-        $busy = fn (): array => array_values(array_filter(
-            $this->apiAs('GET', '/service-orders/busy-bulls')->assertOk()->json('bulls'),
-            fn (array $row): bool => in_array($row['caravan_id'], [$serving->id, $planned->id], true)
+        // Only who serves and in which order: where it serves (Potreros 2.7b) is checked elsewhere.
+        $busy = fn (): array => array_values(array_map(
+            static fn (array $row): array => array_intersect_key($row, array_flip(['caravan_id', 'identification', 'order_id', 'order_code'])),
+            array_filter(
+                $this->apiAs('GET', '/service-orders/busy-bulls')->assertOk()->json('bulls'),
+                fn (array $row): bool => in_array($row['caravan_id'], [$serving->id, $planned->id], true)
+            )
         ));
 
         $this->assertSame(

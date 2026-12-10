@@ -162,6 +162,49 @@ class ServiceIncidentsTest extends VeterinaryTestCase
         $this->assertSame(3, $alert['females_count']);
     }
 
+    public function test_an_ai_channel_reviews_a_crossing_as_service_without_writing_anything(): void
+    {
+        $crossingId = $this->crossing();
+
+        $answer = $this->apiAs('POST', "/service-incidents/{$crossingId}/ai-register-service", ['end_date' => '2026-12-08', 'dry_run' => true])
+            ->assertOk()->json('data');
+
+        $this->assertSame([true, false, self::MOVE], [$answer['dry_run'], $answer['recorded'], $answer['start_date']]);
+        $this->assertSame(['ANTHONY-TORO-TEST-005'], $answer['bulls']);
+        $this->assertSame([['order_id' => null, 'code' => null, 'batch_name' => 'Vientres 1', 'females' => 3]], $answer['orders']);
+        $this->assertSame(0, ServiceOrder::where('is_unplanned', true)->count());
+        $this->assertSame('OPEN', ServiceOrderIncident::find($crossingId)->status);
+        $this->assertSame(0, DB::table('ai_client_writes')->count());
+    }
+
+    public function test_an_ai_channel_registers_a_crossing_as_service_and_leaves_its_trace(): void
+    {
+        $crossingId = $this->crossing();
+
+        $answer = $this->apiAs('POST', "/service-incidents/{$crossingId}/ai-register-service", ['start_date' => self::MOVE, 'end_date' => '2026-12-08'])
+            ->assertCreated()->json('data');
+
+        $order = ServiceOrder::where('is_unplanned', true)->sole();
+        $this->assertSame([(int) $order->id, $order->code], [$answer['orders'][0]['order_id'], $answer['orders'][0]['code']]);
+        $this->assertSame('RESOLVED', ServiceOrderIncident::find($crossingId)->status);
+        $trace = DB::table('ai_client_writes')->sole();
+        $this->assertSame(['service_order.unplanned', 'service_order', (int) $order->id], [$trace->action, $trace->subject_type, (int) $trace->subject_id]);
+    }
+
+    public function test_an_ai_channel_only_registers_crossings_and_never_a_future_separation(): void
+    {
+        $crossingId = $this->crossing();
+        $this->apiAs('POST', "/service-incidents/{$crossingId}/ai-register-service", ['end_date' => now()->addDay()->toDateString(), 'dry_run' => true])
+            ->assertStatus(422)->assertJsonValidationErrors(['end_date']);
+
+        $incident = ServiceOrderIncident::create([
+            'company_id' => $this->company->id, 'type' => 'CONCEPTION_OUTSIDE_SERVICE',
+            'detail' => 'x', 'metadata' => [], 'status' => 'OPEN',
+        ]);
+        $this->apiAs('POST', "/service-incidents/{$incident->id}/ai-register-service", ['end_date' => '2026-10-20', 'dry_run' => true])
+            ->assertStatus(422)->assertJsonPath('message', 'Por este canal sólo se registra como servicio un cruce no planificado; lo demás se resuelve desde la pantalla de la orden.');
+    }
+
     public function test_a_conception_outside_the_service_moves_to_a_service_registered_backwards(): void
     {
         $orderId = $this->startOnCows();

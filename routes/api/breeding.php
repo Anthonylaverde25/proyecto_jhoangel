@@ -74,6 +74,8 @@ Route::middleware('permission:breeding.services.write')->group(function (): void
     // Potreros 2.6: incidents without an order (P13/P16) and the incident actions.
     Route::post('/service-incidents/{id}/resolve', [ServiceIncidentController::class, 'resolve'])->whereNumber('id');
     Route::post('/service-incidents/{id}/register-service', [ServiceIncidentController::class, 'registerService'])->whereNumber('id');
+    // Potreros 2.9: the same action from an AI channel, with its review step.
+    Route::post('/service-incidents/{id}/ai-register-service', [ServiceIncidentController::class, 'aiRegisterService'])->whereNumber('id');
     Route::post('/service-orders/{id}/incidents/{incidentId}/set-aside', [ServiceIncidentController::class, 'setAside'])->whereNumber(['id', 'incidentId']);
     Route::post('/service-orders/{id}/start', [ServiceOrderIssuanceController::class, 'startPlanned'])->whereNumber('id');
     Route::patch('/service-orders/{id}/planned', [ServiceOrderIssuanceController::class, 'updatePlanned'])->whereNumber('id');

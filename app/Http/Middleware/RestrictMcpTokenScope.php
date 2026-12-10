@@ -52,6 +52,7 @@ final class RestrictMcpTokenScope
             'api/weaning-orders/ai-execute',
             'api/batches/*/ai-paddock-move',
             'api/paddocks/*/ai-rotate',
+            'api/service-incidents/*/ai-register-service',
         ],
         'PUT' => ['api/entry-orders/*/dtes/*/ai-document'],
         'PATCH' => ['api/tasks/*/ai', 'api/entry-orders/*/dtes/*/ai-head-count'],

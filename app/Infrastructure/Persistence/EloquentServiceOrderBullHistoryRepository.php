@@ -24,6 +24,16 @@ final class EloquentServiceOrderBullHistoryRepository implements IServiceOrderBu
             return null;
         }
 
+        // Every batch the order serves or served ("Vientres 1 + Vientres 2"), not only the one it started from.
+        $served = DB::table('service_order_batches as sob')
+            ->join('batches as sb', 'sb.id', '=', 'sob.batch_id')
+            ->where('sob.service_order_id', $serviceOrderId)
+            ->orderBy('sob.id')
+            ->pluck('sb.name')
+            ->unique()
+            ->values()
+            ->all();
+
         return [
             'id' => (int) $row->id,
             'code' => (string) $row->code,
@@ -31,7 +41,7 @@ final class EloquentServiceOrderBullHistoryRepository implements IServiceOrderBu
             'service_method' => (string) ($row->service_method ?: 'NATURAL'),
             'service_type' => $row->service_type,
             'batch_id' => (int) $row->batch_id,
-            'batch_name' => $row->batch_name,
+            'batch_name' => $served !== [] ? implode(' + ', $served) : $row->batch_name,
             'start_date' => self::day($row->actual_start_date ?? $row->planned_start_date),
             'end_date' => self::day($row->actual_end_date ?? $row->planned_end_date),
         ];
