@@ -7,25 +7,28 @@ namespace Tests\Feature\WorkTemplates;
 use App\Models\Activity;
 use App\Models\AnimalCategory;
 use App\Models\Batch;
+use App\Models\BatchPaddockStay;
 use App\Models\Caravan;
 use App\Models\CaravanGestation;
 use App\Models\CaravanMovement;
+use App\Models\Paddock;
 use App\Models\ServiceOrder;
+use App\Models\ServiceOrderBatch;
 use App\Models\WorkTemplate;
 use Tests\Feature\Veterinary\VeterinaryTestCase;
 
 /**
- * LSER-01: service start record over an existing Cría batch. A clean sheet opens the service
- * order on the batch and brings the bull in; the females never move. All or nothing: every
- * blocking problem comes back at once and nothing is persisted.
+ * LSER-01 (Potreros 2.8): the sheet is printed from a planned natural service and scanning it
+ * starts that order. Rows carry the batch next to each female; the bulls are the ones written in
+ * the sheet's bull box. All or nothing: every blocking problem comes back at once.
  *
- * ANTHONY-TORO-TEST-004..006 are seeded APT; ANTHONY-TORO-TEST-001 has no evaluation, which no
- * longer blocks: the veterinary module is optional.
+ * ANTHONY-TORO-TEST-004..006 are seeded APT; ANTHONY-TORO-TEST-001 has no evaluation.
  */
 class Lser01TemplateProcessingTest extends VeterinaryTestCase
 {
-    private Batch $rodeo;
-    private Batch $otherBatch;
+    private Batch $cows;
+    private Batch $heifers;
+    private Batch $outsider;
     private AnimalCategory $vaquillona;
     private AnimalCategory $ternero;
 
@@ -34,191 +37,183 @@ class Lser01TemplateProcessingTest extends VeterinaryTestCase
         parent::setUp();
 
         $cria = Activity::updateOrCreate(['code' => 'CRIA'], ['name' => 'Cría']);
+        $this->cows = $this->batch('Vientres 1', $cria->id);
+        $this->heifers = $this->batch('Vientres 2', $cria->id);
+        $this->outsider = $this->batch('Otro Rodeo', $cria->id);
 
-        $this->rodeo = Batch::create([
-            'company_id' => $this->company->id,
-            'name' => 'Rodeo LSER',
-            'is_active' => true,
-            'activity_id' => $cria->id,
-        ]);
-
-        $this->otherBatch = Batch::create([
-            'company_id' => $this->company->id,
-            'name' => 'Otro Rodeo LSER',
-            'is_active' => true,
-            'activity_id' => $cria->id,
-        ]);
+        $south = Paddock::create(['company_id' => $this->company->id, 'name' => 'Potrero Sur', 'kind' => 'PASTURE', 'area_ha' => 120, 'is_active' => true]);
+        foreach ([$this->cows, $this->heifers] as $batch) {
+            BatchPaddockStay::create(['company_id' => $this->company->id, 'batch_id' => $batch->id, 'paddock_id' => $south->id, 'entered_on' => '2026-11-01', 'source' => 'MANUAL']);
+        }
 
         $this->vaquillona = AnimalCategory::updateOrCreate(['code' => 'VAQUILLONA'], ['name' => 'Vaquillona', 'sex' => 'H', 'is_reproductive' => true]);
         $this->ternero = AnimalCategory::updateOrCreate(['code' => 'TERNERO'], ['name' => 'Ternero', 'sex' => 'BOTH', 'is_reproductive' => false]);
     }
 
-    public function test_a_clean_sheet_starts_the_service_on_the_batch(): void
+    public function test_a_clean_sheet_starts_the_planned_order_over_both_batches(): void
     {
-        $cows = [$this->cow('LSER-V-01'), $this->cow('LSER-V-02'), $this->cow('LSER-V-03')];
-        $bull = $this->caravan('ANTHONY-TORO-TEST-004');
+        $cows = [$this->cow('LSER-V-01', $this->cows), $this->cow('LSER-V-02', $this->cows), $this->cow('LSER-Q-01', $this->heifers)];
+        $orderId = $this->plan(['ANTHONY-TORO-TEST-004']);
 
-        $response = $this->submit('ANTHONY-TORO-TEST-004', ['LSER-V-01', 'LSER-V-02', 'LSER-V-03']);
-
-        $response->assertStatus(201);
-        $this->assertSame($this->rodeo->id, $response->json('data.batch_id'));
-        $this->assertSame([], $response->json('data.warnings'));
-
-        $order = ServiceOrder::withoutGlobalScopes()->findOrFail($response->json('data.service_order_id'));
-        $this->assertSame('APPROVED', $order->status);
-        $this->assertSame('single', $order->service_type);
-        $this->assertSame($this->rodeo->id, $order->batch_id);
-        $this->assertMatchesRegularExpression('/^SO-\d{4}-\d{3}$/', $order->code);
-        $this->assertCount(1, $order->males);
-        $this->assertCount(3, $order->females);
-
-        // The females stay in their batch: no movement is written for them.
-        foreach ($cows as $cow) {
-            $this->assertSame($this->rodeo->id, $cow->fresh()->batch_id);
-            $this->assertSame(0, CaravanMovement::where('caravan_id', $cow->id)->count());
-        }
-        foreach ($order->females as $female) {
-            $this->assertNotNull($female->pivot->exposed_from);
-        }
-
-        // The bull stays in his own batch: the order records that he serves this one.
-        $bullBatchId = $bull->batch_id;
-        $this->assertSame($bullBatchId, $bull->fresh()->batch_id);
-        $this->assertSame(0, CaravanMovement::where('caravan_id', $bull->id)->count());
-        $this->assertDatabaseHas('service_order_batches', [
-            'service_order_id' => $order->id,
-            'batch_id' => $this->rodeo->id,
-            'served_until' => null,
+        $response = $this->submit($orderId, ['ANTHONY-TORO-TEST-004'], [
+            ['LSER-V-01', $this->cows->id],
+            ['LSER-V-02', $this->cows->id],
+            ['LSER-Q-01', $this->heifers->id],
         ]);
 
-        // No batch is created for the service.
-        $this->assertSame(2, Batch::withoutGlobalScopes()->whereIn('name', ['Rodeo LSER', 'Otro Rodeo LSER'])->count());
+        $response->assertStatus(201);
+        $this->assertSame($orderId, $response->json('data.service_order_id'));
+        $this->assertSame(['Vientres 1', 'Vientres 2'], $response->json('data.batch_names'));
+        $this->assertSame([], $response->json('data.warnings'));
+        $this->assertSame(3, $response->json('data.females_count'));
+
+        $order = ServiceOrder::withoutGlobalScopes()->findOrFail($orderId);
+        $this->assertSame('APPROVED', $order->status);
+        $this->assertSame(now()->toDateString(), $order->actual_start_date->format('Y-m-d'));
+        $this->assertEqualsCanonicalizing(
+            [$this->cows->id, $this->heifers->id],
+            ServiceOrderBatch::where('service_order_id', $orderId)->whereNull('served_until')->pluck('batch_id')->all()
+        );
+        // The females stay where they are: no movement is written for them.
+        foreach ($cows as $cow) {
+            $this->assertSame(0, CaravanMovement::where('caravan_id', $cow->id)->count());
+        }
     }
 
-    public function test_a_female_of_the_batch_missing_from_the_sheet_is_a_warning_and_is_exposed_anyway(): void
+    public function test_the_bulls_written_on_the_sheet_replace_the_planned_ones(): void
     {
-        $this->cow('LSER-V-05');
-        $this->cow('LSER-V-06');
-        $this->cow('LSER-V-07');
+        $this->cow('LSER-V-03', $this->cows);
+        $orderId = $this->plan(['ANTHONY-TORO-TEST-004']);
 
-        $response = $this->submit('ANTHONY-TORO-TEST-005', ['LSER-V-05', 'LSER-V-06']);
+        // TORO-004 crossed out, TORO-005 written by hand.
+        $this->submit($orderId, ['ANTHONY-TORO-TEST-005'], [['LSER-V-03', $this->cows->id]])->assertStatus(201);
+
+        $males = ServiceOrder::withoutGlobalScopes()->findOrFail($orderId)->males->pluck('identification')->all();
+        $this->assertSame(['ANTHONY-TORO-TEST-005'], $males);
+    }
+
+    public function test_a_female_of_a_served_batch_missing_from_the_sheet_is_a_warning(): void
+    {
+        $this->cow('LSER-V-05', $this->cows);
+        $this->cow('LSER-Q-05', $this->heifers);
+        $orderId = $this->plan(['ANTHONY-TORO-TEST-005']);
+
+        $response = $this->submit($orderId, ['ANTHONY-TORO-TEST-005'], [['LSER-V-05', $this->cows->id]]);
 
         $response->assertStatus(201);
         $this->assertSame(['IN_BATCH_NOT_LISTED'], array_column($response->json('data.warnings'), 'code'));
-        $this->assertSame(['LSER-V-07'], array_column($response->json('data.warnings'), 'caravana'));
-        $this->assertSame(3, $response->json('data.females_count'));
+        $this->assertSame(['LSER-Q-05'], array_column($response->json('data.warnings'), 'caravana'));
+        $this->assertSame(2, $response->json('data.females_count'));
     }
 
-    public function test_a_calf_at_foot_is_neither_exposed_nor_reported_as_missing(): void
+    public function test_a_female_written_under_the_other_batch_of_the_order_is_a_warning(): void
     {
-        $this->cow('LSER-V-30');
-        $calf = $this->cow('LSER-T-31');
-        $calf->update(['category_id' => $this->ternero->id, 'teeth' => 0]);
+        $this->cow('LSER-V-06', $this->cows);
+        $orderId = $this->plan(['ANTHONY-TORO-TEST-004']);
 
-        $response = $this->submit('ANTHONY-TORO-TEST-005', ['LSER-V-30']);
+        // Written under Vientres 2, but she is in Vientres 1: the record wins and the sheet starts.
+        $response = $this->submit($orderId, ['ANTHONY-TORO-TEST-004'], [['LSER-V-06', $this->heifers->id]]);
 
         $response->assertStatus(201);
-        $this->assertSame([], $response->json('data.warnings'));
-        $this->assertSame(1, $response->json('data.females_count'));
+        $this->assertContains('BATCH_MISMATCH', array_column($response->json('data.warnings'), 'code'));
     }
 
-    public function test_a_calf_written_on_the_sheet_is_a_row_error(): void
+    public function test_an_excluded_female_still_in_a_served_batch_is_a_warning_and_is_exposed(): void
     {
-        $this->cow('LSER-V-32');
-        $calf = $this->cow('LSER-T-33');
-        $calf->update(['category_id' => $this->ternero->id, 'teeth' => 0]);
+        $this->cow('LSER-V-12', $this->cows);
+        $this->cow('LSER-V-13', $this->cows)->update(['is_breeding_eligible' => false, 'breeding_exclusion_reason' => 'CUT_DENTITION']);
+        $orderId = $this->plan(['ANTHONY-TORO-TEST-005'], withHeifers: false);
 
-        $response = $this->submit('ANTHONY-TORO-TEST-005', ['LSER-V-32', 'LSER-T-33']);
-
-        $response->assertStatus(422);
-        $this->assertStringContainsString('NOT_BREEDING_CATEGORY', (string) json_encode($response->json()));
-        $this->assertNothingPersisted();
-    }
-
-    public function test_a_bull_without_evaluation_starts_the_service_on_the_owners_decision(): void
-    {
-        $this->cow('LSER-V-10');
-
-        $response = $this->submit('ANTHONY-TORO-TEST-001', ['LSER-V-10']);
-
-        $response->assertStatus(201);
-        $this->assertDatabaseHas('service_order_males', [
-            'service_order_id' => $response->json('data.service_order_id'),
-            'male_caravan_id' => $this->caravan('ANTHONY-TORO-TEST-001')->id,
-            'sanitary_status_at_entry' => null,
-        ]);
-    }
-
-    public function test_a_bull_the_owner_excluded_blocks_the_whole_sheet(): void
-    {
-        $this->cow('LSER-V-11');
-        $this->caravan('ANTHONY-TORO-TEST-004')->update([
-            'is_breeding_eligible' => false,
-            'breeding_exclusion_reason' => 'RESTING',
-        ]);
-
-        $response = $this->submit('ANTHONY-TORO-TEST-004', ['LSER-V-11']);
-
-        $response->assertStatus(422);
-        $this->assertSame(['BULL_NOT_FIT'], array_column($response->json('header_errors'), 'code'));
-        $this->assertStringContainsString('excluido de reproducción', $response->json('header_errors.0.message'));
-        $this->assertNothingPersisted();
-    }
-
-    public function test_an_excluded_female_still_in_the_batch_is_a_warning_and_is_exposed(): void
-    {
-        $this->cow('LSER-V-12');
-        $this->cow('LSER-V-13')->update(['is_breeding_eligible' => false, 'breeding_exclusion_reason' => 'CUT_DENTITION']);
-
-        $response = $this->submit('ANTHONY-TORO-TEST-005', ['LSER-V-12', 'LSER-V-13']);
+        $response = $this->submit($orderId, ['ANTHONY-TORO-TEST-005'], [['LSER-V-12', $this->cows->id], ['LSER-V-13', $this->cows->id]]);
 
         $response->assertStatus(201);
         $this->assertSame(['BREEDING_EXCLUDED_EXPOSED'], array_column($response->json('data.warnings'), 'code'));
         $this->assertSame(['LSER-V-13'], array_column($response->json('data.warnings'), 'caravana'));
-        $this->assertSame(2, $response->json('data.females_count'));
+    }
+
+    public function test_a_bull_the_owner_excluded_blocks_the_whole_sheet(): void
+    {
+        $this->cow('LSER-V-11', $this->cows);
+        $orderId = $this->plan(['ANTHONY-TORO-TEST-005'], withHeifers: false);
+        $this->caravan('ANTHONY-TORO-TEST-004')->update(['is_breeding_eligible' => false, 'breeding_exclusion_reason' => 'RESTING']);
+
+        $response = $this->submit($orderId, ['ANTHONY-TORO-TEST-004', 'NO-EXISTE-TORO'], [['LSER-V-11', $this->cows->id]]);
+
+        $response->assertStatus(422);
+        $this->assertSame(['BULL_NOT_FIT', 'BULL_NOT_FOUND'], array_column($response->json('header_errors'), 'code'));
+        $this->assertStillPlanned($orderId);
     }
 
     public function test_every_row_problem_is_reported_in_a_single_response(): void
     {
-        $this->cow('LSER-V-20');
-        $pregnant = $this->cow('LSER-V-21');
+        $this->cow('LSER-V-20', $this->cows);
+        $pregnant = $this->cow('LSER-V-21', $this->cows);
         CaravanGestation::create(['caravan_id' => $pregnant->id, 'start_date' => now()->subMonths(2)->toDateString(), 'is_current' => true]);
-        $this->cow('LSER-V-22', $this->otherBatch);
+        $this->cow('LSER-V-22', $this->outsider);
+        $this->cow('LSER-V-23', $this->cows);
+        $calf = $this->cow('LSER-T-24', $this->cows);
+        $calf->update(['category_id' => $this->ternero->id, 'teeth' => 0]);
+        $orderId = $this->plan(['ANTHONY-TORO-TEST-005']);
 
-        $response = $this->submit(
-            'ANTHONY-TORO-TEST-005',
-            ['LSER-V-20', 'NO-EXISTE-999', 'LSER-V-21', 'LSER-V-20', '', 'ANTHONY-TORO-TEST-006', 'LSER-V-22']
-        );
+        $response = $this->submit($orderId, ['ANTHONY-TORO-TEST-005'], [
+            ['LSER-V-20', $this->cows->id],
+            ['NO-EXISTE-999', null],
+            ['LSER-V-21', $this->cows->id],
+            ['LSER-V-20', $this->cows->id],
+            ['', null],
+            ['ANTHONY-TORO-TEST-006', null],
+            ['LSER-V-22', null],
+            ['LSER-V-23', $this->outsider->id],
+            ['LSER-T-24', $this->cows->id],
+        ]);
 
         $response->assertStatus(422);
         $this->assertSame([], $response->json('header_errors'));
-
         $codesByRow = collect($response->json('row_errors'))
             ->mapWithKeys(fn ($row) => [$row['row_index'] => array_column($row['errors'], 'code')])
             ->all();
-
         $this->assertSame([
             1 => ['NOT_FOUND'],
             2 => ['PREGNANT'],
             3 => ['DUPLICATED_IN_SHEET'],
             5 => ['NOT_FEMALE'],
-            6 => ['NOT_IN_BATCH'],
+            6 => ['NOT_IN_ORDER_BATCH'],
+            7 => ['BATCH_NOT_IN_ORDER'],
+            8 => ['NOT_BREEDING_CATEGORY'],
         ], $codesByRow);
-
-        $this->assertNothingPersisted();
+        $this->assertStillPlanned($orderId);
     }
 
-    public function test_a_batch_already_in_service_cannot_start_another(): void
+    public function test_an_order_already_started_cannot_be_started_by_the_sheet(): void
     {
-        $this->cow('LSER-V-40');
+        $this->cow('LSER-V-40', $this->cows);
+        $orderId = $this->plan(['ANTHONY-TORO-TEST-005'], withHeifers: false);
+        $this->submit($orderId, ['ANTHONY-TORO-TEST-005'], [['LSER-V-40', $this->cows->id]])->assertStatus(201);
 
-        $this->submit('ANTHONY-TORO-TEST-005', ['LSER-V-40'])->assertStatus(201);
-
-        $response = $this->submit('ANTHONY-TORO-TEST-006', ['LSER-V-40']);
+        $response = $this->submit($orderId, ['ANTHONY-TORO-TEST-005'], [['LSER-V-40', $this->cows->id]]);
 
         $response->assertStatus(422);
-        $this->assertContains('BATCH_NOT_ELIGIBLE', array_column($response->json('header_errors'), 'code'));
-        $this->assertSame(1, ServiceOrder::withoutGlobalScopes()->where('batch_id', $this->rodeo->id)->count());
+        $this->assertSame(['ORDER_NOT_PLANNED'], array_column($response->json('header_errors'), 'code'));
+    }
+
+    public function test_a_place_that_needs_a_decision_sends_the_user_to_the_order_screen(): void
+    {
+        $this->cow('LSER-V-50', $this->cows);
+        $this->cow('LSER-O-50', $this->outsider);
+        $orderId = $this->plan(['ANTHONY-TORO-TEST-005'], withHeifers: false);
+        // Another batch started its service elsewhere and then came into Potrero Sur.
+        $this->apiAs('POST', "/batches/{$this->outsider->id}/start-service", [
+            'male_caravan_ids' => [$this->caravan('ANTHONY-TORO-TEST-006')->id],
+            'planned_start_date' => now()->toDateString(),
+            'service_type' => 'single',
+        ])->assertStatus(201);
+        BatchPaddockStay::create(['company_id' => $this->company->id, 'batch_id' => $this->outsider->id, 'paddock_id' => Paddock::where('name', 'Potrero Sur')->value('id'), 'entered_on' => '2026-11-01', 'source' => 'MANUAL']);
+
+        $response = $this->submit($orderId, ['ANTHONY-TORO-TEST-005'], [['LSER-V-50', $this->cows->id]]);
+
+        $response->assertStatus(422);
+        $this->assertContains('PLACE_NEEDS_DECISION', array_column($response->json('header_errors'), 'code'));
+        $this->assertStillPlanned($orderId);
     }
 
     public function test_the_tenant_seed_registers_lser01(): void
@@ -230,32 +225,55 @@ class Lser01TemplateProcessingTest extends VeterinaryTestCase
 
         $this->assertSame('REPRODUCTIVE', $template->category);
         $this->assertSame(
-            ['lote_id', 'lote', 'toro_caravana', 'planned_start_date', 'planned_end_date', 'responsable', 'observaciones'],
+            ['service_order_id', 'orden', 'start_date', 'potrero_id', 'potrero', 'toros', 'responsable', 'observaciones'],
             array_column($template->schema_definition['header_fields'], 'name')
         );
-        $this->assertSame(['caravana', 'observations'], array_column($template->schema_definition['table_columns'], 'name'));
+        $this->assertSame(['caravana', 'lote_id', 'observations'], array_column($template->schema_definition['table_columns'], 'name'));
+    }
+
+    /** @param list<string> $bullTags */
+    private function plan(array $bullTags, bool $withHeifers = true): int
+    {
+        $response = $this->apiAs('POST', '/service-orders/issue', [
+            'service_method' => 'NATURAL',
+            'start_date' => now()->addDays(10)->toDateString(),
+            'lots' => [[
+                'batch_id' => $this->cows->id,
+                'served_batch_ids' => $withHeifers ? [$this->heifers->id] : [],
+                'male_caravan_ids' => array_map(fn (string $tag): int => $this->caravan($tag)->id, $bullTags),
+                'service_type' => count($bullTags) > 1 ? 'multi' : 'single',
+            ]],
+        ])->assertStatus(201);
+        $response->assertJsonPath('orders.0.status', 'PLANNED');
+
+        return (int) $response->json('orders.0.id');
     }
 
     /**
-     * @param list<string> $femaleTags
-     * @return \Illuminate\Testing\TestResponse
+     * @param list<string> $bullTags
+     * @param list<array{0: string, 1: ?int}> $rows caravana and the batch written next to it
      */
-    private function submit(string $bullTag, array $femaleTags)
+    private function submit(int $orderId, array $bullTags, array $rows)
     {
         return $this->apiAs('POST', '/work-templates/lser-01/process', [
-            'batch_id' => $this->rodeo->id,
-            'toro_caravana' => $bullTag,
-            'planned_start_date' => now()->addDays(5)->toDateString(),
+            'service_order_id' => $orderId,
+            'start_date' => now()->toDateString(),
+            'toros' => $bullTags,
             'responsable' => 'Operador de manga',
-            'rows' => array_map(fn (string $tag) => ['caravana' => $tag, 'observations' => null], $femaleTags),
+            'rows' => array_map(fn (array $row) => ['caravana' => $row[0], 'lote_id' => $row[1], 'observations' => null], $rows),
         ]);
     }
 
-    private function cow(string $tag, ?Batch $batch = null): Caravan
+    private function batch(string $name, int $activityId): Batch
+    {
+        return Batch::create(['company_id' => $this->company->id, 'name' => $name, 'is_active' => true, 'activity_id' => $activityId]);
+    }
+
+    private function cow(string $tag, Batch $batch): Caravan
     {
         return Caravan::create([
             'company_id' => $this->company->id,
-            'batch_id' => ($batch ?? $this->rodeo)->id,
+            'batch_id' => $batch->id,
             'identification' => $tag,
             'sex' => 'H',
             'teeth' => 4,
@@ -265,17 +283,11 @@ class Lser01TemplateProcessingTest extends VeterinaryTestCase
 
     private function caravan(string $tag): Caravan
     {
-        return Caravan::withoutGlobalScopes()
-            ->where('company_id', $this->company->id)
-            ->where('identification', $tag)
-            ->firstOrFail();
+        return Caravan::withoutGlobalScopes()->where('company_id', $this->company->id)->where('identification', $tag)->firstOrFail();
     }
 
-    private function assertNothingPersisted(): void
+    private function assertStillPlanned(int $orderId): void
     {
-        $this->assertFalse(
-            ServiceOrder::withoutGlobalScopes()->where('batch_id', $this->rodeo->id)->exists(),
-            'Se creó una orden de servicio sobre el lote.'
-        );
+        $this->assertSame('PLANNED', ServiceOrder::withoutGlobalScopes()->findOrFail($orderId)->status);
     }
 }

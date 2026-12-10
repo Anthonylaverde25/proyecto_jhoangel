@@ -479,52 +479,60 @@ class WorkTemplateSeeder extends Seeder
                 ]
             );
 
-            // Seed LSER-01: Acta de inicio de servicio de toro único sobre un lote de Cría existente
-            // (el lote viene preimpreso; genera la orden de servicio, no un lote nuevo)
+            // Seed LSER-01 (Potreros 2.8): planilla de una orden de servicio planificada. Sale
+            // preimpresa con la orden, el potrero, los toros y los vientres de cada lote servido;
+            // en la manga se tacha y se agrega. Al cargarse inicia esa orden.
             WorkTemplate::updateOrCreate(
                 ['company_id' => $company->id, 'code' => 'LSER-01'],
                 [
                     'category' => 'REPRODUCTIVE',
-                    'title' => 'Acta de Inicio de Servicio — Toro Único',
-                    'description' => 'Inicio del servicio sobre un lote de Cría existente: el lote sale preimpreso con sus vientres, el toro va en el encabezado. No es registro de montas (MON-01). Al cargarse genera la orden de servicio y el ingreso del toro al lote; los vientres no se mueven.',
+                    'title' => 'Inicio de Servicio — Orden Planificada',
+                    'description' => 'Se imprime desde una orden de servicio natural planificada: orden, potrero, toros y vientres de cada lote vienen preimpresos. En la manga se tachan los que no salen y se agregan los que faltan. Al cargarse inicia la orden con los toros anotados; los vientres no se mueven.',
                     'status' => 'active',
                     'schema_definition' => [
                         'header_fields' => [
                             [
-                                'name' => 'lote_id',
-                                'label' => 'ID del Lote',
+                                'name' => 'service_order_id',
+                                'label' => 'ID de la Orden',
                                 'type' => 'integer',
                                 'required' => true,
-                                'ai_hint' => 'Número de ID del lote, preimpreso junto al nombre del lote en el encabezado (ej: "ID 12").',
+                                'ai_hint' => 'Número de ID de la orden de servicio, preimpreso junto al código de la orden en el encabezado (ej: "ID 15").',
                             ],
                             [
-                                'name' => 'lote',
-                                'label' => 'Lote en Servicio',
+                                'name' => 'orden',
+                                'label' => 'Orden de Servicio',
                                 'type' => 'string',
-                                'required' => true,
-                                'ai_hint' => 'Nombre del lote preimpreso en el encabezado. Ej: Rodeo de Cría A',
+                                'required' => false,
+                                'ai_hint' => 'Código de la orden preimpreso en el encabezado. Ej: SO-2026-956.',
                             ],
                             [
-                                'name' => 'toro_caravana',
-                                'label' => 'Caravana del Toro',
-                                'type' => 'string',
-                                'required' => true,
-                                'ai_hint' => 'Caravana del único toro del servicio, en el recuadro destacado del encabezado. No es un vientre de la tabla.',
-                            ],
-                            [
-                                'name' => 'planned_start_date',
-                                'label' => 'Fecha Inicio de Servicio',
+                                'name' => 'start_date',
+                                'label' => 'Fecha de Salida de los Toros',
                                 'type' => 'date',
                                 'required' => true,
                                 'default' => 'today',
-                                'ai_hint' => 'Fecha de inicio del servicio y del ingreso del toro al lote (DD/MM/AAAA).',
+                                'ai_hint' => 'Fecha escrita a mano del día en que los toros salieron con los vientres (DD/MM/AAAA).',
                             ],
                             [
-                                'name' => 'planned_end_date',
-                                'label' => 'Fecha Fin de Servicio',
-                                'type' => 'date',
+                                'name' => 'potrero_id',
+                                'label' => 'ID del Potrero',
+                                'type' => 'integer',
                                 'required' => false,
-                                'ai_hint' => 'Fecha prevista de retiro del toro (DD/MM/AAAA). Puede estar vacía.',
+                                'ai_hint' => 'ID del potrero del servicio. Viene preimpreso; si está tachado y hay otro ID escrito a mano, leer el escrito.',
+                            ],
+                            [
+                                'name' => 'potrero',
+                                'label' => 'Potrero',
+                                'type' => 'string',
+                                'required' => false,
+                                'ai_hint' => 'Nombre del potrero preimpreso (o el escrito a mano si el preimpreso está tachado).',
+                            ],
+                            [
+                                'name' => 'toros',
+                                'label' => 'Toros que Salieron',
+                                'type' => 'string',
+                                'required' => true,
+                                'ai_hint' => 'Caravanas de los toros del recuadro TOROS, separadas por coma. Incluir las preimpresas NO tachadas y las escritas a mano en los renglones libres; omitir las tachadas. No son vientres de la tabla.',
                             ],
                             [
                                 'name' => 'responsable',
@@ -538,7 +546,7 @@ class WorkTemplateSeeder extends Seeder
                                 'label' => 'Observaciones',
                                 'type' => 'text',
                                 'required' => false,
-                                'ai_hint' => 'Notas generales del lote.',
+                                'ai_hint' => 'Notas generales de la orden.',
                             ],
                         ],
                         'table_columns' => [
@@ -547,7 +555,14 @@ class WorkTemplateSeeder extends Seeder
                                 'label' => 'Caravana del Vientre',
                                 'type' => 'string',
                                 'required' => true,
-                                'ai_hint' => 'Número de caravana del vientre, preimpreso o escrito a mano en los renglones libres, una por fila. Ignorar filas vacías.',
+                                'ai_hint' => 'Caravana del vientre, preimpresa o escrita a mano en los renglones libres, una por fila. Omitir las filas tachadas y las vacías.',
+                            ],
+                            [
+                                'name' => 'lote_id',
+                                'label' => 'Lote (ID)',
+                                'type' => 'integer',
+                                'required' => false,
+                                'ai_hint' => 'ID del lote del vientre: preimpreso en las filas de la orden, escrito a mano en los renglones libres. Sólo el número.',
                             ],
                             [
                                 'name' => 'observations',

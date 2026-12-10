@@ -4,17 +4,21 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Application\DTOs\ServiceOrders\IssueServiceOrdersDTO;
+use App\Application\UseCases\ServiceOrders\IssueServiceOrdersUseCase;
 use App\Core\Enums\BatchWeightCause;
 use App\Core\Services\BatchWeightService;
 use App\Models\Activity;
 use App\Models\AnimalCategory;
 use App\Models\AnimalSubcategory;
 use App\Models\Batch;
+use App\Models\BatchPaddockStay;
 use App\Models\BatchType;
 use App\Models\BullHealthEvaluation;
 use App\Models\Caravan;
 use App\Models\CaravanGestation;
 use App\Models\Company;
+use App\Models\Paddock;
 use App\Models\ServiceOrder;
 use App\Models\ServiceOrderBatch;
 use App\Models\User;
@@ -86,11 +90,13 @@ class ServiceOnOperationalBatchTestSeeder extends Seeder
         $cullRodeo = $this->batch($companyId, 'Srv Rodeo Descarte');
         $heiferRodeo = $this->batch($companyId, 'Srv Vaquillonas Entore');
         $fatteningEmpties = $this->batch($companyId, 'Srv Invernada Vacías', 'INVERNADA');
+        $planCows = $this->batch($companyId, 'Srv Plan Vientres 1');
+        $planHeifers = $this->batch($companyId, 'Srv Plan Vientres 2');
 
         $batchIds = [
             $rodeo->id, $neighbour->id, $tactoRodeo->id, $waitingRodeo->id, $emptiesRodeo->id,
             $readyRodeo->id, $bullPaddock->id, $aptitudeRodeo->id, $cullRodeo->id,
-            $heiferRodeo->id, $fatteningEmpties->id,
+            $heiferRodeo->id, $fatteningEmpties->id, $planCows->id, $planHeifers->id,
         ];
         $this->reset($batchIds);
 
@@ -259,6 +265,9 @@ class ServiceOnOperationalBatchTestSeeder extends Seeder
             $this->exposure($companyId, $heiferOrder, $heiferId, '2026-06-15', $heiferWithdrawal, 'BULLS_WITHDRAWN');
         }
 
+        // --- LSER-01 sheets (Potreros 2.8): planned orders the scanned sheet starts ---------------
+        $this->plannedOrdersForLser01($companyId, (int) $userId, $planCows, $planHeifers, $cullRodeo, $vaca, $rodeoGeneral);
+
         $weights = app(BatchWeightService::class);
         foreach ($batchIds as $batchId) {
             $weights->recalculateBatchWeight((int) $batchId, BatchWeightCause::MOVEMENT_IN);
@@ -290,6 +299,62 @@ class ServiceOnOperationalBatchTestSeeder extends Seeder
         // A replacement heifer sent to Invernada left a category change: the rerun puts her back.
         DB::table('caravan_category_changes')->whereIn('caravan_id', $caravanIds)->delete();
         DB::table('batch_weights')->whereIn('batch_id', $batchIds)->delete();
+        // Orders started by an LSER-01 sheet left their place and served batches behind.
+        DB::table('service_order_locations')->whereIn('service_order_id', $orderIds)->delete();
+        DB::table('service_order_batches')->whereIn('service_order_id', $orderIds)->delete();
+        DB::table('batch_paddock_stays')->whereIn('batch_id', $batchIds)->delete();
+    }
+
+    /**
+     * Two planned natural services for the LSER-01 simulation:
+     *  - SRV-PV-01..05 in "Srv Plan Vientres 1" and SRV-PQ-01..04 in "Srv Plan Vientres 2", both in
+     *    "Srv Potrero Plan", one order with bull SRV-TR-09 (happy path, two batches on one sheet).
+     *  - "Srv Rodeo Descarte" with bull SRV-TR-06, never evaluated (warnings: SRV-DS-05 excluded
+     *    and exposed, and any female left off the sheet).
+     * They are issued through the real use case, so they look exactly like a planned order on screen.
+     */
+    private function plannedOrdersForLser01(int $companyId, int $userId, Batch $cows, Batch $heifers, Batch $cull, ?int $vaca, mixed $rodeoGeneral): void
+    {
+        for ($i = 1; $i <= 5; $i++) {
+            $this->animal($companyId, sprintf('SRV-PV-%02d', $i), $cows, 'H', $vaca, $rodeoGeneral, 430 + $i);
+        }
+        for ($i = 1; $i <= 4; $i++) {
+            $this->animal($companyId, sprintf('SRV-PQ-%02d', $i), $heifers, 'H', $vaca, $rodeoGeneral, 400 + $i);
+        }
+
+        $paddock = Paddock::withoutGlobalScopes()->updateOrCreate(
+            ['company_id' => $companyId, 'name' => 'Srv Potrero Plan'],
+            ['kind' => 'PASTURE', 'area_ha' => 80, 'is_active' => true]
+        );
+        foreach ([$cows, $heifers] as $batch) {
+            BatchPaddockStay::withoutGlobalScopes()->create([
+                'company_id' => $companyId,
+                'batch_id' => $batch->id,
+                'paddock_id' => $paddock->id,
+                'entered_on' => '2026-11-01',
+                'source' => 'MANUAL',
+            ]);
+        }
+
+        $issue = app(IssueServiceOrdersUseCase::class);
+        $start = now()->addDays(15)->toDateString();
+        foreach ([
+            ['batch_id' => $cows->id, 'served_batch_ids' => [$heifers->id], 'paddock_id' => $paddock->id, 'bull' => 'SRV-TR-09'],
+            ['batch_id' => $cull->id, 'served_batch_ids' => [], 'paddock_id' => null, 'bull' => 'SRV-TR-06'],
+        ] as $lot) {
+            $issue(IssueServiceOrdersDTO::fromArray([
+                'service_method' => 'NATURAL',
+                'start_date' => $start,
+                'observations' => 'Escenario LSER-01: planificada para imprimir y escanear la planilla.',
+                'lots' => [[
+                    'batch_id' => $lot['batch_id'],
+                    'served_batch_ids' => $lot['served_batch_ids'],
+                    'paddock_id' => $lot['paddock_id'],
+                    'male_caravan_ids' => [$this->idOf($companyId, $lot['bull'])],
+                    'service_type' => 'single',
+                ]],
+            ], $companyId, $userId));
+        }
     }
 
     private function batch(int $companyId, string $name, string $activity = 'CRIA'): Batch

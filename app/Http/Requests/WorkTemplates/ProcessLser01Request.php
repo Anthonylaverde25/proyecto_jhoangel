@@ -23,14 +23,18 @@ class ProcessLser01Request extends FormRequest
     public function rules(): array
     {
         return [
-            'batch_id'            => 'required|integer|exists:batches,id',
-            'toro_caravana'       => 'required|string|max:100',
-            'planned_start_date'  => 'required|date',
-            'planned_end_date'    => 'nullable|date|after_or_equal:planned_start_date',
+            // Potreros 2.8: the sheet is printed from a planned order and starts it.
+            'service_order_id'    => 'required|integer',
+            'start_date'          => 'required|date_format:Y-m-d',
+            'paddock_id'          => 'nullable|integer',
+            // The sheet's bull box, already split: blank slots are dropped by the DTO.
+            'toros'               => 'required|array|min:1',
+            'toros.*'             => 'nullable|string|max:100',
             'responsable'         => 'nullable|string|max:255',
             'observaciones'       => 'nullable|string',
             'rows'                => 'required|array|min:1',
             'rows.*.caravana'     => 'nullable|string|max:100',
+            'rows.*.lote_id'      => 'nullable|integer',
             'rows.*.observations' => 'nullable|string',
         ];
     }
@@ -41,12 +45,11 @@ class ProcessLser01Request extends FormRequest
     public function messages(): array
     {
         return [
-            'batch_id.required'           => 'Falta el lote sobre el que se inicia el servicio.',
-            'batch_id.exists'             => 'El lote indicado no existe.',
-            'toro_caravana.required'      => 'Falta la caravana del toro.',
-            'planned_start_date.required' => 'Falta la fecha de inicio de servicio.',
-            'planned_start_date.date'     => 'La fecha de inicio de servicio no es válida.',
-            'planned_end_date.after_or_equal' => 'La fecha de fin no puede ser anterior a la de inicio.',
+            'service_order_id.required'   => 'Falta la orden de servicio de la planilla.',
+            'start_date.required'         => 'Falta la fecha de inicio de servicio.',
+            'start_date.date_format'      => 'La fecha de inicio de servicio no es válida.',
+            'toros.required'              => 'Faltan las caravanas de los toros que salieron.',
+            'toros.min'                   => 'Faltan las caravanas de los toros que salieron.',
             'rows.required'               => 'La planilla no tiene vientres cargados.',
             'rows.min'                    => 'La planilla no tiene vientres cargados.',
         ];

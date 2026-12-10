@@ -51,16 +51,16 @@ final class ProcessLser01Controller extends Controller
             ], 422);
         }
 
-        $batch = $result['batch'];
+        $order = $result['order'];
+        $batches = implode(' + ', $result['batch_names']);
 
         return response()->json([
             'status' => 'success',
-            'message' => "Servicio {$result['service_order_code']} iniciado sobre el lote '{$batch->getName()}'.",
+            'message' => "Servicio {$order->getCode()} iniciado sobre {$batches}.",
             'data' => [
-                'batch_id' => $batch->getId(),
-                'batch_name' => $batch->getName(),
-                'service_order_id' => $result['service_order_id'],
-                'service_order_code' => $result['service_order_code'],
+                'service_order_id' => (int) $order->getId(),
+                'service_order_code' => $order->getCode(),
+                'batch_names' => $result['batch_names'],
                 'females_count' => $result['females_count'],
                 'warnings' => $result['warnings'],
             ],
