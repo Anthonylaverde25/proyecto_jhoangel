@@ -103,6 +103,7 @@ final class RegisterServiceOrdersUseCase
                 'approved_at'           => now(),
                 'executed_at'           => now(),
                 'observations'          => $dto->observations,
+                'is_unplanned'          => $dto->unplanned,
             ],
             $lot['female_caravan_ids'],
             array_map(fn ($bull) => [
@@ -115,8 +116,10 @@ final class RegisterServiceOrdersUseCase
             'Orden registrada después del hecho'
         );
 
-        foreach ($lot['bulls'] as $bull) {
-            $this->bullStays->record($dto->companyId, $lot['batch_id'], $code, $bull);
+        if (!$dto->bullsStayInTheirBatch) {
+            foreach ($lot['bulls'] as $bull) {
+                $this->bullStays->record($dto->companyId, $lot['batch_id'], $code, $bull);
+            }
         }
 
         return $orderId;
@@ -192,7 +195,7 @@ final class RegisterServiceOrdersUseCase
             }
         }
 
-        $pregnant = $this->orders->findFemalesWithCurrentGestation($femaleIds, $dto->companyId);
+        $pregnant = $this->orders->findFemalesWithCurrentGestation(array_values(array_diff($femaleIds, $dto->pregnantFemaleIds)), $dto->companyId);
         if ($pregnant !== []) {
             $errors->add("{$key}.females", 'Tienen una preñez vigente: ' . implode(', ', $pregnant) . '.');
         }

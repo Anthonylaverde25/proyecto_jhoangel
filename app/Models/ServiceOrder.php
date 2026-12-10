@@ -26,6 +26,7 @@ class ServiceOrder extends Model
         'code',
         'status',
         'kind',
+        'is_unplanned',
         'requested_by_user_id',
         'employee_id',
         'completed_by_employee_id',
@@ -54,6 +55,7 @@ class ServiceOrder extends Model
      * @var array<string, string>
      */
     protected $casts = [
+        'is_unplanned' => 'boolean',
         'company_id' => 'integer',
         'batch_id' => 'integer',
         'planned_paddock_id' => 'integer',

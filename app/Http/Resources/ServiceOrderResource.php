@@ -29,6 +29,7 @@ class ServiceOrderResource extends JsonResource
             'code'                 => $this->resource->getCode(),
             'status'               => $this->resource->getStatus()->value,
             'kind'                 => $this->resource->getKind()->value,
+            'is_unplanned'         => $this->resource->isUnplanned(),
             'requested_by_user_id' => $this->resource->getRequestedByUserId(),
             'assignee'             => $this->resource->getEmployeeId() !== null ? [
                 'id'   => $this->resource->getEmployeeId(),

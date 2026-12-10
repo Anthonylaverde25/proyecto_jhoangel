@@ -248,6 +248,19 @@ final class ServiceOrderEntity
         return $this->kind === ServiceOrderKind::REGISTERED;
     }
 
+    /** A registered order created from an unplanned crossing or a conception outside its service (P13/P16). */
+    private bool $unplanned = false;
+
+    public function markUnplanned(): void
+    {
+        $this->unplanned = true;
+    }
+
+    public function isUnplanned(): bool
+    {
+        return $this->unplanned;
+    }
+
     public function isInsemination(): bool
     {
         return $this->serviceMethod === ServiceMethod::AI;

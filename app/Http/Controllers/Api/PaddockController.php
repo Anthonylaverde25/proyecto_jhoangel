@@ -16,6 +16,7 @@ use App\Core\ValueObjects\PaddockBatch;
 use App\Core\ValueObjects\PaddockMovePreview;
 use App\Core\ValueObjects\PaddockOccupancy;
 use App\Http\Controllers\Api\Concerns\ResolvesActiveCompany;
+use App\Application\UseCases\ServiceIncidents\ListServiceIncidentsUseCase;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Paddocks\MoveBatchToPaddockRequest;
 use App\Http\Requests\Paddocks\PaddockMovementForecastRequest;
@@ -88,12 +89,23 @@ class PaddockController extends Controller
         return response()->json((new PaddockResource($paddock))->toArray($request));
     }
 
-    public function occupancy(Request $request): JsonResponse
+    public function occupancy(Request $request, ListServiceIncidentsUseCase $incidents): JsonResponse
     {
         $result = ($this->paddocks->occupancy)($this->activeCompanyId());
 
+        // Open crossings (P13/P16) are shown on the paddock where they happened.
+        $byPaddock = [];
+        foreach ($incidents($this->activeCompanyId(), null, true) as $incident) {
+            if ($incident['paddock'] !== null) {
+                $byPaddock[$incident['paddock']['id']][] = array_intersect_key($incident, array_flip(['id', 'type', 'type_label', 'detail', 'actions', 'created_at']));
+            }
+        }
+
         return response()->json([
-            'paddocks' => array_map(fn (PaddockOccupancy $o) => (new PaddockOccupancyResource($o))->toArray($request), $result['paddocks']),
+            'paddocks' => array_map(
+                fn (PaddockOccupancy $o) => (new PaddockOccupancyResource($o))->toArray($request) + ['open_incidents' => $byPaddock[$o->paddock->id] ?? []],
+                $result['paddocks']
+            ),
             'without_paddock' => array_map(fn (PaddockBatch $b) => ['id' => $b->id, 'name' => $b->name, 'type_code' => $b->typeCode, 'heads' => $b->heads], $result['without_paddock']),
         ]);
     }

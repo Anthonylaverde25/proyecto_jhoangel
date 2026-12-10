@@ -15,10 +15,7 @@ use App\Core\Interfaces\IPaddockRepository;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
-use App\Core\Interfaces\IServicePlaceReader;
 use App\Core\Services\PaddockOccupancyPolicy;
-use App\Core\Services\ServiceStartPolicy;
-use App\Core\ValueObjects\Place\PlaceBatch;
 use App\Core\ValueObjects\Place\PlaceDecision;
 use App\Core\ValueObjects\Place\PlaceGroup;
 use App\Core\ValueObjects\Place\PlaceSnapshot;
@@ -37,14 +34,13 @@ final class ServicePlaceReview
     public function __construct(
         private readonly IPaddockRepository $paddocks,
         private readonly IServiceOrderPlaceRepository $places,
-        private readonly IServicePlaceReader $reader,
         private readonly IBatchRepository $batches,
         private readonly IServiceOrderRepository $orders,
         private readonly IServiceOrderIncidentRepository $incidents,
-        private readonly ServiceStartPolicy $startPolicy,
         private readonly PaddockOccupancyPolicy $policy,
         private readonly CaravanBatchRelocation $relocation,
         private readonly MoveBatchToPaddockUseCase $moveBatch,
+        private readonly PlaceBatchReader $placeBatches,
     ) {
     }
 
@@ -240,38 +236,9 @@ final class ServicePlaceReview
             $otherOrderCode = $this->orders->findById($other, $companyId)?->getCode() ?? "#{$other}";
         }
 
-        $animals = $this->reader->animalsOf($batchIds, $companyId);
-        $batches = [];
-        foreach ($batchIds as $batchId) {
-            $batches[] = $this->batch($batchId, in_array($batchId, $servedBatchIds, true), $animals[$batchId] ?? [], $companyId, $orderId);
-        }
+        $batches = $this->placeBatches->read($batchIds, $servedBatchIds, $companyId, $orderId);
 
         return new PlaceSnapshot($paddockId, $paddock?->name, $otherOrderCode, $date, $batches, array_values(array_map('intval', $bullIds)));
-    }
-
-    /** @param list<\App\Core\ValueObjects\Place\PlaceAnimal> $animals */
-    private function batch(int $batchId, bool $served, array $animals, int $companyId, ?int $orderId): PlaceBatch
-    {
-        $entity = $this->batches->findById($batchId)
-            ?? throw ServiceOrderDomainException::domainError("El lote con ID {$batchId} no existe.");
-
-        $canBeServed = true;
-        try {
-            $this->startPolicy->assertBatchCanStartService($entity, $this->orders->findUnclosedOrderOnBatch($batchId, $orderId));
-        } catch (ServiceOrderDomainException) {
-            $canBeServed = false;
-        }
-
-        return new PlaceBatch(
-            id: $batchId,
-            name: $entity->getName(),
-            served: $served,
-            quarantine: $this->paddocks->findBatch($batchId, $companyId)?->isQuarantine() ?? false,
-            breedingBatch: $entity->isOwn() && $entity->isCria(),
-            canBeServed: $canBeServed,
-            activityName: $entity->getActivityName(),
-            animals: $animals,
-        );
     }
 
     private function paddockOf(ServicePlaceChoice $choice, int $mainBatchId, int $companyId): ?int

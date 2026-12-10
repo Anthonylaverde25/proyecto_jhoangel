@@ -8,7 +8,10 @@ use App\Core\Enums\PaddockStaySource;
 use App\Core\Enums\ServiceExposureExitReason;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
+use App\Core\Enums\ServiceOrderIncidentType;
 use App\Core\Interfaces\IPaddockRepository;
+use App\Core\Interfaces\IServiceOrderIncidentRepository;
+use App\Core\Services\PaddockOccupancyPolicy;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 
@@ -29,6 +32,10 @@ final class ServiceOrderPaddockFollower
         private readonly IServiceOrderRepository $orders,
         private readonly IPaddockRepository $paddocks,
         private readonly ServiceExposureSynchronizer $synchronizer,
+        private readonly IServiceOrderIncidentRepository $incidents,
+        private readonly PlaceBatchReader $placeBatches,
+        private readonly PaddockOccupancyPolicy $policy,
+        private readonly UnplannedCrossingDetector $crossings,
     ) {
     }
 
@@ -55,6 +62,9 @@ final class ServiceOrderPaddockFollower
 
         $orderHere = $this->places->orderInPaddock($toPaddockId, $companyId);
         if ($orderHere === null) {
+            // No service here: bulls without an order and females together is a crossing (P13/P16).
+            $this->crossings->check($toPaddockId, $date, $companyId, $userId);
+
             return;
         }
 
@@ -66,7 +76,7 @@ final class ServiceOrderPaddockFollower
             }
         }
         foreach (array_values(array_unique($candidates)) as $batchId) {
-            $this->join($orderHere, $batchId, $date, $companyId);
+            $this->join($orderHere, $batchId, $date, $companyId, $userId);
         }
     }
 
@@ -120,7 +130,7 @@ final class ServiceOrderPaddockFollower
         $this->orders->closeExposuresOfBatch($orderId, $batchId, $date, ServiceExposureExitReason::LEFT_PADDOCK);
     }
 
-    private function join(int $orderId, int $batchId, string $date, int $companyId): void
+    private function join(int $orderId, int $batchId, string $date, int $companyId, ?int $userId): void
     {
         // Already served (by this order or another one): nothing joins twice (P13 is 2.6).
         if ($this->places->runningOrderServing($batchId, $companyId) !== null) {
@@ -137,9 +147,50 @@ final class ServiceOrderPaddockFollower
         }
 
         $this->places->serveBatch($orderId, $companyId, $batchId, $date, true);
-        foreach ($this->places->femaleIdsInBatch($batchId, $companyId) as $femaleId) {
+        $femaleIds = $this->places->femaleIdsInBatch($batchId, $companyId);
+        foreach ($femaleIds as $femaleId) {
             $this->synchronizer->onMovement($femaleId, null, $batchId, $date, 'TRANSFER');
         }
+
+        if ($femaleIds !== []) {
+            $this->reportJoined($order->getCode(), $orderId, $batchId, $date, $companyId, $userId);
+        }
+    }
+
+    /**
+     * P6: the batch joined without being planned. P12 after the start: if it brought females that
+     * should not be with the bulls, they stay exposed (it already happened) and are reported to be
+     * set aside.
+     */
+    private function reportJoined(string $code, int $orderId, int $batchId, string $date, int $companyId, ?int $userId): void
+    {
+        $batch = $this->placeBatches->read([$batchId], [$batchId], $companyId, $orderId)[0];
+        $day = date('d/m/Y', (int) strtotime($date));
+
+        $this->incidents->raise(
+            $companyId,
+            $orderId,
+            null,
+            ServiceOrderIncidentType::BATCH_JOINED_SERVICE,
+            "{$batch->name} se sumó al servicio {$code} el {$day} sin estar planificado.",
+            ['batch_id' => $batchId, 'date' => $date],
+            $userId
+        );
+
+        $unfit = $this->policy->unfitFemales($batch);
+        if ($unfit === []) {
+            return;
+        }
+        $tags = implode(', ', array_map(static fn (array $f): string => "{$f['tag']} ({$f['reason']})", $unfit));
+        $this->incidents->raise(
+            $companyId,
+            $orderId,
+            null,
+            ServiceOrderIncidentType::UNFIT_JOINED_SERVICE,
+            "Con {$batch->name} llegaron al servicio {$code} el {$day} hembras que no deberían estar con los toros: {$tags}.",
+            ['batch_id' => $batchId, 'date' => $date, 'caravan_ids' => array_column($unfit, 'id'), 'caravans' => $unfit],
+            $userId
+        );
     }
 
     /** @param list<int> $batchIds @return list<int> */

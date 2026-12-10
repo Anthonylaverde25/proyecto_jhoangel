@@ -63,6 +63,63 @@ final class PaddockOccupancyPolicy
     }
 
     /**
+     * Females of the batch that should not be with the bulls, each with why (P12). Pregnant females
+     * and calves at foot are never in the list.
+     *
+     * @return list<array{id: int, tag: string, reason: string}>
+     */
+    public function unfitFemales(PlaceBatch $batch): array
+    {
+        $unfit = [];
+        foreach ($batch->animals as $animal) {
+            if (!$animal->female || $animal->pregnant) {
+                continue;
+            }
+            $reason = $this->unfitReason($animal, $batch);
+            if (is_string($reason)) {
+                $unfit[] = ['id' => $animal->id, 'tag' => $animal->tag, 'reason' => $reason];
+            }
+        }
+
+        return $unfit;
+    }
+
+    /**
+     * Females a bull could get pregnant on the day: not pregnant, of breeding age or already weaned.
+     *
+     * @return list<array{id: int, tag: string}>
+     */
+    public function exposableFemales(PlaceBatch $batch): array
+    {
+        $females = [];
+        foreach ($batch->animals as $animal) {
+            if ($animal->female && !$animal->pregnant && $this->unfitReason($animal, $batch) !== false) {
+                $females[] = ['id' => $animal->id, 'tag' => $animal->tag];
+            }
+        }
+
+        return $females;
+    }
+
+    /**
+     * Entire males of the batch in their fertile period on the date, other than the given bulls.
+     *
+     * @param list<int> $exceptIds
+     * @return list<array{id: int, tag: string}>
+     */
+    public function fertileMales(PlaceBatch $batch, string $date, array $exceptIds = []): array
+    {
+        $males = [];
+        foreach ($batch->animals as $animal) {
+            if (!$animal->female && !in_array($animal->id, $exceptIds, true) && $animal->sire !== null && $this->fertileOn($animal->sire, $date)) {
+                $males[] = ['id' => $animal->id, 'tag' => $animal->tag];
+            }
+        }
+
+        return $males;
+    }
+
+    /**
      * What is still open for the start: a message per group key, empty when it can go ahead.
      *
      * @param list<PlaceGroup> $groups

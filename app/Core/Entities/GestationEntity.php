@@ -228,6 +228,18 @@ class GestationEntity
         return null;
     }
 
+    /**
+     * The pregnancy is explained by another service (registered afterwards, P16): it moves to that
+     * order and its candidate sires are that order's bulls, confirmed only when there is one.
+     *
+     * @param list<SireEntry> $sires
+     */
+    public function reassignToService(int $serviceOrderId, array $sires): void
+    {
+        $this->serviceOrderId = $serviceOrderId;
+        $this->sires = $sires;
+    }
+
     public function addSire(SireEntry $sire): void
     {
         $this->sires[] = $sire;

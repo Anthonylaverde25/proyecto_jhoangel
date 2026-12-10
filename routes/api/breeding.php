@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\PaternityController;
 use App\Http\Controllers\Api\ProcessDest01Controller;
 use App\Http\Controllers\Api\ProcessLser01Controller;
 use App\Http\Controllers\Api\ProcessPar01Controller;
+use App\Http\Controllers\Api\ServiceIncidentController;
 use App\Http\Controllers\Api\ServiceOrderAiController;
 use App\Http\Controllers\Api\ServiceOrderController;
 use App\Http\Controllers\Api\ServiceOrderInseminationController;
@@ -56,6 +57,7 @@ Route::middleware('permission:breeding.services.view,breeding.diagnosis.view,her
 });
 
 Route::middleware('permission:breeding.services.view')->group(function (): void {
+    Route::get('/service-incidents', [ServiceIncidentController::class, 'index']);
     Route::get('/service-orders/{id}/bull-replacements', [ServiceOrderController::class, 'getBullReplacements'])->whereNumber('id');
     Route::get('/service-orders/{id}/bull-history', [ServiceOrderController::class, 'bullHistory'])->whereNumber('id');
     Route::get('/service-orders/{id}/bull-origins', [ServiceOrderController::class, 'bullOrigins'])->whereNumber('id');
@@ -67,6 +69,10 @@ Route::middleware('permission:breeding.services.write')->group(function (): void
     // How a service order comes to exist: started or planned over its batches, or registered afterwards.
     Route::post('/service-orders/issue', [ServiceOrderIssuanceController::class, 'issue']);
     Route::post('/service-orders/register', [ServiceOrderIssuanceController::class, 'register']);
+    // Potreros 2.6: incidents without an order (P13/P16) and the incident actions.
+    Route::post('/service-incidents/{id}/resolve', [ServiceIncidentController::class, 'resolve'])->whereNumber('id');
+    Route::post('/service-incidents/{id}/register-service', [ServiceIncidentController::class, 'registerService'])->whereNumber('id');
+    Route::post('/service-orders/{id}/incidents/{incidentId}/set-aside', [ServiceIncidentController::class, 'setAside'])->whereNumber(['id', 'incidentId']);
     Route::post('/service-orders/{id}/start', [ServiceOrderIssuanceController::class, 'startPlanned'])->whereNumber('id');
     Route::patch('/service-orders/{id}/planned', [ServiceOrderIssuanceController::class, 'updatePlanned'])->whereNumber('id');
     Route::post('/service-orders', [ServiceOrderController::class, 'store']);

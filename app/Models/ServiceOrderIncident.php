@@ -20,6 +20,7 @@ class ServiceOrderIncident extends Model
     protected $fillable = [
         'company_id',
         'service_order_id',
+        'paddock_id',
         'female_caravan_id',
         'type',
         'detail',
@@ -34,6 +35,7 @@ class ServiceOrderIncident extends Model
     protected $casts = [
         'company_id' => 'integer',
         'service_order_id' => 'integer',
+        'paddock_id' => 'integer',
         'female_caravan_id' => 'integer',
         'metadata' => 'array',
         'resolved_by_user_id' => 'integer',
@@ -44,6 +46,11 @@ class ServiceOrderIncident extends Model
     public function serviceOrder(): BelongsTo
     {
         return $this->belongsTo(ServiceOrder::class);
+    }
+
+    public function paddock(): BelongsTo
+    {
+        return $this->belongsTo(Paddock::class);
     }
 
     public function femaleCaravan(): BelongsTo

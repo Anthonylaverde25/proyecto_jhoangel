@@ -184,6 +184,10 @@ class ServiceOrderMapper
             notifiedAt: $model->notified_at
         );
 
+        if ((bool) ($model->is_unplanned ?? false)) {
+            $entity->markUnplanned();
+        }
+
         if ($model->relationLoaded('servedBatches')) {
             $day = static fn ($value): ?string => $value !== null ? substr((string) ($value instanceof \DateTimeInterface ? $value->format('Y-m-d') : $value), 0, 10) : null;
             $entity->attachServedBatches($model->servedBatches->map(static fn ($row): array => [

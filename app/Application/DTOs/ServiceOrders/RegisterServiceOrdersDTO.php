@@ -19,7 +19,13 @@ final readonly class RegisterServiceOrdersDTO
         public ?string $observations,
         public array $lots,
         public ?int $employeeId = null,
-        public ?int $completedByEmployeeId = null
+        public ?int $completedByEmployeeId = null,
+        /** Registered from an unplanned crossing or to explain a conception outside its service (P13/P16). */
+        public bool $unplanned = false,
+        /** The bulls never left their own batch (Torada, Fase 2): no stay is written into the served batch. */
+        public bool $bullsStayInTheirBatch = false,
+        /** Females whose current pregnancy is the one this service explains: not refused for being pregnant. */
+        public array $pregnantFemaleIds = []
     ) {
     }
 
