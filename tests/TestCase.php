@@ -29,6 +29,16 @@ abstract class TestCase extends BaseTestCase
         });
     }
 
+    /**
+     * The base seed grazes its batches in its own paddocks. A test that builds its own field starts
+     * without them, so its paddock names and counts are the only ones there.
+     */
+    protected function withoutSeededPaddocks(): void
+    {
+        \Illuminate\Support\Facades\DB::table('batch_paddock_stays')->delete();
+        \Illuminate\Support\Facades\DB::table('paddocks')->delete();
+    }
+
     protected function tearDown(): void
     {
         $this->removeCreatedTenants();

@@ -14,6 +14,8 @@ use App\Models\VeterinaryDiagnosis;
  */
 class BullClinicalHistoryActiveDiagnosesTest extends VeterinaryTestCase
 {
+    protected bool $seedsSanitaryExamples = true;
+
     public function test_a_bull_with_a_confirmed_positive_reports_one_active_diagnosis(): void
     {
         $diagnosis = VeterinaryDiagnosis::withoutGlobalScopes()

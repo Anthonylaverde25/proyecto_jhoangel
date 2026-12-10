@@ -9,12 +9,16 @@ use App\Models\Caravan;
 use App\Models\Company;
 use App\Models\Tenant;
 use Illuminate\Support\Facades\Artisan;
+use Database\Seeders\EntryOrderSampleSheetSeeder;
+use Database\Seeders\RodeoDemoSeeder;
+use Database\Seeders\SanitaryBullsScenarioSeeder;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * A new tenant starts with a clean rodeo: the figures on its screens come from its animals, and the
- * test scenarios stay out of it until someone asks for them.
+ * A new tenant starts with a small, clean rodeo in its paddocks: the figures on its screens come from
+ * its animals, no order is running, and the test scenarios (the ING-03 sample orders among them) stay
+ * out of it until someone asks for them.
  */
 class TenantSeedTest extends TestCase
 {
@@ -58,6 +62,8 @@ class TenantSeedTest extends TestCase
 
     public function test_the_order_of_the_sample_ing03_sheet_waits_to_be_identified(): void
     {
+        $this->seed(EntryOrderSampleSheetSeeder::class);
+
         $order = DB::table('entry_orders')->where('company_id', $this->companyId)->where('code', 'EN-20260928-0019')->first();
 
         $this->assertNotNull($order);
@@ -78,6 +84,8 @@ class TenantSeedTest extends TestCase
 
     public function test_the_order_of_the_sample_ing03_reception_waits_in_transit(): void
     {
+        $this->seed(EntryOrderSampleSheetSeeder::class);
+
         $order = DB::table('entry_orders')->where('company_id', $this->companyId)->where('code', 'EN-20260928-0020')->first();
 
         $this->assertNotNull($order);
@@ -94,6 +102,8 @@ class TenantSeedTest extends TestCase
 
     public function test_the_order_of_the_sample_ing03_reception_by_sex_waits_in_transit(): void
     {
+        $this->seed(EntryOrderSampleSheetSeeder::class);
+
         $order = DB::table('entry_orders')->where('company_id', $this->companyId)->where('code', 'EN-20260928-0021')->first();
 
         $this->assertNotNull($order);
@@ -111,6 +121,8 @@ class TenantSeedTest extends TestCase
 
     public function test_the_orders_of_the_sample_ing03_receptions_by_breed_name_it_by_code_and_in_words(): void
     {
+        $this->seed(EntryOrderSampleSheetSeeder::class);
+
         foreach (['EN-20260928-0022' => ['DTE-TEST-ING-019', 'CODE'], 'EN-20260928-0023' => ['DTE-TEST-ING-020', 'WRITTEN']] as $code => [$dteNumber, $reference]) {
             $order = DB::table('entry_orders')->where('company_id', $this->companyId)->where('code', $code)->first();
 
@@ -130,6 +142,8 @@ class TenantSeedTest extends TestCase
 
     public function test_the_samples_of_tanda_1_wait_in_transit_with_their_sheet(): void
     {
+        $this->seed(EntryOrderSampleSheetSeeder::class);
+
         $expected = [
             'EN-20260928-0024' => [10, 10, 2],
             'EN-20260928-0025' => [10, 10, 2],
@@ -161,48 +175,76 @@ class TenantSeedTest extends TestCase
         $this->assertSame('2026-10-03', substr((string) $mixed->heads_received_at, 0, 10));
     }
 
-    public function test_the_company_starts_with_ten_active_batches_all_with_animals(): void
+    public function test_the_company_starts_with_five_batches_all_with_animals(): void
     {
         $batches = $this->ownBatches();
 
-        $this->assertCount(10, $batches);
-        $this->assertSame(10, $batches->where('is_active', true)->count());
+        $this->assertEqualsCanonicalizing(
+            [RodeoDemoSeeder::BATCH_COWS, RodeoDemoSeeder::BATCH_HEIFERS, RodeoDemoSeeder::BATCH_RECRIA, RodeoDemoSeeder::BATCH_BULLS, RodeoDemoSeeder::BATCH_FATTENING],
+            $batches->pluck('name')->all()
+        );
+        $this->assertSame(5, $batches->where('is_active', true)->count());
 
         foreach ($batches as $batch) {
             $this->assertGreaterThan(0, DB::table('caravans')->where('batch_id', $batch->id)->count(), "{$batch->name} está vacío");
         }
 
+        $this->assertSame(81, DB::table('caravans')->where('company_id', $this->companyId)->count());
         $this->assertSame(0, DB::table('caravans')->where('company_id', $this->companyId)->whereNull('batch_id')->count());
     }
 
-    public function test_two_batches_are_under_a_natural_service_with_fit_bulls_among_their_cows(): void
+    public function test_every_batch_grazes_its_paddock_and_the_este_rests(): void
     {
-        $orders = DB::table('service_orders')->where('company_id', $this->companyId)->get();
+        $this->assertSame(array_keys(RodeoDemoSeeder::PADDOCKS), DB::table('paddocks')->where('company_id', $this->companyId)->orderBy('id')->pluck('name')->all());
 
-        $this->assertCount(2, $orders);
+        $openStays = DB::table('batch_paddock_stays')
+            ->join('batches', 'batches.id', '=', 'batch_paddock_stays.batch_id')
+            ->join('paddocks', 'paddocks.id', '=', 'batch_paddock_stays.paddock_id')
+            ->where('batches.company_id', $this->companyId)
+            ->whereNull('batch_paddock_stays.left_on')
+            ->selectRaw('batches.name as batch_name, paddocks.name as paddock_name')
+            ->pluck('paddock_name', 'batch_name')
+            ->all();
 
-        foreach ($orders as $order) {
-            $this->assertSame('APPROVED', $order->status);
-            $this->assertSame('NATURAL', $order->service_method);
+        $this->assertEquals([
+            RodeoDemoSeeder::BATCH_COWS => 'Potrero Norte',
+            RodeoDemoSeeder::BATCH_HEIFERS => 'Potrero Norte',
+            RodeoDemoSeeder::BATCH_RECRIA => 'Potrero Sur',
+            RodeoDemoSeeder::BATCH_BULLS => 'Corral de toros',
+            RodeoDemoSeeder::BATCH_FATTENING => 'Corral de engorde',
+        ], $openStays);
 
-            $batchId = DB::table('service_order_batches')->where('service_order_id', $order->id)->orderBy('id')->value('batch_id');
-            $cows = DB::table('caravans')->where('batch_id', $batchId)->where('sex', 'H')->count();
-            $this->assertSame($cows, DB::table('service_order_females')->where('service_order_id', $order->id)->count());
+        $este = DB::table('paddocks')->where('company_id', $this->companyId)->where('name', 'Potrero Este')->value('id');
+        $this->assertSame(0, DB::table('batch_paddock_stays')->where('paddock_id', $este)->whereNull('left_on')->count());
+        $this->assertSame(1, DB::table('batch_paddock_stays')->where('paddock_id', $este)->whereNotNull('left_on')->count());
+    }
 
-            $bulls = DB::table('service_order_males')->where('service_order_id', $order->id)->pluck('male_caravan_id');
-            $this->assertCount(2, $bulls);
-            $this->assertSame(2, DB::table('caravans')->where('batch_id', $batchId)->whereIn('id', $bulls)->count());
-            foreach (Caravan::withoutGlobalScopes()->whereIn('id', $bulls)->with('bullHealthEvaluation')->get() as $bull) {
-                $this->assertSame('APT', $bull->bullHealthEvaluation?->status);
-            }
+    public function test_no_order_is_running(): void
+    {
+        foreach (['service_orders', 'entry_orders', 'weaning_orders', 'birth_orders'] as $table) {
+            $this->assertSame(0, DB::table($table)->count(), $table);
         }
+    }
+
+    public function test_the_torada_holds_four_fit_bulls_and_one_never_evaluated(): void
+    {
+        $toradaId = DB::table('batches')->where('company_id', $this->companyId)->where('name', RodeoDemoSeeder::BATCH_BULLS)->value('id');
+        $bulls = Caravan::withoutGlobalScopes()->where('batch_id', $toradaId)->with('bullHealthEvaluation')->get();
+
+        $this->assertCount(5, $bulls);
+        $fit = $bulls->filter(fn (Caravan $bull): bool => $bull->bullHealthEvaluation?->status === 'APT');
+        $this->assertEqualsCanonicalizing(RodeoDemoSeeder::BULL_TAGS, $fit->pluck('identification')->all());
+        $unevaluated = $bulls->reject(fn (Caravan $bull): bool => in_array($bull->identification, RodeoDemoSeeder::BULL_TAGS, true));
+        $this->assertCount(1, $unevaluated);
+        // The aptitude engine leaves it pending: no examination and no laboratory row of its own.
+        $this->assertNotSame('APT', $unevaluated->first()->bullHealthEvaluation?->status);
+        $this->assertSame(0, DB::table('bull_lab_samples')->where('caravan_id', $unevaluated->first()->id)->count());
     }
 
     public function test_every_animal_has_its_category_and_a_current_weight(): void
     {
         $animals = DB::table('caravans')->where('company_id', $this->companyId);
 
-        $this->assertGreaterThan(200, (clone $animals)->count());
         $this->assertSame(0, (clone $animals)->whereNull('category_id')->count());
         $this->assertSame(0, (clone $animals)->whereNull('breed_id')->count());
         $this->assertSame(
@@ -218,16 +260,7 @@ class TenantSeedTest extends TestCase
             $weights = DB::table('caravans')
                 ->join('caravan_weights', 'caravan_weights.caravan_id', '=', 'caravans.id')
                 ->where('caravans.batch_id', $batch->id)
-                ->where('caravan_weights.current', true)
-                // The weights describe the herd: a bull of a running service is stock, but passing through.
-                ->whereNotExists(fn ($stay) => $stay->selectRaw('1')
-                    ->from('service_order_males')
-                    ->join('service_orders', 'service_orders.id', '=', 'service_order_males.service_order_id')
-                    ->join('service_order_batches', 'service_order_batches.service_order_id', '=', 'service_orders.id')
-                    ->whereColumn('service_order_males.male_caravan_id', 'caravans.id')
-                    ->whereColumn('service_order_batches.batch_id', 'caravans.batch_id')
-                    ->where('service_order_males.status', 'ACTIVE')
-                    ->where('service_orders.status', 'APPROVED'));
+                ->where('caravan_weights.current', true);
 
             $this->assertSame(DB::table('caravans')->where('batch_id', $batch->id)->count(), (int) $batch->caravans_count, $batch->name);
             $this->assertSame((clone $weights)->count(), (int) $batch->weighed_count, $batch->name);
@@ -238,20 +271,43 @@ class TenantSeedTest extends TestCase
 
     public function test_the_calves_at_foot_are_tied_to_their_mothers(): void
     {
-        $batchId = DB::table('batches')->where('name', 'Vacas con Cría al Pie')->value('id');
+        $batchId = DB::table('batches')->where('company_id', $this->companyId)->where('name', RodeoDemoSeeder::BATCH_COWS)->value('id');
 
-        $this->assertSame(14, (int) Batch::withNursingCalves()->find($batchId)->nursing_count);
-        $this->assertSame(14, DB::table('caravan_lineage')->where('is_nursing', true)->whereNotNull('mother_id')->count());
+        $this->assertSame(RodeoDemoSeeder::COWS_WITH_CALF, (int) Batch::withNursingCalves()->find($batchId)->nursing_count);
+        $this->assertSame(RodeoDemoSeeder::COWS_WITH_CALF, DB::table('caravan_lineage')->where('is_nursing', true)->whereNotNull('mother_id')->count());
+    }
+
+    public function test_the_second_company_works_with_a_single_paddock(): void
+    {
+        $companyId = (int) Company::query()->where('name', 'Hacienda Secundaria')->value('id');
+
+        $this->assertSame(['Potrero Único'], DB::table('paddocks')->where('company_id', $companyId)->pluck('name')->all());
+        $this->assertEqualsCanonicalizing(['Vientres', 'Recría', 'Toros'], DB::table('batches')->where('company_id', $companyId)->pluck('name')->all());
+        $this->assertSame(20, DB::table('caravans')->where('company_id', $companyId)->count());
+
+        $inPaddock = DB::table('batch_paddock_stays')
+            ->join('batches', 'batches.id', '=', 'batch_paddock_stays.batch_id')
+            ->where('batches.company_id', $companyId)
+            ->whereNull('batch_paddock_stays.left_on')
+            ->pluck('batches.name')
+            ->all();
+        $this->assertEqualsCanonicalizing(['Vientres', 'Recría'], $inPaddock);
     }
 
     public function test_the_test_scenarios_can_still_be_seeded_on_top(): void
     {
         $this->seed(\Database\Seeders\TestScenariosSeeder::class);
 
-        foreach (['LOTE TEST CRIA', 'Lote Testing Parición', 'Srv Rodeo en Servicio', 'Prueba Castración'] as $scenario) {
+        foreach (['LOTE TEST CRIA', 'Lote Testing Parición', 'Srv Rodeo en Servicio', 'Prueba Castración', SanitaryBullsScenarioSeeder::BATCH_NAME, 'Lote Testing Trazabilidad Genética'] as $scenario) {
             $this->assertTrue(DB::table('batches')->where('name', $scenario)->exists(), "Falta {$scenario}");
         }
-        $this->assertTrue(DB::table('caravans')->where('identification', 'DST-T-01')->exists());
-        $this->assertTrue(DB::table('caravans')->where('identification', 'PAR-V-01')->exists());
+        foreach (['DST-T-01', 'PAR-V-01', 'TR-030', SanitaryBullsScenarioSeeder::ACT_BULL_PREFIX . '01'] as $tag) {
+            $this->assertTrue(DB::table('caravans')->where('identification', $tag)->exists(), "Falta {$tag}");
+        }
+        $this->assertTrue(DB::table('entry_orders')->where('code', 'EN-20260928-0019')->exists());
+
+        // The Torada of the base keeps its bulls.
+        $toradaId = DB::table('batches')->where('company_id', $this->companyId)->where('name', RodeoDemoSeeder::BATCH_BULLS)->value('id');
+        $this->assertSame(5, DB::table('caravans')->where('batch_id', $toradaId)->count());
     }
 }

@@ -32,14 +32,14 @@ final class MortalityTestSeeder extends Seeder
 {
     /** tag, batch, category, sex, birth date, death date, cause code, observation */
     private const DEATHS = [
-        ['MORT-T01', 'Vacas con Cría al Pie', 'TERNERO', 'M', '2026-08-10', '2026-09-12', 'DIARRHEA', 'Deshidratado en la recorrida.'],
-        ['MORT-T02', 'Vacas con Cría al Pie', 'TERNERO', 'H', '2026-08-20', '2026-10-03', 'DIARRHEA', null],
-        ['MORT-T03', 'Vacas con Cría al Pie', 'TERNERO', 'M', '2026-08-25', '2026-11-08', 'PNEUMONIA', 'Después de la helada.'],
-        ['MORT-T04', 'Destete Otoño 2026', 'TERNERO', 'M', '2025-11-01', '2026-06-20', 'PNEUMONIA', null],
-        ['MORT-V01', 'Rodeo Cría Norte', 'VACA', 'H', null, '2026-10-20', 'CALVING_COMPLICATION', 'Distocia, ternero grande.'],
-        ['MORT-V02', 'Rodeo Cría Sur', 'VACA', 'H', null, '2026-04-02', 'BLOAT', null],
-        ['MORT-V03', 'Rodeo Cría Norte', 'VACA', 'H', null, '2026-01-15', 'ACCIDENT', 'Enganchada en el alambrado.'],
-        ['MORT-N01', 'Destete Otoño 2026', 'NOVILLITO', 'M', null, '2025-11-30', 'PREDATOR', null],
+        ['MORT-T01', RodeoDemoSeeder::BATCH_COWS, 'TERNERO', 'M', '2026-08-10', '2026-09-12', 'DIARRHEA', 'Deshidratado en la recorrida.'],
+        ['MORT-T02', RodeoDemoSeeder::BATCH_COWS, 'TERNERO', 'H', '2026-08-20', '2026-10-03', 'DIARRHEA', null],
+        ['MORT-T03', RodeoDemoSeeder::BATCH_COWS, 'TERNERO', 'M', '2026-08-25', '2026-11-08', 'PNEUMONIA', 'Después de la helada.'],
+        ['MORT-T04', RodeoDemoSeeder::BATCH_RECRIA, 'TERNERO', 'M', '2025-11-01', '2026-06-20', 'PNEUMONIA', null],
+        ['MORT-V01', RodeoDemoSeeder::BATCH_COWS, 'VACA', 'H', null, '2026-10-20', 'CALVING_COMPLICATION', 'Distocia, ternero grande.'],
+        ['MORT-V02', RodeoDemoSeeder::BATCH_COWS, 'VACA', 'H', null, '2026-04-02', 'BLOAT', null],
+        ['MORT-V03', RodeoDemoSeeder::BATCH_COWS, 'VACA', 'H', null, '2026-01-15', 'ACCIDENT', 'Enganchada en el alambrado.'],
+        ['MORT-N01', RodeoDemoSeeder::BATCH_RECRIA, 'NOVILLITO', 'M', null, '2025-11-30', 'PREDATOR', null],
     ];
 
     public function run(): void

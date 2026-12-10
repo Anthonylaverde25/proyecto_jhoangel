@@ -42,11 +42,17 @@ class TenantDatabaseSeeder extends Seeder
             WeighingTypeSeeder::class,
             WorkTemplateSeeder::class,
             BatchTypeSeeder::class,
+            // The second company: a small field with a single paddock.
             SecondaryCompanyLivestockSeeder::class,
             PathogenSeeder::class,
-            BullHealthSeeder::class,
-            // The rodeo: 10 active batches, every animal with its category and its weights. It needs
-            // the bulls above, and the stock examples below hang from its batches.
+        ]);
+
+        // Only the four fit bulls of the Torada; the other sanitary examples are a test scenario.
+        $this->callWith(BullHealthSeeder::class, ['tags' => RodeoDemoSeeder::BULL_TAGS]);
+
+        $this->call([
+            // The rodeo: 5 batches in 5 paddocks, every animal with its category and its weights.
+            // It needs the bulls above, and the stock examples below hang from its batches.
             RodeoDemoSeeder::class,
             // Base units and categories for every company (the company observer does not run here),
             // then the catalog that backs the B1 screens: it needs the providers seeded above.
@@ -69,16 +75,10 @@ class TenantDatabaseSeeder extends Seeder
             // links, and a final aptitude recomputation under the venereal rule (ADR-4).
             VeterinaryCatalogSeeder::class,
             DiagnosticProtocolSeeder::class,
-            // Actas de extracción en sus cuatro estados (ADR-11 / ADR-13 / ADR-17).
-            ExtractionActSeeder::class,
             VeterinaryPortalAccessTokenSeeder::class,
             BullAptitudeRecalculationSeeder::class,
-            // After the recalculation above: a service only admits a bull that is fit by then.
-            RodeoDemoServicesSeeder::class,
-            // The entry order of the sample ING-03 sheet (image ing03_12), ready to scan.
-            EntryOrderSampleSheetSeeder::class,
-            // Genetic traceability scenario (0-3 generations, natural + AI + SG1 + pending paternity + 7 risk levels).
-            GeneticTraceabilityTestSeeder::class,
+            // No order runs on the base: services, ING-03 sample orders, genetic traceability and the
+            // rest of the sanitary examples are scenarios (TestScenariosSeeder).
         ]);
     }
 }

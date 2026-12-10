@@ -13,6 +13,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use App\Models\Veterinarian;
 use Database\Seeders\FitTestBullsSeeder;
+use Database\Seeders\SanitaryBullsScenarioSeeder;
 use Database\Seeders\UnevaluatedTestBullsSeeder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +33,9 @@ abstract class VeterinaryTestCase extends TestCase
     protected Company $company;
     protected User $user;
     protected string $host;
+
+    /** Tests that read the TR bulls, their protocols or the extraction acts seed that scenario. */
+    protected bool $seedsSanitaryExamples = false;
 
     protected function setUp(): void
     {
@@ -65,7 +69,14 @@ abstract class VeterinaryTestCase extends TestCase
 
         $this->linkUserToCompany($this->user, $this->company->id);
 
-        // The fit and the never evaluated test bulls are scenarios, not part of the base seed.
+        $this->withoutSeededPaddocks();
+
+        // The sanitary examples (TR-001..030, their protocols and extraction acts), the fit and the
+        // never evaluated test bulls are scenarios, not part of the base seed. The sanitary one goes
+        // first: it rewrites the sanitary history of every bull.
+        if ($this->seedsSanitaryExamples) {
+            $this->seed(SanitaryBullsScenarioSeeder::class);
+        }
         $this->seed(FitTestBullsSeeder::class);
         $this->seed(UnevaluatedTestBullsSeeder::class);
     }

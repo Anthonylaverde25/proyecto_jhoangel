@@ -25,15 +25,16 @@ use App\Models\WeighingType;
 use Database\Seeders\Concerns\SeedsPartners;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
- * "Hacienda Secundaria" as a clean company to walk the breeding flow from the start:
+ * "Hacienda Secundaria" as a small field that works with a single paddock, to walk the flows where
+ * there is nowhere else to take a batch:
  *
- *  - "Lote Cría Inicial": five empty cows (cría, operational).
- *  - "Lote Cría 2": three more empty cows (cría, operational), a second herd to service apart.
- *  - "Toros": three bulls of the same company (cría), with no sanitary history of their own.
- *  - Five recría batches, one per recría batch type, as destinations for transfers between
- *    activities: commercial heifers and steers, replacement heifers and bulls, and a mixed one.
+ *  - "Potrero Único" (150 ha) holds "Vientres" (ten empty cows) and "Recría" (four female calves
+ *    and four steers): starting a service there finds the Recría sharing the place with the bulls.
+ *  - "Toros": two bulls with no sanitary history of their own, in no registered paddock between
+ *    services (they join the cows only when a service is released).
  *  - One provider with its two origin farms, for purchases into this company.
  *
  * Own batches have no farm (the company is the farm); `farms` only holds providers' origin fields.
@@ -56,6 +57,11 @@ class SecondaryCompanyLivestockSeeder extends Seeder
         'phone' => '+54 358 400-1122',
     ];
 
+    private const PADDOCK = ['name' => 'Potrero Único', 'kind' => 'PASTURE', 'area_ha' => 150];
+
+    /** The batches that graze the single paddock; the bulls are in no registered place. */
+    private const IN_PADDOCK = ['Vientres', 'Recría'];
+
     /** name => [renspa, location] */
     private const PROVIDER_FARMS = [
         'Estancia Los Algarrobos' => ['14.035.0.00777/00', 'Vicuña Mackenna, Córdoba'],
@@ -67,7 +73,7 @@ class SecondaryCompanyLivestockSeeder extends Seeder
      * (tag => [category, subcategory, sex, teeth, weight]).
      */
     private const BATCHES = [
-        'Lote Cría Inicial' => [
+        'Vientres' => [
             'activity' => 'CRIA',
             'type' => 'OPERATIONAL',
             'notes' => 'Vientres de cría vacíos, listos para entorar.',
@@ -77,80 +83,35 @@ class SecondaryCompanyLivestockSeeder extends Seeder
                 'SEC-VAC-003' => ['VACA', 'RODEO_GENERAL', 'H', 4, 422.0],
                 'SEC-VAC-004' => ['VACA', 'RODEO_GENERAL', 'H', 6, 450.0],
                 'SEC-VAC-005' => ['VACA', 'RODEO_GENERAL', 'H', 4, 438.0],
-            ],
-        ],
-        'Lote Cría 2' => [
-            'activity' => 'CRIA',
-            'type' => 'OPERATIONAL',
-            'notes' => 'Segundo rodeo de vientres de cría vacíos.',
-            'animals' => [
                 'SEC-VAC-006' => ['VACA', 'RODEO_GENERAL', 'H', 4, 428.0],
                 'SEC-VAC-007' => ['VACA', 'RODEO_GENERAL', 'H', 6, 441.0],
                 'SEC-VAC-008' => ['VACA', 'RODEO_GENERAL', 'H', 4, 433.0],
+                'SEC-VAC-009' => ['VACA', 'RODEO_GENERAL', 'H', 8, 452.0],
+                'SEC-VAC-010' => ['VACA', 'RODEO_GENERAL', 'H', 6, 436.0],
+            ],
+        ],
+        'Recría' => [
+            'activity' => 'RECRIA',
+            'type' => 'GROWING_MIXED',
+            'notes' => 'Terneras y novillitos de la última parición.',
+            'animals' => [
+                'SEC-REC-001' => ['TERNERO', null, 'H', 0, 228.0],
+                'SEC-REC-002' => ['TERNERO', null, 'H', 0, 236.0],
+                'SEC-REC-003' => ['TERNERO', null, 'H', 0, 241.0],
+                'SEC-REC-004' => ['TERNERO', null, 'H', 0, 247.0],
+                'SEC-REC-005' => ['NOVILLITO', null, 'M', 2, 262.0],
+                'SEC-REC-006' => ['NOVILLITO', null, 'M', 2, 270.0],
+                'SEC-REC-007' => ['NOVILLITO', null, 'M', 2, 276.0],
+                'SEC-REC-008' => ['NOVILLITO', null, 'M', 2, 284.0],
             ],
         ],
         'Toros' => [
             'activity' => 'CRIA',
             'type' => 'OPERATIONAL',
-            'notes' => 'Toros reproductores del rodeo de cría.',
+            'notes' => 'Toros reproductores; entran al potrero cuando se suelta el servicio.',
             'animals' => [
                 'SEC-TORO-001' => ['TORO', null, 'M', 6, 720.0],
                 'SEC-TORO-002' => ['TORO', null, 'M', 6, 745.0],
-                'SEC-TORO-003' => ['TORO', null, 'M', 8, 760.0],
-            ],
-        ],
-        'Recría Vaquillonas' => [
-            'activity' => 'RECRIA',
-            'type' => 'GROWING_HEIFERS',
-            'notes' => 'Hembras de recría para venta: se manejan para ganar peso.',
-            'animals' => [
-                'SEC-REC-001' => ['VAQUILLONA', null, 'H', 2, 268.0],
-                'SEC-REC-002' => ['VAQUILLONA', null, 'H', 2, 275.0],
-                'SEC-REC-003' => ['VAQUILLONA', null, 'H', 2, 281.0],
-                'SEC-REC-004' => ['VAQUILLONA', null, 'H', 2, 290.0],
-            ],
-        ],
-        'Recría Novillitos' => [
-            'activity' => 'RECRIA',
-            'type' => 'GROWING_STEERS',
-            'confined' => true,
-            'notes' => 'Machos de recría para venta, a corral.',
-            'animals' => [
-                'SEC-REC-005' => ['NOVILLITO', null, 'M', 2, 292.0],
-                'SEC-REC-006' => ['NOVILLITO', null, 'M', 2, 305.0],
-                'SEC-REC-007' => ['NOVILLITO', null, 'M', 2, 311.0],
-                'SEC-REC-008' => ['NOVILLITO', null, 'M', 2, 318.0],
-            ],
-        ],
-        'Vientres de Reposición' => [
-            'activity' => 'RECRIA',
-            'type' => 'GROWING_REPLACEMENT_FEMALES',
-            'notes' => 'Vaquillonas que quedan en el rodeo: crecimiento sin engrasar.',
-            'animals' => [
-                'SEC-REC-009' => ['VAQUILLONA', 'REPOSICION', 'H', 2, 296.0],
-                'SEC-REC-010' => ['VAQUILLONA', 'REPOSICION', 'H', 2, 302.0],
-                'SEC-REC-011' => ['VAQUILLONA', 'REPOSICION', 'H', 2, 309.0],
-            ],
-        ],
-        'Toritos de Reposición' => [
-            'activity' => 'RECRIA',
-            'type' => 'GROWING_REPLACEMENT_BULLS',
-            'notes' => 'Toritos destinados a reemplazar toros padres.',
-            'animals' => [
-                'SEC-REC-012' => ['TORITO', null, 'M', 2, 372.0],
-                'SEC-REC-013' => ['TORITO', null, 'M', 2, 385.0],
-                'SEC-REC-014' => ['TORITO', null, 'M', 2, 391.0],
-            ],
-        ],
-        'Recría General' => [
-            'activity' => 'RECRIA',
-            'type' => 'GROWING_MIXED',
-            'notes' => 'Recría mixta, todavía sin clasificar por sexo ni destino.',
-            'animals' => [
-                'SEC-REC-015' => ['VAQUILLONA', null, 'H', 0, 240.0],
-                'SEC-REC-016' => ['VAQUILLONA', null, 'H', 0, 248.0],
-                'SEC-REC-017' => ['NOVILLITO', null, 'M', 0, 255.0],
-                'SEC-REC-018' => ['NOVILLITO', null, 'M', 0, 262.0],
             ],
         ],
     ];
@@ -230,7 +191,7 @@ class SecondaryCompanyLivestockSeeder extends Seeder
                     ]
                 );
 
-                if ($sex === 'H') {
+                if (in_array($categoryCode, ['VACA', 'VAQUILLONA'], true)) {
                     FemaleCaravanDetail::create([
                         'caravan_id' => $caravan->id,
                         'is_empty' => true,
@@ -245,6 +206,8 @@ class SecondaryCompanyLivestockSeeder extends Seeder
             }
         }
 
+        $this->placeInPaddock($companyId, $now);
+
         $this->command?->info(sprintf(
             'SecondaryCompanyLivestockSeeder: "%s" con %s y el proveedor %s (%d campos).',
             self::COMPANY_NAME,
@@ -252,6 +215,40 @@ class SecondaryCompanyLivestockSeeder extends Seeder
             self::PROVIDER['name'],
             count(self::PROVIDER_FARMS)
         ));
+    }
+
+    /** The single paddock and the batches in it, written only when the batch has no paddock history. */
+    private function placeInPaddock(int $companyId, Carbon $now): void
+    {
+        $paddockId = DB::table('paddocks')->where('company_id', $companyId)->where('name', self::PADDOCK['name'])->value('id')
+            ?? DB::table('paddocks')->insertGetId([
+                'company_id' => $companyId,
+                'name' => self::PADDOCK['name'],
+                'kind' => self::PADDOCK['kind'],
+                'area_ha' => self::PADDOCK['area_ha'],
+                'is_active' => true,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+        foreach (self::IN_PADDOCK as $name) {
+            $batchId = DB::table('batches')->where('company_id', $companyId)->where('name', $name)->value('id');
+            if ($batchId === null || DB::table('batch_paddock_stays')->where('batch_id', $batchId)->exists()) {
+                continue;
+            }
+
+            DB::table('batch_paddock_stays')->insert([
+                'company_id' => $companyId,
+                'batch_id' => $batchId,
+                'paddock_id' => $paddockId,
+                'entered_on' => $now->copy()->subDays(30)->toDateString(),
+                'left_on' => null,
+                'source' => 'MANUAL',
+                'exit_source' => null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
     }
 
     private function seedProvider(int $companyId): void

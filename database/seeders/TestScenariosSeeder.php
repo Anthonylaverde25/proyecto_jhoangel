@@ -21,6 +21,11 @@ class TestScenariosSeeder extends Seeder
     public function run(): void
     {
         $this->call([
+            // First: it rewrites the sanitary history of every bull, so the scenarios below that
+            // evaluate their own bulls (UnevaluatedTestBulls, FitTestBulls) go after it.
+            SanitaryBullsScenarioSeeder::class,
+            // Genetic traceability (0-3 generations, natural + AI + SG1 + pending paternity + risks).
+            GeneticTraceabilityTestSeeder::class,
             LegacyLivestockScenarioSeeder::class,
             // AI service orders (semen S-B): a batch ready for AI and one already inseminating.
             InseminationServiceTestSeeder::class,
@@ -65,9 +70,6 @@ class TestScenariosSeeder extends Seeder
             // Crías nacidas o destetadas sin pesar (PES-*), una por etapa del plazo: «Por pesar», el
             // aviso del tablero y lo que dice la IA antes de un pesaje (peso de hito o control).
             MilestoneWeighingTestSeeder::class,
-            // Potreros (Fase 1): Sur con Vientres 1 y 2, Este con la Torada, Norte en descanso y un
-            // corral; base del escenario de servicio en potrero de la Fase 2.
-            PaddockScenarioSeeder::class,
         ]);
     }
 }

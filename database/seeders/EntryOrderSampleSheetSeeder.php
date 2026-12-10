@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 /**
- * The entry orders of the sample ING-03 sheets, part of the base seed so a fresh base can load the
- * test images of `ai-agent/image_test/ing003/` straight away:
+ * The entry orders of the sample ING-03 sheets, so the test images of `ai-agent/image_test/ing003/`
+ * can be loaded (a test scenario, also seeded by EntryOrderTestSeeder):
  *  - `ing03_12_identificacion_dos_lotes.png`: EN-20260928-0019, DTE DTE-TEST-ING-016, 6 Terneros
  *    Angus Negro received by count on 03/10/2026 without caravan, 3 machos in "Recría Macho (TEST
  *    ING)" (L1) and 3 hembras in "Reposición Vaquillonas (TEST ING)" (L2), its R1 issued to identify them;

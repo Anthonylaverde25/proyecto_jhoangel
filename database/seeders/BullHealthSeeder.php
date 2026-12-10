@@ -20,8 +20,11 @@ class BullHealthSeeder extends Seeder
      * Seed 30 bulls with longitudinal physical evaluations and multiple laboratory samples
      * (preputial scrapes & blood serology) across 12 months.
      * Grounded in Carrillo (1988) "Manejo de un Rodeo de Cría".
+     *
+     * @param list<string>|null $tags Only these bulls (the base seed keeps TR-001..004 for the Torada);
+     *                                null seeds all thirty (SanitaryBullsScenarioSeeder).
      */
-    public function run(): void
+    public function run(?array $tags = null): void
     {
         $company = Company::first();
         if (!$company) {
@@ -76,6 +79,10 @@ class BullHealthSeeder extends Seeder
             ['tag' => 'TR-014', 'ce' => 38.5, 'cc' => 3.5, 'libido' => 'MUY_ALTA', 'aplomo' => 'Destacada conformación andrológica y locomotora. CE y tono testicular sobresaliente.'],
             ['tag' => 'TR-015', 'ce' => 34.5, 'cc' => 3.0, 'libido' => 'MEDIA', 'aplomo' => 'Aplomos normales sin observaciones. Toro joven de reposición con buena aptitud.'],
         ];
+
+        if ($tags !== null) {
+            $aptBullsConfig = array_filter($aptBullsConfig, static fn (array $cfg): bool => in_array($cfg['tag'], $tags, true));
+        }
 
         // Clean previous evaluations and samples to avoid orphaned seeds
         BullLabSample::withoutGlobalScopes()->where('company_id', $companyId)->delete();
@@ -496,6 +503,10 @@ class BullHealthSeeder extends Seeder
                 'protocol' => null,
             ],
         ];
+
+        if ($tags !== null) {
+            $nonAptBullsConfig = array_filter($nonAptBullsConfig, static fn (array $cfg): bool => in_array($cfg['tag'], $tags, true));
+        }
 
         foreach ($nonAptBullsConfig as $cfg) {
             $caravan = Caravan::withoutGlobalScopes()->where('identification', $cfg['tag'])->first();

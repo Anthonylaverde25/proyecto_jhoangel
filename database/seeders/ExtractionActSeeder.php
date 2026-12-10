@@ -61,14 +61,11 @@ class ExtractionActSeeder extends Seeder
         }
 
 
-        // Bulls with no sanitary record of their own: the test trio must stay without history, and an
-        // act on TR-001..015 would change the aptitude their evaluations are there to show.
+        // The bulls the scenario keeps for the acts: an act on TR-0xx would change the aptitude their
+        // evaluations are there to show, and the Torada of the base must stay as it was seeded.
         $bulls = Caravan::withoutGlobalScopes()
             ->where('company_id', $companyId)
-            ->whereIn('sex', ['M', 'MACHO', 'MALE'])
-            ->whereHas('category', static fn ($q) => $q->where('code', 'TORO'))
-            ->where('identification', 'not like', 'ANTHONY-TORO-TEST-OOX%')
-            ->where('identification', 'not like', 'TR-%')
+            ->where('identification', 'like', SanitaryBullsScenarioSeeder::ACT_BULL_PREFIX . '%')
             ->orderBy('id')
             ->limit(8)
             ->get();

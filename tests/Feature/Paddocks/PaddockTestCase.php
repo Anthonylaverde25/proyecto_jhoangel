@@ -49,6 +49,7 @@ abstract class PaddockTestCase extends TestCase
         $this->app->instance(\App\Core\Interfaces\ICompanyContext::class, $companyContext);
 
         $this->actAsOwnerOfEveryCompany();
+        $this->withoutSeededPaddocks();
     }
 
     protected function tearDown(): void

@@ -46,10 +46,9 @@ class PreServiceBullHealthApiTest extends TestCase
             'password' => bcrypt('secret123'),
         ]);
 
-        // No se vuelve a sembrar aquí: `Tenant::create()` dispara el pipeline de stancl/tenancy
-        // (CreateDatabase -> MigrateDatabase -> SeedDatabase), que ya ejecuta TenantDatabaseSeeder
-        // completo. Repetir las semillas duplicaba diagnósticos y evaluaciones, y era la causa de
-        // que los conteos esperados no coincidieran con los datos reales.
+        // `Tenant::create()` already ran TenantDatabaseSeeder, which keeps only TR-001..004. The thirty
+        // TR bulls are a scenario: it rewrites the sanitary history of every bull (no duplicates).
+        $this->seed(\Database\Seeders\SanitaryBullsScenarioSeeder::class);
     }
 
     protected function tearDown(): void

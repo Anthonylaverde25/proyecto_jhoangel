@@ -14,18 +14,53 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The rodeo of a new tenant: 10 active own batches through the productive cycle, about 220 head.
+ * The rodeo of a new tenant, small enough to test from scratch: five own batches, one per stage of
+ * the cycle, in a field of five paddocks (three pastures and two pens), 81 head and no order running.
+ *
+ *  - Potrero Norte (100 ha): Vientres (30 cows, 12 of them with their calf at foot) and
+ *    Vaquillonas de Reposición (12 heifers ready for their first service).
+ *  - Potrero Sur (120 ha): Recría (12 weaned calves, 6 entire males and 6 females).
+ *  - Potrero Este (80 ha): resting since the Recría left it.
+ *  - Corral de toros (pen): the Torada, the fit bulls TR-001..004 and one bull never evaluated.
+ *  - Corral de engorde (pen): Invernada (10 steers finished on a ration).
+ *
  * Every animal has its category, breed, color, teeth and a weight history, and every batch its curve
- * from those weights, so no figure on screen is made up. The two services run on top of this rodeo:
- * see RodeoDemoServicesSeeder.
+ * from those weights, so no figure on screen is made up. The test scenarios add their own batches on
+ * demand (TestScenariosSeeder).
  *
  * Deterministic: tags and weights come out the same on every refresh. Tags carry the RX- prefix.
  */
 class RodeoDemoSeeder extends Seeder
 {
-    public const BATCH_NORTE = 'Rodeo Cría Norte';
-    public const BATCH_SUR = 'Rodeo Cría Sur';
+    public const BATCH_COWS = 'Vientres';
+    public const BATCH_HEIFERS = 'Vaquillonas de Reposición';
+    public const BATCH_RECRIA = 'Recría';
     public const BATCH_BULLS = 'Torada';
+    public const BATCH_FATTENING = 'Invernada';
+
+    /** The fit bulls of BullHealthSeeder that rest in the Torada; the rest are a test scenario. */
+    public const BULL_TAGS = ['TR-001', 'TR-002', 'TR-003', 'TR-004'];
+
+    public const COWS_WITH_CALF = 12;
+
+    /** name => [kind, hectares] */
+    public const PADDOCKS = [
+        'Potrero Norte' => ['PASTURE', 100],
+        'Potrero Sur' => ['PASTURE', 120],
+        'Potrero Este' => ['PASTURE', 80],
+        'Corral de toros' => ['PEN', null],
+        'Corral de engorde' => ['PEN', null],
+    ];
+
+    /** batch => [[paddock, days ago it entered, days ago it left or null]], oldest first */
+    private const STAYS = [
+        self::BATCH_COWS => [['Potrero Norte', 20, null]],
+        self::BATCH_HEIFERS => [['Potrero Norte', 20, null]],
+        // The Recría grazed the Este until 20 days ago: the Este rests since then.
+        self::BATCH_RECRIA => [['Potrero Este', 50, 20], ['Potrero Sur', 20, null]],
+        self::BATCH_BULLS => [['Corral de toros', 60, null]],
+        self::BATCH_FATTENING => [['Corral de engorde', 60, null]],
+    ];
 
     /** The weighings of the campaign, all before the services start. */
     private const CAMPAIGN = ['2026-05-20', '2026-07-15', '2026-08-28', '2026-09-20'];
@@ -83,8 +118,8 @@ class RodeoDemoSeeder extends Seeder
                 $this->animals($batchId, $group);
             }
 
-            if ($spec['name'] === 'Vacas con Cría al Pie') {
-                $this->calvesAtFoot($batchId);
+            if ($spec['name'] === self::BATCH_COWS) {
+                $this->calvesAtFoot($batchId, self::COWS_WITH_CALF);
             }
 
             if ($spec['name'] === self::BATCH_BULLS) {
@@ -93,8 +128,9 @@ class RodeoDemoSeeder extends Seeder
         }
 
         $this->recordWeighings();
+        $this->placeInPaddocks();
 
-        $this->command?->info('RodeoDemoSeeder: 10 lotes activos con caravanas categorizadas y pesadas.');
+        $this->command?->info('RodeoDemoSeeder: 5 lotes en 5 potreros (Este en descanso), con caravanas categorizadas y pesadas.');
     }
 
     /**
@@ -110,59 +146,34 @@ class RodeoDemoSeeder extends Seeder
 
         return [
             [
-                'name' => self::BATCH_NORTE, 'activity' => 'CRIA', 'type' => 'OPERATIONAL', 'confined' => false, 'eats' => false,
-                'notes' => 'Vientres de rodeo general. Entore de primavera.',
-                'groups' => [$cow + ['count' => 30, 'weight' => 445.0]],
+                'name' => self::BATCH_COWS, 'activity' => 'CRIA', 'type' => 'OPERATIONAL', 'confined' => false, 'eats' => false,
+                'notes' => 'Vientres de rodeo general. Doce parieron en agosto y tienen la cría al pie.',
+                'groups' => [$cow + ['count' => 30, 'weight' => 440.0]],
             ],
             [
-                'name' => self::BATCH_SUR, 'activity' => 'CRIA', 'type' => 'OPERATIONAL', 'confined' => false, 'eats' => false,
-                'notes' => 'Vientres de rodeo general. Entore de primavera.',
-                'groups' => [$cow + ['count' => 24, 'weight' => 430.0]],
+                'name' => self::BATCH_HEIFERS, 'activity' => 'CRIA', 'type' => 'OPERATIONAL', 'confined' => false, 'eats' => false,
+                'notes' => 'Reposición propia lista para su primer servicio.',
+                'groups' => [$heifer + ['count' => 12, 'weight' => 340.0]],
             ],
             [
-                'name' => 'Vacas con Cría al Pie', 'activity' => 'CRIA', 'type' => 'OPERATIONAL', 'confined' => false, 'eats' => false,
-                'notes' => 'Parición de agosto. Las crías están al pie de su madre.',
-                'groups' => [$cow + ['count' => 14, 'weight' => 415.0]],
-            ],
-            [
-                'name' => 'Vaquillonas 1er Servicio', 'activity' => 'CRIA', 'type' => 'OPERATIONAL', 'confined' => false, 'eats' => false,
-                'notes' => 'Listas para entorar: todavía sin servicio.',
-                'groups' => [$heifer + ['count' => 18, 'weight' => 340.0]],
-            ],
-            [
-                'name' => 'Destete Otoño 2026', 'activity' => 'CRIA', 'type' => 'WEANING', 'confined' => false, 'eats' => true,
-                'notes' => 'Terneros destetados en abril de la parición 2025.',
+                'name' => self::BATCH_RECRIA, 'activity' => 'RECRIA', 'type' => 'GROWING_MIXED', 'confined' => false, 'eats' => true,
+                'notes' => 'Terneros destetados en abril de la parición 2025: machos enteros y hembras.',
                 'groups' => [
-                    ['category' => 'TERNERO', 'sex' => 'H', 'teeth' => 0, 'gain' => 0.6, 'count' => 12, 'weight' => 205.0, 'born' => '2025-09-10', 'weaned' => '2026-04-15'],
-                    ['category' => 'TERNERO', 'sex' => 'M', 'teeth' => 0, 'gain' => 0.7, 'count' => 12, 'weight' => 225.0, 'born' => '2025-09-10', 'weaned' => '2026-04-15'],
+                    ['category' => 'TERNERO', 'sex' => 'H', 'teeth' => 0, 'gain' => 0.6, 'count' => 6, 'weight' => 205.0, 'born' => '2025-09-10', 'weaned' => '2026-04-15'],
+                    ['category' => 'TERNERO', 'sex' => 'M', 'teeth' => 0, 'gain' => 0.7, 'count' => 6, 'weight' => 225.0, 'born' => '2025-09-10', 'weaned' => '2026-04-15'],
                 ],
-            ],
-            [
-                'name' => 'Recría Vaquillonas 2025', 'activity' => 'RECRIA', 'type' => 'GROWING_HEIFERS', 'confined' => false, 'eats' => true,
-                'notes' => 'Reposición propia, generación 2025.',
-                'groups' => [$heifer + ['count' => 16, 'weight' => 285.0, 'born' => '2025-02-15']],
-            ],
-            [
-                'name' => 'Recría Novillitos 2025', 'activity' => 'RECRIA', 'type' => 'GROWING_STEERS', 'confined' => false, 'eats' => true,
-                'notes' => 'Machos castrados de la parición 2025.',
-                'groups' => [['category' => 'NOVILLITO', 'sex' => 'M', 'teeth' => 2, 'gain' => 0.65, 'count' => 18, 'weight' => 300.0, 'born' => '2025-02-15']],
-            ],
-            [
-                'name' => 'Invernada Corral', 'activity' => 'INVERNADA', 'type' => 'OPERATIONAL', 'confined' => true, 'eats' => true,
-                'notes' => 'Terminación a corral.',
-                'groups' => [$steer + ['gain' => 1.1, 'count' => 20, 'weight' => 430.0]],
-            ],
-            [
-                'name' => 'Invernada Pastura', 'activity' => 'INVERNADA', 'type' => 'OPERATIONAL', 'confined' => false, 'eats' => true,
-                'notes' => 'Terminación a pasto con suplemento.',
-                'groups' => [$steer + ['gain' => 0.75, 'count' => 15, 'weight' => 395.0]],
             ],
             [
                 'name' => self::BATCH_BULLS, 'activity' => 'CRIA', 'type' => 'OPERATIONAL', 'confined' => false, 'eats' => false,
                 'notes' => 'Los toros del establecimiento entre servicios.',
-                // Besides the bulls of the sanitary examples, gathered below: these are the ones the
-                // extraction acts are written on.
-                'groups' => [['category' => 'TORO', 'sex' => 'M', 'teeth' => 6, 'gain' => 0.2, 'count' => 8, 'weight' => 750.0]],
+                // Besides the fit bulls of the sanitary examples, gathered below: one bull with no
+                // sanitary record at all.
+                'groups' => [['category' => 'TORO', 'sex' => 'M', 'teeth' => 6, 'gain' => 0.2, 'count' => 1, 'weight' => 750.0]],
+            ],
+            [
+                'name' => self::BATCH_FATTENING, 'activity' => 'INVERNADA', 'type' => 'OPERATIONAL', 'confined' => true, 'eats' => true,
+                'notes' => 'Terminación a corral.',
+                'groups' => [$steer + ['gain' => 1.1, 'count' => 10, 'weight' => 430.0]],
             ],
         ];
     }
@@ -225,10 +236,10 @@ class RodeoDemoSeeder extends Seeder
         return $this->mothers[$this->motherTurn++ % count($this->mothers)];
     }
 
-    /** One calf at foot per cow of the batch, weighed at birth and at the last control. */
-    private function calvesAtFoot(int $batchId): void
+    /** One calf at foot for each of the first cows of the batch, weighed at birth and at the last control. */
+    private function calvesAtFoot(int $batchId, int $count): void
     {
-        $mothers = DB::table('caravans')->where('batch_id', $batchId)->orderBy('id')->pluck('id');
+        $mothers = DB::table('caravans')->where('batch_id', $batchId)->orderBy('id')->limit($count)->pluck('id');
         $lastDay = self::CAMPAIGN[count(self::CAMPAIGN) - 1];
 
         foreach ($mothers as $index => $motherId) {
@@ -258,13 +269,13 @@ class RodeoDemoSeeder extends Seeder
         }
     }
 
-    /** The bulls of the sanitary examples are the bulls of the establishment: they rest here. */
+    /** The fit bulls of the sanitary examples are the bulls of the establishment: they rest here. */
     private function gatherBulls(int $batchId): void
     {
         $bulls = DB::table('caravans')
             ->where('company_id', $this->companyId)
             ->whereNull('batch_id')
-            ->where('category_id', $this->categories['TORO'])
+            ->whereIn('identification', self::BULL_TAGS)
             ->orderBy('id')
             ->pluck('id');
 
@@ -279,6 +290,42 @@ class RodeoDemoSeeder extends Seeder
                 'updated_at' => now(),
             ]);
             $this->history($batchId, (int) $bullId, $this->around(760.0, 45.0), 0.2);
+        }
+    }
+
+    /** The paddocks of the field and the stays of every batch in them. */
+    private function placeInPaddocks(): void
+    {
+        $paddocks = [];
+        foreach (self::PADDOCKS as $name => [$kind, $hectares]) {
+            $paddocks[$name] = (int) DB::table('paddocks')->insertGetId([
+                'company_id' => $this->companyId,
+                'name' => $name,
+                'kind' => $kind,
+                'area_ha' => $hectares,
+                'is_active' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $today = now()->startOfDay();
+        foreach (self::STAYS as $batchName => $stays) {
+            $batchId = (int) DB::table('batches')->where('company_id', $this->companyId)->where('name', $batchName)->value('id');
+
+            foreach ($stays as [$paddock, $enteredDaysAgo, $leftDaysAgo]) {
+                DB::table('batch_paddock_stays')->insert([
+                    'company_id' => $this->companyId,
+                    'batch_id' => $batchId,
+                    'paddock_id' => $paddocks[$paddock],
+                    'entered_on' => $today->copy()->subDays($enteredDaysAgo)->toDateString(),
+                    'left_on' => $leftDaysAgo === null ? null : $today->copy()->subDays($leftDaysAgo)->toDateString(),
+                    'source' => 'MANUAL',
+                    'exit_source' => $leftDaysAgo === null ? null : 'MOVED',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
         }
     }
 
