@@ -175,6 +175,31 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         $this->assertNull($this->openLocation($orderId));
     }
 
+    public function test_each_served_batch_sends_its_empties_to_its_own_destination(): void
+    {
+        $orderId = $this->startOnBoth();
+        $diagnoses = [];
+        foreach (['V-001' => false, 'V-002' => true, 'V-003' => true, 'Q-001' => false, 'Q-002' => false, 'Q-003' => true] as $tag => $pregnant) {
+            $diagnoses[] = ['caravan_id' => Caravan::where('identification', $tag)->value('id'), 'is_pregnant' => $pregnant];
+        }
+        $heiferEmpties = $this->batch('Vaquillonas vacías');
+
+        $this->apiAs('POST', "/service-orders/{$orderId}/close-diagnosis", [
+            'closing_date' => now()->toDateString(),
+            'diagnoses' => $diagnoses,
+            'bull_action' => 'MOVE_NOW',
+            'bull_destination_batch_id' => $this->torada->id,
+            // The cows' empties stay in their batch: only the heifers' batch is decided.
+            'empties_targets' => [['batch_id' => $this->heifers->id, 'target_batch_id' => $heiferEmpties->id]],
+        ])->assertStatus(200);
+
+        $this->assertSame($this->cows->id, (int) Caravan::where('identification', 'V-001')->value('batch_id'));
+        foreach (['Q-001', 'Q-002'] as $tag) {
+            $this->assertSame($heiferEmpties->id, (int) Caravan::where('identification', $tag)->value('batch_id'), $tag);
+        }
+        $this->assertSame($this->heifers->id, (int) Caravan::where('identification', 'Q-003')->value('batch_id'));
+    }
+
     public function test_the_order_lists_every_batch_it_serves_and_both_count_as_in_service(): void
     {
         $orderId = $this->startOnBoth();

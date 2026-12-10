@@ -1109,12 +1109,17 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             ->all();
     }
 
-    public function findNonPregnantFemalesWithBulls(int $orderId, array $verdicts = []): array
+    public function findNonPregnantFemalesWithBulls(int $orderId, array $verdicts = [], ?int $inBatchId = null): array
     {
+        $served = $this->servedBatchIdsOf($orderId);
+        if ($inBatchId !== null) {
+            $served = array_values(array_intersect($served, [$inBatchId]));
+        }
+
         $query = DB::table('service_order_females')
             ->join('caravans', 'caravans.id', '=', 'service_order_females.female_caravan_id')
             ->where('service_order_females.service_order_id', $orderId)
-            ->whereIn('caravans.batch_id', $this->servedBatchIdsOf($orderId))
+            ->whereIn('caravans.batch_id', $served)
             ->whereNotIn('service_order_females.reproductive_status', [
                 FemaleReproductiveVerdict::PREGNANT->value,
                 FemaleReproductiveVerdict::EXITED->value,

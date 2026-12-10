@@ -159,7 +159,23 @@ final class CloseServiceOrderDiagnosisUseCase
             }
         }
 
-        // Optional: the final empties still in the service batch leave it.
+        // Optional: the final empties of each served batch leave it, each batch to its own destination.
+        foreach ($dto->emptiesTargets as $servedBatchId => $targetBatchId) {
+            $empties = $this->serviceOrderRepository->findNonPregnantFemalesWithBulls(
+                $orderId,
+                [FemaleReproductiveVerdict::EMPTY->value],
+                (int) $servedBatchId
+            );
+            $movedFemaleIds = array_merge($movedFemaleIds, $this->relocation->relocate(
+                $empties,
+                $dto->companyId,
+                (int) $targetBatchId,
+                $closingDate,
+                "Vacía confirmada al cierre de la orden {$order->getCode()}"
+            ));
+        }
+
+        // Optional: one destination for the final empties of every served batch (assistant, dictation).
         if ($dto->emptiesTargetBatchId !== null) {
             $empties = $this->serviceOrderRepository->findNonPregnantFemalesWithBulls(
                 $orderId,

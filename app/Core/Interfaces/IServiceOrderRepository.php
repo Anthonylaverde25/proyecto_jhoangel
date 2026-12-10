@@ -349,9 +349,10 @@ interface IServiceOrderRepository
      * with the bulls (servedBatchIdsOf).
      *
      * @param string[] $verdicts restricts to these verdicts when given
+     * @param int|null $inBatchId restricts to the females now in this served batch
      * @return int[]
      */
-    public function findNonPregnantFemalesWithBulls(int $orderId, array $verdicts = []): array;
+    public function findNonPregnantFemalesWithBulls(int $orderId, array $verdicts = [], ?int $inBatchId = null): array;
 
     /**
      * The bulls end their part in the order without leaving the batch (they stay, or leave later

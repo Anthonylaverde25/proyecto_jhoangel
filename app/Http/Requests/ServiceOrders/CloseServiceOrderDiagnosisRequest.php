@@ -46,6 +46,10 @@ class CloseServiceOrderDiagnosisRequest extends FormRequest
             'not_diagnosed.*.notes'                 => 'nullable|string|max:255',
 
             'empties_target_batch_id'               => 'nullable|integer|exists:batches,id',
+            // One destination per served batch: the empties of each batch are decided apart.
+            'empties_targets'                       => 'nullable|array',
+            'empties_targets.*.batch_id'            => 'required|integer|distinct',
+            'empties_targets.*.target_batch_id'     => 'required|integer|exists:batches,id',
 
             'bull_action'                           => ['nullable', Rule::enum(ServiceClosureBullAction::class)],
             'bull_destination_batch_id'             => 'nullable|integer|exists:batches,id',
@@ -99,6 +103,11 @@ class CloseServiceOrderDiagnosisRequest extends FormRequest
             $bullDestinations[(int) $destination['male_caravan_id']] = (int) $destination['destination_batch_id'];
         }
 
+        $emptiesTargets = [];
+        foreach ((array) ($validated['empties_targets'] ?? []) as $target) {
+            $emptiesTargets[(int) $target['batch_id']] = (int) $target['target_batch_id'];
+        }
+
         return new CloseServiceOrderDiagnosisDTO(
             serviceOrderId: $serviceOrderId,
             companyId: $companyId,
@@ -118,7 +127,8 @@ class CloseServiceOrderDiagnosisRequest extends FormRequest
             remainingFemalesTargetBatchId: isset($validated['remaining_females_target_batch_id']) ? (int) $validated['remaining_females_target_batch_id'] : null,
             observations: $validated['observations'] ?? null,
             notInseminatedReasons: self::notInseminatedReasons((array) ($validated['not_inseminated_reasons'] ?? [])),
-            completedByEmployeeId: isset($validated['completed_by_employee_id']) ? (int) $validated['completed_by_employee_id'] : null
+            completedByEmployeeId: isset($validated['completed_by_employee_id']) ? (int) $validated['completed_by_employee_id'] : null,
+            emptiesTargets: $emptiesTargets
         );
     }
 

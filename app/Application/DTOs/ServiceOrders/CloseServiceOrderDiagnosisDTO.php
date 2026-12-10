@@ -19,6 +19,7 @@ final readonly class CloseServiceOrderDiagnosisDTO
      * @param RegisterGestationDiagnosisDTO[] $diagnoses
      * @param list<array{female_caravan_id: int, reason: string, notes: ?string}> $notDiagnosed
      * @param array<int, int> $bullDestinations male_caravan_id => destination batch id (bulls leaving now)
+     * @param array<int, int> $emptiesTargets served batch id => batch its final empties leave to
      * @param array<int, ?NotInseminatedReason> $notInseminatedReasons AI only: optional note per female never inseminated (IA12)
      */
     public function __construct(
@@ -38,7 +39,8 @@ final readonly class CloseServiceOrderDiagnosisDTO
         public ?int $remainingFemalesTargetBatchId = null,
         public ?string $observations = null,
         public array $notInseminatedReasons = [],
-        public ?int $completedByEmployeeId = null
+        public ?int $completedByEmployeeId = null,
+        public array $emptiesTargets = []
     ) {
     }
 }
