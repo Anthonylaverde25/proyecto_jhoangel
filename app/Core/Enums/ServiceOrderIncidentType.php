@@ -23,6 +23,8 @@ enum ServiceOrderIncidentType: string
     case UNFIT_JOINED_SERVICE = 'UNFIT_JOINED_SERVICE';
     /** Fertile bulls without an order ended up in a paddock with females (P13/P16). Raised without an order. */
     case UNPLANNED_CROSSING = 'UNPLANNED_CROSSING';
+    /** P27: two WhatsApp reminders in a row without an answer about where the service is. */
+    case LOCATION_UNCONFIRMED = 'LOCATION_UNCONFIRMED';
 
     public function label(): string
     {
@@ -34,6 +36,7 @@ enum ServiceOrderIncidentType: string
             self::BATCH_JOINED_SERVICE => 'Lote que se sumó al servicio',
             self::UNFIT_JOINED_SERVICE => 'No aptas que llegaron al servicio',
             self::UNPLANNED_CROSSING => 'Cruce no planificado',
+            self::LOCATION_UNCONFIRMED => 'Lugar del servicio sin confirmar',
         };
     }
 

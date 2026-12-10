@@ -34,6 +34,9 @@ interface IServiceOrderIncidentRepository
     /** Ties an incident raised without an order to the order created from it. */
     public function attachToOrder(int $incidentId, int $serviceOrderId): void;
 
+    /** The open incident of that type on the order, if any. */
+    public function openForOrder(int $serviceOrderId, ServiceOrderIncidentType $type): ?int;
+
     /**
      * Open incidents raised without an order (crossings), newest first.
      *

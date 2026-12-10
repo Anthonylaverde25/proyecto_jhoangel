@@ -58,6 +58,17 @@ class EloquentServiceOrderIncidentRepository implements IServiceOrderIncidentRep
         ];
     }
 
+    public function openForOrder(int $serviceOrderId, ServiceOrderIncidentType $type): ?int
+    {
+        $id = ServiceOrderIncident::withoutGlobalScopes()
+            ->where('service_order_id', $serviceOrderId)
+            ->where('type', $type->value)
+            ->where('status', ServiceOrderIncidentStatus::OPEN->value)
+            ->value('id');
+
+        return $id !== null ? (int) $id : null;
+    }
+
     public function openInPaddock(int $companyId, int $paddockId, ServiceOrderIncidentType $type): ?int
     {
         $id = ServiceOrderIncident::withoutGlobalScopes()

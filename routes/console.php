@@ -33,3 +33,15 @@ Artisan::command('milestone-weighings:expire', function (\App\Application\UseCas
 })->purpose('Vence las pesadas de nacimiento y destete fuera de plazo y abre su novedad');
 
 \Illuminate\Support\Facades\Schedule::command('tenants:run milestone-weighings:expire')->dailyAt('03:00');
+
+// Potreros 2.9 (P27): asks the responsible person of each running natural service, every N days, whether
+// the batches and the bulls are still where the system says; two unanswered leave a novedad. Without
+// WHATSAPP_ENABLED it runs in log mode. Per tenant: `php artisan tenants:run service-orders:remind-location`.
+Artisan::command('service-orders:remind-location', function (\App\Application\UseCases\ServiceReminders\SendServiceLocationRemindersUseCase $remind) {
+    $result = $remind();
+    $this->info("{$result['sent']} recordatorio(s) de lugar de servicio; {$result['unconfirmed']} orden(es) quedaron sin confirmar.");
+
+    return 0;
+})->purpose('Pregunta por WhatsApp si cada servicio natural sigue donde dice el sistema');
+
+\Illuminate\Support\Facades\Schedule::command('tenants:run service-orders:remind-location')->dailyAt('08:00');

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\WhatsApp;
 
 use App\Application\DTOs\WhatsApp\ResolvedConversationCompanyDTO;
+use App\Application\UseCases\ServiceReminders\AnswerServiceLocationReminderUseCase;
 use App\Core\Entities\CompanyEntity;
 use App\Core\Entities\McpConnectionEntity;
 use App\Core\Entities\WhatsAppConversationEntity;
@@ -23,6 +24,7 @@ use App\Core\Interfaces\IWhatsAppGateway;
 use App\Core\ValueObjects\CaravanTagRead;
 use App\Core\ValueObjects\InboundWhatsAppMessage;
 use App\Core\ValueObjects\WhatsAppMessageRecord;
+use App\Core\Services\ServiceReminderReply;
 use App\Core\Services\WhatsAppConfirmationReply;
 use DateTimeImmutable;
 
@@ -61,6 +63,7 @@ final class ProcessWhatsAppMessageUseCase
         private readonly ICaravanTagReaderGateway $caravanTags,
         private readonly ICompanyRepository $companies,
         private readonly IBatchRepository $batches,
+        private readonly AnswerServiceLocationReminderUseCase $answerReminder,
     ) {
     }
 
@@ -99,6 +102,10 @@ final class ProcessWhatsAppMessageUseCase
                 $conversation->getActiveCompanyId()
             );
 
+            return;
+        }
+
+        if ($this->answeredServiceReminder($conversation, $message, $to)) {
             return;
         }
 
@@ -694,6 +701,27 @@ final class ProcessWhatsAppMessageUseCase
         }
 
         return $chunks;
+    }
+
+    /**
+     * «Sí» / «Hubo cambios» of a service location reminder (P27): answered here, in the reminder's
+     * company, without the assistant. After «Hubo cambios» the conversation stays in that company, so
+     * what the user tells next reaches the assistant with the reminder in its history.
+     */
+    private function answeredServiceReminder(WhatsAppConversationEntity $conversation, WhatsAppMessageRecord $message, string $to): bool
+    {
+        $choice = $message->kind === InboundWhatsAppMessage::KIND_BUTTON ? ServiceReminderReply::parse($message->choiceId) : null;
+        $answer = $choice !== null ? ($this->answerReminder)($choice['reminder_id'], $choice['answer'], $conversation->getUserId()) : null;
+        if ($answer === null) {
+            return false;
+        }
+
+        $this->conversations->setActiveCompany($conversation->getId(), $answer['company_id']);
+        $outWamid = $this->whatsapp->sendText($to, $answer['reply']);
+        $this->conversations->recordOutbound($conversation->getId(), $answer['company_id'], InboundWhatsAppMessage::KIND_TEXT, $answer['reply'], $outWamid);
+        $this->conversations->markMessage($message->id, WhatsAppMessageRecord::STATUS_ANSWERED, $answer['company_id']);
+
+        return true;
     }
 
     private function recipientFor(string $waId): string

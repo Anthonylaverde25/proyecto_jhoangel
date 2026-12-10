@@ -30,6 +30,13 @@ return [
     ],
 
     // Origin of the tenant's SPA, for the links of emit_action.
+    // Message templates approved in Meta, needed to write first outside the 24 h window.
+    'templates' => [
+        'language' => env('WHATSAPP_TEMPLATE_LANGUAGE', 'es_AR'),
+        // Body: «{{1}}: ¿siguen juntos en {{2}} {{3}} y los toros {{4}}?» · quick replies «Sí», «Hubo cambios».
+        'service_location_reminder' => env('WHATSAPP_TEMPLATE_SERVICE_REMINDER', 'service_location_reminder'),
+    ],
+
     'app_base_url' => env('WHATSAPP_APP_BASE_URL', 'http://localhost:3000'),
 
     'conversation' => [

@@ -24,6 +24,7 @@ class WhatsAppMessage extends Model
         'direction',
         'kind',
         'body',
+        'choice_id',
         'status',
         'error',
         'audio_seconds',

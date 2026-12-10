@@ -67,6 +67,8 @@ final class EloquentWhatsAppConversationRepository implements IWhatsAppConversat
                 'direction' => WhatsAppMessageRecord::DIRECTION_IN,
                 'kind' => $message->kind,
                 'body' => $body,
+                // A tapped button keeps its title as the body (what the user saw) and its id here.
+                'choice_id' => $message->kind === InboundWhatsAppMessage::KIND_BUTTON ? $message->choiceId : null,
                 'status' => WhatsAppMessageRecord::STATUS_RECEIVED,
                 'meta_timestamp' => $message->sentAt !== null ? Carbon::createFromTimestamp($message->sentAt) : null,
             ]);
@@ -133,7 +135,7 @@ final class EloquentWhatsAppConversationRepository implements IWhatsAppConversat
             status: (string) $model->status,
             choiceId: $model->kind === InboundWhatsAppMessage::KIND_LIST && $model->body !== null
                 ? (string) $model->body
-                : null,
+                : ($model->choice_id !== null ? (string) $model->choice_id : null),
             createdAt: new DateTimeImmutable((string) $model->created_at),
             wamid: $model->wamid !== null ? (string) $model->wamid : null,
             companyId: $model->company_id !== null ? (int) $model->company_id : null,

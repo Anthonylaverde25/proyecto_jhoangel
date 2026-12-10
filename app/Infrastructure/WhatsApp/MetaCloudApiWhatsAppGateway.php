@@ -63,6 +63,34 @@ final class MetaCloudApiWhatsAppGateway implements IWhatsAppGateway
         ]);
     }
 
+    public function sendTemplate(string $to, string $name, string $language, array $bodyParameters, array $quickReplyPayloads): ?string
+    {
+        $components = [[
+            'type' => 'body',
+            'parameters' => array_map(static fn (string $text): array => ['type' => 'text', 'text' => $text], $bodyParameters),
+        ]];
+        foreach (array_values($quickReplyPayloads) as $index => $payload) {
+            $components[] = [
+                'type' => 'button',
+                'sub_type' => 'quick_reply',
+                'index' => (string) $index,
+                'parameters' => [['type' => 'payload', 'payload' => $payload]],
+            ];
+        }
+
+        return $this->sendMessage([
+            'messaging_product' => 'whatsapp',
+            'recipient_type' => 'individual',
+            'to' => $to,
+            'type' => 'template',
+            'template' => [
+                'name' => $name,
+                'language' => ['code' => $language],
+                'components' => $components,
+            ],
+        ]);
+    }
+
     public function sendList(string $to, string $body, string $buttonLabel, array $rows): ?string
     {
         $formattedRows = [];

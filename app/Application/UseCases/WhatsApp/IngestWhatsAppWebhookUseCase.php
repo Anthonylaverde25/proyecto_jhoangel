@@ -251,6 +251,19 @@ final class IngestWhatsAppWebhookUseCase
             );
         }
 
+        // A quick reply of a message template (e.g. the service location reminder): its payload is the id.
+        if ($type === 'button' && is_array($raw['button'] ?? null)) {
+            return new InboundWhatsAppMessage(
+                waId: $from,
+                wamid: $wamid,
+                kind: InboundWhatsAppMessage::KIND_BUTTON,
+                body: isset($raw['button']['text']) ? (string) $raw['button']['text'] : null,
+                choiceId: isset($raw['button']['payload']) ? (string) $raw['button']['payload'] : null,
+                profileName: $profileName,
+                sentAt: $sentAt,
+            );
+        }
+
         if ($type === 'interactive' && is_array($raw['interactive'] ?? null)) {
             $interactive = $raw['interactive'];
             $subType = (string) ($interactive['type'] ?? '');

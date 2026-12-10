@@ -526,6 +526,14 @@ final class WhatsAppChannelTest extends McpTestCase
                 return $wamid;
             }
 
+            public function sendTemplate(string $to, string $name, string $language, array $bodyParameters, array $quickReplyPayloads): ?string
+            {
+                $wamid = 'wamid.out.' . (count($this->sent) + 1);
+                $this->sent[] = ['type' => 'template', 'to' => $to, 'name' => $name, 'parameters' => $bodyParameters, 'payloads' => $quickReplyPayloads, 'wamid' => $wamid];
+
+                return $wamid;
+            }
+
             public function markReadAndTyping(string $wamid): void
             {
             }
