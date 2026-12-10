@@ -10,6 +10,7 @@ use App\Models\Batch;
 use App\Models\BatchPaddockStay;
 use App\Models\Caravan;
 use App\Models\Paddock;
+use App\Models\ServiceOrder;
 use App\Models\ServiceOrderBatch;
 use App\Models\ServiceOrderFemale;
 use App\Models\ServiceOrderLocation;
@@ -190,6 +191,34 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
             'planned_start_date' => self::START,
             'service_type' => 'single',
         ])->assertStatus(422);
+    }
+
+    public function test_the_move_preview_says_whose_bulls_are_with_the_batch_and_whether_they_go(): void
+    {
+        $orderId = $this->startOnBoth();
+        $code = (string) ServiceOrder::whereKey($orderId)->value('code');
+
+        // One of two served batches leaves: by default the bulls stay with the other one.
+        $one = $this->apiAs('POST', "/batches/{$this->heifers->id}/paddock-move/preview", ['paddock_id' => $this->north->id, 'date' => self::MOVE])
+            ->assertOk()->json('service');
+        $this->assertSame($orderId, $one['order_id']);
+        $this->assertSame($code, $one['code']);
+        $this->assertSame([$this->cows->id, $this->heifers->id], array_column($one['served_batches'], 'id'));
+        $this->assertFalse($one['bulls_go_by_default']);
+
+        // A rotation takes both: the bulls go with them, the order is one more item of the rotation.
+        $moves = $this->apiAs('POST', "/paddocks/{$this->south->id}/rotate/preview", ['to_paddock_id' => $this->north->id, 'date' => self::MOVE])
+            ->assertOk()->json('moves');
+        $this->assertSame([true, true], array_column(array_column($moves, 'service'), 'bulls_go_by_default'));
+
+        // The paddock says which service runs in it and where the bulls can be let out.
+        $south = collect($this->apiAs('GET', '/paddocks/occupancy')->assertOk()->json('paddocks'))->firstWhere('id', $this->south->id);
+        $this->assertSame(['order_id' => $orderId, 'code' => $code], $south['service']);
+        $this->assertSame([3, 3], array_column($south['batches'], 'females'));
+
+        // A batch nobody serves carries no service.
+        $this->assertNull($this->apiAs('POST', "/batches/{$this->empties->id}/paddock-move/preview", ['paddock_id' => $this->north->id, 'date' => self::MOVE])
+            ->assertOk()->json('service'));
     }
 
     private function startOnBoth(): int

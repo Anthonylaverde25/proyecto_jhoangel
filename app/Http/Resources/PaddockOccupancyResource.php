@@ -36,7 +36,10 @@ class PaddockOccupancyResource extends JsonResource
                 'total_kg' => $occupant->batch->totalKg,
                 'since' => $occupant->enteredOn,
                 'days' => PaddockDays::since($occupant->enteredOn),
+                // Females today: the batches where the bulls can be let out (P12).
+                'females' => $o->femaleHeads[$occupant->batch->id] ?? 0,
             ], $o->occupants),
+            'service' => $o->service,
         ];
     }
 }

@@ -33,6 +33,8 @@ class PaddockMovePreviewResource extends JsonResource
             ],
             'shares_with' => array_map(fn (PaddockBatch $b) => ['id' => $b->id, 'name' => $b->name, 'heads' => $b->heads], $m->sharesWith),
             'warnings' => $m->warnings,
+            // The order whose bulls are with the batch: the screen asks whether they go with it (P22).
+            'service' => $m->service?->toArray(),
         ];
     }
 }

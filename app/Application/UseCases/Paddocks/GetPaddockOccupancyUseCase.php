@@ -6,6 +6,8 @@ namespace App\Application\UseCases\Paddocks;
 
 use App\Core\Entities\PaddockEntity;
 use App\Core\Interfaces\IPaddockRepository;
+use App\Core\Interfaces\IServiceOrderPlaceRepository;
+use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\ValueObjects\PaddockBatch;
 use App\Core\ValueObjects\PaddockOccupancy;
 use App\Core\ValueObjects\PaddockOccupant;
@@ -18,6 +20,8 @@ final class GetPaddockOccupancyUseCase
 {
     public function __construct(
         private readonly IPaddockRepository $paddocks,
+        private readonly IServiceOrderPlaceRepository $places,
+        private readonly IServiceOrderRepository $orders,
     ) {
     }
 
@@ -31,7 +35,13 @@ final class GetPaddockOccupancyUseCase
         $lastLeft = $this->paddocks->lastLeftOnByPaddock($companyId);
 
         $rows = array_map(
-            fn (PaddockEntity $paddock) => new PaddockOccupancy($paddock, $byPaddock[$paddock->id] ?? [], $lastLeft[$paddock->id] ?? null),
+            fn (PaddockEntity $paddock) => new PaddockOccupancy(
+                $paddock,
+                $byPaddock[$paddock->id] ?? [],
+                $lastLeft[$paddock->id] ?? null,
+                $this->serviceIn($paddock->id, $companyId),
+                $this->femaleHeads($byPaddock[$paddock->id] ?? [], $companyId),
+            ),
             $this->paddocks->findAll($companyId, onlyActive: true),
         );
 
@@ -43,5 +53,28 @@ final class GetPaddockOccupancyUseCase
                 static fn ($batch): bool => $batch->heads > 0,
             )),
         ];
+    }
+
+    /** @return array{order_id: int, code: string}|null the service running in the paddock (P18) */
+    private function serviceIn(int $paddockId, int $companyId): ?array
+    {
+        $orderId = $this->places->orderInPaddock($paddockId, $companyId);
+        $order = $orderId !== null ? $this->orders->findById($orderId, $companyId) : null;
+
+        return $order === null ? null : ['order_id' => $orderId, 'code' => $order->getCode()];
+    }
+
+    /**
+     * @param list<PaddockOccupant> $occupants
+     * @return array<int, int>
+     */
+    private function femaleHeads(array $occupants, int $companyId): array
+    {
+        $heads = [];
+        foreach ($occupants as $occupant) {
+            $heads[$occupant->batch->id] = count($this->places->femaleIdsInBatch($occupant->batch->id, $companyId));
+        }
+
+        return $heads;
     }
 }

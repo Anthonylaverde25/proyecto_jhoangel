@@ -25,6 +25,13 @@ final readonly class PaddockMovePreview
         public string $date,
         public array $sharesWith,
         public array $warnings,
+        public ?PaddockMoveService $service = null,
     ) {
+    }
+
+    /** The same move, telling which service order's bulls are with the batch (P22). */
+    public function withService(?PaddockMoveService $service): self
+    {
+        return new self($this->batch, $this->from, $this->to, $this->date, $this->sharesWith, $this->warnings, $service);
     }
 }

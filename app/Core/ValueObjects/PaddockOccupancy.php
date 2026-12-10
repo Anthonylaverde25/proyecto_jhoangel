@@ -12,11 +12,17 @@ use App\Core\Entities\PaddockEntity;
  */
 final readonly class PaddockOccupancy
 {
-    /** @param list<PaddockOccupant> $occupants */
+    /**
+     * @param list<PaddockOccupant> $occupants
+     * @param array{order_id: int, code: string}|null $service the order whose bulls are here today
+     * @param array<int, int> $femaleHeads females per batch, by batch id: where the bulls can be let out
+     */
     public function __construct(
         public PaddockEntity $paddock,
         public array $occupants,
         public ?string $lastLeftOn,
+        public ?array $service = null,
+        public array $femaleHeads = [],
     ) {
     }
 
