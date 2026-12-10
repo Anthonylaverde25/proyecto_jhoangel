@@ -360,6 +360,8 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
                 'exposed_from'        => $attributes['actual_start_date'],
                 'exposed_until'       => $attributes['actual_end_date'],
                 'exit_reason'         => $exitReason->value,
+                // The batch she was served in, as the tacto and the closing group her (P17).
+                'exposed_batch_id'    => $batchId,
             ]);
         }
 

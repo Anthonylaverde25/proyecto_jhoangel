@@ -155,6 +155,11 @@ class ServiceIncidentsTest extends VeterinaryTestCase
 
         $tacto = $this->apiAs('GET', "/service-orders/{$order['id']}/diagnosis")->assertOk()->json();
         $this->assertEqualsCanonicalizing(['V-001', 'V-002', 'V-003'], array_column($tacto['females'] ?? $tacto['data']['females'] ?? [], 'identification'));
+        // Each female is grouped under the batch she was served in (tacto % and closing by batch).
+        $this->assertSame(
+            [(int) $order['batches'][0]['batch_id']],
+            array_values(array_unique(array_map('intval', ServiceOrderFemale::where('service_order_id', $order['id'])->pluck('exposed_batch_id')->all())))
+        );
 
         $pathogen = Pathogen::where('code', 'TRITRICHOMONAS_FOETUS')->firstOrFail();
         $this->apiAs('POST', "/caravans/{$bull->id}/diagnoses", ['pathogen_id' => $pathogen->id, 'diagnosis_date' => '2026-12-09', 'status' => 'CONFIRMED_POSITIVE'])->assertStatus(201);
