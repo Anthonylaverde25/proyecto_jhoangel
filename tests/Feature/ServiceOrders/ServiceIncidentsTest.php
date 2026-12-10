@@ -212,6 +212,30 @@ class ServiceIncidentsTest extends VeterinaryTestCase
         return (int) ServiceOrderIncident::where('type', 'UNPLANNED_CROSSING')->value('id');
     }
 
+    public function test_the_order_detail_reads_its_place_and_incidents_and_the_bull_says_where_it_serves(): void
+    {
+        $orderId = $this->startOnCows();
+        $late = $this->batch('Vientres 3');
+        $this->stay($late, $this->north);
+        $this->female('L-001', $late);
+        $this->moveTo($late, $this->south)->assertOk();
+
+        $place = $this->apiAs('GET', "/service-orders/{$orderId}/place")->assertOk();
+        $place->assertJsonPath('locations.0.place', 'Potrero Sur')
+            ->assertJsonPath('locations.0.entered_on', self::START)
+            ->assertJsonPath('locations.0.left_on', null);
+        $joined = collect($place->json('incidents'))->firstWhere('type', 'BATCH_JOINED_SERVICE');
+        $this->assertSame(['VIEW_ORDER'], $joined['actions']);
+
+        // The bull stays in its Torada, marked with the order and where it serves (P19).
+        $bull = collect($this->apiAs('GET', '/service-orders/busy-bulls')->assertOk()->json('bulls'))
+            ->firstWhere('order_id', $orderId);
+        $this->assertSame('Potrero Sur', $bull['paddock_name']);
+        $this->assertSame(self::START, $bull['since']);
+        $this->assertTrue($bull['has_location']);
+        $this->assertSame($this->torada->id, $bull['batch_id']);
+    }
+
     private function startOnCows(): int
     {
         return (int) $this->apiAs('POST', "/batches/{$this->cows->id}/start-service", [

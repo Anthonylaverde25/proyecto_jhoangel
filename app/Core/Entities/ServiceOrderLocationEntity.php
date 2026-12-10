@@ -22,6 +22,7 @@ final readonly class ServiceOrderLocationEntity
         public PaddockStaySource $source,
         public ?int $movedByUserId,
         public ?string $paddockName = null,
+        public ?string $movedByName = null,
     ) {
     }
 

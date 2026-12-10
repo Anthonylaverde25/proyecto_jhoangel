@@ -8,6 +8,7 @@ use App\Application\UseCases\ServiceIncidents\ListServiceIncidentsUseCase;
 use App\Application\UseCases\ServiceIncidents\RegisterServiceFromIncidentUseCase;
 use App\Application\UseCases\ServiceIncidents\ResolveServiceIncidentUseCase;
 use App\Application\UseCases\ServiceIncidents\SetAsideIncidentFemalesUseCase;
+use App\Application\UseCases\ServiceOrders\GetServiceOrderPlaceUseCase;
 use App\Http\Controllers\Api\Concerns\ResolvesActiveCompany;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\ServiceOrderResource;
@@ -28,7 +29,14 @@ final class ServiceIncidentController extends Controller
         private readonly ResolveServiceIncidentUseCase $resolve,
         private readonly RegisterServiceFromIncidentUseCase $registerService,
         private readonly SetAsideIncidentFemalesUseCase $setAside,
+        private readonly GetServiceOrderPlaceUseCase $place,
     ) {
+    }
+
+    /** The place timeline (P18) and the incidents of an order, for its detail (2.7b). */
+    public function place(int $id): JsonResponse
+    {
+        return response()->json(($this->place)($id, $this->activeCompanyId()));
     }
 
     public function index(Request $request): JsonResponse

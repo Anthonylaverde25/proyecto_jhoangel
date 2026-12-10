@@ -97,7 +97,8 @@ class PaddockController extends Controller
         $byPaddock = [];
         foreach ($incidents($this->activeCompanyId(), null, true) as $incident) {
             if ($incident['paddock'] !== null) {
-                $byPaddock[$incident['paddock']['id']][] = array_intersect_key($incident, array_flip(['id', 'type', 'type_label', 'detail', 'actions', 'created_at']));
+                // The same row as /service-incidents: the card acts on it as it does anywhere else.
+                $byPaddock[$incident['paddock']['id']][] = $incident;
             }
         }
 

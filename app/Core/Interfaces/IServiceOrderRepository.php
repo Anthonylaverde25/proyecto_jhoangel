@@ -40,7 +40,7 @@ interface IServiceOrderRepository
      * that order: the same rule findActiveOrdersByCaravans() enforces, so a sheet can mark them
      * before the user picks them.
      *
-     * @return list<array{caravan_id: int, identification: string, order_id: int, order_code: string}>
+     * @return list<array{caravan_id: int, identification: string, order_id: int, order_code: string, since: ?string, paddock_name: ?string, has_location: bool, batch_id: ?int}>
      */
     public function findBullsInActiveOrders(int $companyId): array;
 

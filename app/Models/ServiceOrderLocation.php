@@ -43,4 +43,10 @@ class ServiceOrderLocation extends Model
     {
         return $this->belongsTo(Paddock::class);
     }
+
+    /** Who moved the service there, for the order's place timeline. */
+    public function movedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'moved_by_user_id');
+    }
 }

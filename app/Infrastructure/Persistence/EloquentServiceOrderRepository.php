@@ -230,17 +230,31 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         return DB::table('service_order_males')
             ->join('service_orders', 'service_order_males.service_order_id', '=', 'service_orders.id')
             ->join('caravans', 'service_order_males.male_caravan_id', '=', 'caravans.id')
+            // Where the service is today (P18), to mark the bull in its Torada (P19).
+            ->leftJoin('service_order_locations as sol', static function ($join): void {
+                $join->on('sol.service_order_id', '=', 'service_orders.id')->whereNull('sol.left_on');
+            })
+            ->leftJoin('paddocks', 'paddocks.id', '=', 'sol.paddock_id')
             ->where('service_orders.company_id', $companyId)
             ->whereIn('service_orders.status', [ServiceOrderStatus::DRAFT->value, ServiceOrderStatus::APPROVED->value])
             ->where('service_order_males.status', 'ACTIVE')
             ->orderBy('service_orders.id')
-            ->get(['service_order_males.male_caravan_id', 'caravans.identification', 'service_orders.id', 'service_orders.code'])
+            ->get([
+                'service_order_males.male_caravan_id', 'caravans.identification', 'service_orders.id', 'service_orders.code',
+                'service_order_males.joined_at', 'sol.id as location_id', 'paddocks.name as paddock_name', 'caravans.batch_id',
+            ])
             ->unique('male_caravan_id')
             ->map(fn ($row): array => [
                 'caravan_id'     => (int) $row->male_caravan_id,
                 'identification' => (string) $row->identification,
                 'order_id'       => (int) $row->id,
                 'order_code'     => (string) $row->code,
+                'since'          => $row->joined_at !== null ? substr((string) $row->joined_at, 0, 10) : null,
+                // null with a location = a place not registered; no location = an order not started.
+                'paddock_name'   => $row->paddock_name !== null ? (string) $row->paddock_name : null,
+                'has_location'   => $row->location_id !== null,
+                // The bull's own batch (its Torada), which keeps him while he serves (P19).
+                'batch_id'       => $row->batch_id !== null ? (int) $row->batch_id : null,
             ])
             ->values()
             ->all();

@@ -58,6 +58,8 @@ Route::middleware('permission:breeding.services.view,breeding.diagnosis.view,her
 
 Route::middleware('permission:breeding.services.view')->group(function (): void {
     Route::get('/service-incidents', [ServiceIncidentController::class, 'index']);
+    // Potreros 2.7b: the place timeline and the incidents of an order, for its detail.
+    Route::get('/service-orders/{id}/place', [ServiceIncidentController::class, 'place'])->whereNumber('id');
     Route::get('/service-orders/{id}/bull-replacements', [ServiceOrderController::class, 'getBullReplacements'])->whereNumber('id');
     Route::get('/service-orders/{id}/bull-history', [ServiceOrderController::class, 'bullHistory'])->whereNumber('id');
     Route::get('/service-orders/{id}/bull-origins', [ServiceOrderController::class, 'bullOrigins'])->whereNumber('id');

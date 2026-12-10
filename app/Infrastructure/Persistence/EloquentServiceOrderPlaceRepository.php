@@ -142,7 +142,7 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
     private function locationRows(int $serviceOrderId, int $companyId): \Illuminate\Database\Eloquent\Builder
     {
         return ServiceOrderLocation::query()
-            ->with('paddock:id,name')
+            ->with(['paddock:id,name', 'movedBy:id,name'])
             ->where('company_id', $companyId)
             ->where('service_order_id', $serviceOrderId)
             ->orderBy('entered_on')
@@ -176,6 +176,7 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
             source: PaddockStaySource::from((string) $row->source),
             movedByUserId: $row->moved_by_user_id !== null ? (int) $row->moved_by_user_id : null,
             paddockName: $row->paddock?->name,
+            movedByName: $row->movedBy?->name,
         );
     }
 
