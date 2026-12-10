@@ -33,6 +33,7 @@ class IssueServiceOrdersRequest extends FormRequest
             'lots.*.service_type'                => 'sometimes|string|in:single,multi,rotation',
             // Where the service is meant to happen and the other batches it serves (P8, P17).
             'lots.*.paddock_id'                  => 'nullable|integer',
+            'lots.*.unregistered_place'          => 'nullable|boolean',
             'lots.*.served_batch_ids'            => 'nullable|array',
             'lots.*.served_batch_ids.*'          => 'integer',
             'lots.*.place_decisions'             => 'nullable|array',

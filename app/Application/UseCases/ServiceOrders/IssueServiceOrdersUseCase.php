@@ -118,7 +118,9 @@ final class IssueServiceOrdersUseCase
             acceptNotRested: $dto->acceptNotRested,
             employeeId: $dto->employeeId,
             otherServedBatchIds: $lot->otherServedBatchIds,
-            place: $lot->paddockId !== null ? ServicePlaceChoice::paddock($lot->paddockId) : null,
+            place: $lot->unregisteredPlace
+                ? ServicePlaceChoice::unregistered()
+                : ($lot->paddockId !== null ? ServicePlaceChoice::paddock($lot->paddockId) : null),
             placeDecisions: $lot->placeDecisions
         );
     }

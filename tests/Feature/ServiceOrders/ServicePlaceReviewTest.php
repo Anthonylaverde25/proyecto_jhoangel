@@ -104,6 +104,48 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
         $this->assertSame($this->north->id, (int) BatchPaddockStay::where('batch_id', $this->rearing->id)->whereNull('left_on')->value('paddock_id'));
     }
 
+    public function test_the_new_order_sheet_started_today_answers_the_place_of_each_lot(): void
+    {
+        $bull = $this->bull('ANTHONY-TORO-TEST-004');
+        $issue = fn (array $lot) => $this->apiAs('POST', '/service-orders/issue', [
+            'service_method' => 'NATURAL',
+            'start_date' => self::START,
+            'lots' => [array_merge(['batch_id' => $this->cows->id, 'male_caravan_ids' => [$bull->id]], $lot)],
+        ]);
+
+        // Without answers the sheet is refused on its lot, one error per group.
+        $refused = $issue([])->assertStatus(422);
+        $this->assertContains("lots.0.place_decisions.batch:{$this->neighbours->id}", array_keys($refused->json('errors')));
+
+        $orderId = (int) $issue([
+            'place_decisions' => [
+                ['group' => "unfit:{$this->cows->id}", 'action' => 'SET_ASIDE', 'destination_batch_id' => $this->empties->id],
+                ['group' => "batch:{$this->neighbours->id}", 'action' => 'INCLUDE'],
+            ],
+        ])->assertSuccessful()->json('orders.0.id');
+
+        $this->assertEqualsCanonicalizing([$this->cows->id, $this->neighbours->id], ServiceOrderBatch::where('service_order_id', $orderId)->pluck('batch_id')->all());
+        $this->assertSame($this->empties->id, (int) $this->immature->fresh()->batch_id);
+    }
+
+    public function test_the_new_order_sheet_can_start_in_a_place_not_registered(): void
+    {
+        $orderId = (int) $this->apiAs('POST', '/service-orders/issue', [
+            'service_method' => 'NATURAL',
+            'start_date' => self::START,
+            'lots' => [[
+                'batch_id' => $this->cows->id,
+                'male_caravan_ids' => [$this->bull('ANTHONY-TORO-TEST-004')->id],
+                'unregistered_place' => true,
+                'place_decisions' => [['group' => "unfit:{$this->cows->id}", 'action' => 'SET_ASIDE', 'destination_batch_id' => $this->empties->id]],
+            ]],
+        ])->assertSuccessful()->json('orders.0.id');
+
+        // Nobody else is reviewed there, and the order has no paddock.
+        $this->assertSame([$this->cows->id], ServiceOrderBatch::where('service_order_id', $orderId)->pluck('batch_id')->all());
+        $this->assertNull(\App\Models\ServiceOrderLocation::where('service_order_id', $orderId)->value('paddock_id'));
+    }
+
     public function test_females_cannot_be_set_aside_into_a_batch_that_stays_with_the_bulls(): void
     {
         $this->stay($this->empties, $this->south, close: true);

@@ -25,7 +25,8 @@ final readonly class ServiceOrderLotDTO
         public array $plannedSemen = [],
         public ?int $paddockId = null,
         public array $otherServedBatchIds = [],
-        public array $placeDecisions = []
+        public array $placeDecisions = [],
+        public bool $unregisteredPlace = false
     ) {
     }
 
@@ -49,6 +50,7 @@ final readonly class ServiceOrderLotDTO
             serviceType: (string) ($data['service_type'] ?? 'multi'),
             plannedSemen: $plannedSemen,
             paddockId: isset($data['paddock_id']) ? (int) $data['paddock_id'] : null,
+            unregisteredPlace: filter_var($data['unregistered_place'] ?? false, FILTER_VALIDATE_BOOLEAN),
             otherServedBatchIds: array_values(array_diff(
                 array_map('intval', (array) ($data['served_batch_ids'] ?? [])),
                 [(int) $data['batch_id']]
