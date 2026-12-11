@@ -16,6 +16,10 @@ use Illuminate\Support\Facades\DB;
  *    there asks about them; tried with «Sumarlo al servicio».
  *  - «Vacas del Norte» (VN-001..008) in the Potrero Norte: rotating the service back there asks
  *    about them; tried with «Mover el lote a otro potrero».
+ *  - «Vacas con terneras» (VT-001..006 cows, VT-007..008 weaned heifer calves) in the Potrero Este:
+ *    once added to the service, its two calves are asked about; tried with «Apartarlas a otro lote».
+ *  - «Vacas con ternera» (VD-001..006 cows, VD-007 a weaned heifer calf) in the Potrero Norte: tried
+ *    with «Dejarlas con los toros», which raises the unwanted-exposure incident.
  * Creates only what is missing: never touches a batch already operated.
  *     php artisan tenants:seed --class=PaddockMoveIntoServiceTestSeeder
  */
@@ -23,13 +27,13 @@ class PaddockMoveIntoServiceTestSeeder extends Seeder
 {
     use WithoutModelEvents;
 
-    /** batch => [paddock, tag prefix, days ago it entered] */
+    /** batch => [paddock, tag prefix, days ago it entered, open cows, weaned heifer calves] */
     public const BATCHES = [
-        'Vacas del Este' => ['Potrero Este', 'VE', 3],
-        'Vacas del Norte' => ['Potrero Norte', 'VN', 0],
+        'Vacas del Este' => ['Potrero Este', 'VE', 3, 8, 0],
+        'Vacas del Norte' => ['Potrero Norte', 'VN', 0, 8, 0],
+        'Vacas con terneras' => ['Potrero Este', 'VT', 0, 6, 2],
+        'Vacas con ternera' => ['Potrero Norte', 'VD', 0, 6, 1],
     ];
-
-    private const COWS = 8;
 
     public function run(): void
     {
@@ -41,13 +45,20 @@ class PaddockMoveIntoServiceTestSeeder extends Seeder
         $companyId = (int) $company->id;
         app(ICompanyContext::class)->setCompanyId($companyId);
 
-        foreach (self::BATCHES as $name => [$paddock, $prefix, $enteredDaysAgo]) {
-            $this->seedBatch($companyId, $name, $paddock, $prefix, $enteredDaysAgo);
+        foreach (self::BATCHES as $name => [$paddock, $prefix, $enteredDaysAgo, $cows, $calves]) {
+            $this->seedBatch($companyId, $name, $paddock, $prefix, $enteredDaysAgo, $cows, $calves);
         }
     }
 
-    private function seedBatch(int $companyId, string $name, string $paddock, string $prefix, int $enteredDaysAgo): void
-    {
+    private function seedBatch(
+        int $companyId,
+        string $name,
+        string $paddock,
+        string $prefix,
+        int $enteredDaysAgo,
+        int $cows,
+        int $calves,
+    ): void {
         if (DB::table('batches')->where('company_id', $companyId)->where('name', $name)->exists()) {
             $this->command?->info("PaddockMoveIntoServiceTestSeeder: «{$name}» ya existe. Se omite.");
 
@@ -76,31 +87,52 @@ class PaddockMoveIntoServiceTestSeeder extends Seeder
             'updated_at' => now(),
         ]);
 
-        $category = DB::table('animal_categories')->where('code', 'VACA')->value('id');
+        $cow = DB::table('animal_categories')->where('code', 'VACA')->value('id');
+        $calf = DB::table('animal_categories')->where('code', 'TERNERO')->value('id');
         $subcategory = DB::table('animal_subcategories')->where('code', 'RODEO_GENERAL')->value('id');
         $breed = DB::table('breeds')->orderBy('id')->value('id');
 
-        for ($i = 1; $i <= self::COWS; $i++) {
-            DB::table('caravans')->insert([
+        $mothers = [];
+        for ($i = 1; $i <= $cows + $calves; $i++) {
+            $isCalf = $i > $cows;
+            $id = (int) DB::table('caravans')->insertGetId([
                 'company_id' => $companyId,
                 'batch_id' => $batchId,
                 'batch_assigned_at' => now(),
                 'identification' => sprintf('%s-%03d', $prefix, $i),
-                'tagged_at' => '2023-03-15',
-                'category_id' => $category,
-                'subcategory_id' => $subcategory,
+                'tagged_at' => $isCalf ? '2025-09-10' : '2023-03-15',
+                'category_id' => $isCalf ? $calf : $cow,
+                'subcategory_id' => $isCalf ? null : $subcategory,
                 'breed_id' => $breed,
                 'sex' => 'H',
-                'teeth' => 8,
+                'teeth' => $isCalf ? 0 : 8,
                 'is_breeding_eligible' => true,
-                'entry_date' => '2023-03-15',
+                'entry_date' => $isCalf ? '2025-09-10' : '2023-03-15',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            if (!$isCalf) {
+                $mothers[] = $id;
+                continue;
+            }
+
+            // A weaned heifer calf: not of a breeding category, so the bulls must not reach her.
+            DB::table('caravan_lineage')->insert([
+                'caravan_id' => $id,
+                'mother_id' => $mothers[($i - $cows - 1) % count($mothers)],
+                'birth_date' => '2025-09-10',
+                'is_nursing' => false,
+                'nursing_ended_at' => '2026-04-15',
+                'nursing_end_reason' => 'WEANED',
+                'weaning_type' => 'TRADITIONAL',
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);
         }
 
         // The batch keeps its head count stored: inserting caravans directly does not update it.
-        DB::table('batches')->where('id', $batchId)->update(['caravans_count' => self::COWS]);
+        DB::table('batches')->where('id', $batchId)->update(['caravans_count' => $cows + $calves]);
 
         DB::table('batch_paddock_stays')->insert([
             'company_id' => $companyId,
@@ -114,6 +146,7 @@ class PaddockMoveIntoServiceTestSeeder extends Seeder
             'updated_at' => now(),
         ]);
 
-        $this->command?->info("PaddockMoveIntoServiceTestSeeder: «{$name}» con " . self::COWS . " vacas en el {$paddock}.");
+        $calvesText = $calves === 1 ? '1 ternera' : "{$calves} terneras";
+        $this->command?->info("PaddockMoveIntoServiceTestSeeder: «{$name}» con {$cows} vacas y {$calvesText} en el {$paddock}.");
     }
 }
