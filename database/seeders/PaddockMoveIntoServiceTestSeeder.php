@@ -20,6 +20,8 @@ use Illuminate\Support\Facades\DB;
  *    once added to the service, its two calves are asked about; tried with «Apartarlas a otro lote».
  *  - «Vacas con ternera» (VD-001..006 cows, VD-007 a weaned heifer calf) in the Potrero Norte: tried
  *    with «Dejarlas con los toros», which raises the unwanted-exposure incident.
+ *  - «Vacas del Sur» (VS-001..005 cows, VS-006 a weaned heifer calf) in the Potrero Sur: moved on its
+ *    own to where the bulls are, it joins the service and is asked only about its calf.
  * Creates only what is missing: never touches a batch already operated.
  *     php artisan tenants:seed --class=PaddockMoveIntoServiceTestSeeder
  */
@@ -33,6 +35,7 @@ class PaddockMoveIntoServiceTestSeeder extends Seeder
         'Vacas del Norte' => ['Potrero Norte', 'VN', 0, 8, 0],
         'Vacas con terneras' => ['Potrero Este', 'VT', 0, 6, 2],
         'Vacas con ternera' => ['Potrero Norte', 'VD', 0, 6, 1],
+        'Vacas del Sur' => ['Potrero Sur', 'VS', 0, 5, 1],
     ];
 
     public function run(): void
