@@ -116,17 +116,33 @@ final class SendServiceLocationRemindersUseCase
 
         $since = $this->reminders->lastAnsweredOn($service['order_id']) ?? $service['started_on'];
         $sinceLabel = $since !== null ? ' desde el ' . date('d/m/Y', (int) strtotime($since)) : '';
+        $nobody = count(array_filter($unanswered, static fn (ServiceReminderStatus $s): bool => $s === ServiceReminderStatus::NO_RECIPIENT));
         $this->incidents->raise(
             $service['company_id'],
             $service['order_id'],
             null,
             ServiceOrderIncidentType::LOCATION_UNCONFIRMED,
-            "{$service['code']} sin confirmar{$sinceLabel}: dos recordatorios por WhatsApp sin respuesta. Revisá dónde están los lotes y los toros.",
-            ['since' => $since],
+            "{$service['code']} sin confirmar{$sinceLabel}: " . $this->why($nobody, count($unanswered)) . ' Revisá dónde están los lotes y los toros.',
+            ['since' => $since, 'without_recipient' => $nobody],
             null
         );
 
         return true;
+    }
+
+    /**
+     * What the reminders found, said as it happened (M4): nobody to ask is not someone who did not answer.
+     */
+    private function why(int $withoutRecipient, int $total): string
+    {
+        if ($withoutRecipient === $total) {
+            return 'la orden no tiene un responsable con WhatsApp a quién preguntar. Asigná uno en la orden.';
+        }
+        if ($withoutRecipient === 0) {
+            return 'dos recordatorios por WhatsApp sin respuesta.';
+        }
+
+        return 'un recordatorio por WhatsApp quedó sin respuesta y el otro no tuvo responsable a quién mandarlo.';
     }
 
     /**

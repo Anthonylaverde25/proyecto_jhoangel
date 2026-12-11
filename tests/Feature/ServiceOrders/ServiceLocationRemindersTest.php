@@ -133,6 +133,7 @@ class ServiceLocationRemindersTest extends VeterinaryTestCase
         $incident = ServiceOrderIncident::where('type', 'LOCATION_UNCONFIRMED')->sole();
         $this->assertSame($this->orderId, (int) $incident->service_order_id);
         $this->assertStringStartsWith("{$this->code()} sin confirmar desde el 05/12/2026", $incident->detail);
+        $this->assertStringContainsString('dos recordatorios por WhatsApp sin respuesta', $incident->detail);
         // Only one while it is open.
         $this->assertSame(0, $this->remind('2027-01-07')['unconfirmed']);
     }
@@ -143,7 +144,25 @@ class ServiceLocationRemindersTest extends VeterinaryTestCase
         $this->remind('2027-01-04');
 
         $this->assertSame(['NO_RECIPIENT', 'NO_RECIPIENT'], ServiceOrderReminder::orderBy('id')->pluck('status')->all());
-        $this->assertSame(1, ServiceOrderIncident::where('type', 'LOCATION_UNCONFIRMED')->count());
+        $detail = ServiceOrderIncident::where('type', 'LOCATION_UNCONFIRMED')->sole()->detail;
+        // M4: nothing was sent, so nobody "did not answer".
+        $this->assertStringContainsString('no tiene un responsable con WhatsApp a quién preguntar', $detail);
+        $this->assertStringNotContainsString('sin respuesta', $detail);
+    }
+
+    public function test_one_reminder_without_recipient_and_one_unanswered_say_both(): void
+    {
+        $this->remind('2026-12-20');
+        $this->makeResponsible(lastInbound: '2026-11-01 10:00:00');
+        config(['whatsapp.enabled' => true]);
+        $this->remind('2027-01-04');
+        $this->remind('2027-01-06');
+
+        $this->assertSame(['NO_RECIPIENT', 'UNANSWERED'], ServiceOrderReminder::orderBy('id')->pluck('status')->all());
+        $this->assertStringContainsString(
+            'un recordatorio por WhatsApp quedó sin respuesta y el otro no tuvo responsable',
+            ServiceOrderIncident::where('type', 'LOCATION_UNCONFIRMED')->sole()->detail,
+        );
     }
 
     public function test_yes_confirms_and_closes_the_novedad(): void
