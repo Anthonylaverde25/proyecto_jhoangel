@@ -58,8 +58,27 @@ final class AssistantBlockSummarizer
             'timeline' => $this->summarizeTimeline($block),
             'action' => $this->summarizeAction($block),
             'confirmation' => $this->stringField($block, 'summary'),
+            'choice' => $this->summarizeChoice($block),
             default => '',
         };
+    }
+
+    /**
+     * The question and its options, so the next turn knows what the picked option answers.
+     *
+     * @param array<string, mixed> $block
+     */
+    private function summarizeChoice(array $block): string
+    {
+        $labels = [];
+        foreach (is_array($block['options'] ?? null) ? $block['options'] : [] as $option) {
+            if (is_array($option) && is_string($option['label'] ?? null) && $option['label'] !== '') {
+                $labels[] = $option['label'];
+            }
+        }
+        $question = $this->stringField($block, 'question');
+
+        return $labels === [] ? $question : trim("{$question} Opciones: " . implode(' / ', $labels) . '.');
     }
 
     /** @param array<string, mixed> $block */

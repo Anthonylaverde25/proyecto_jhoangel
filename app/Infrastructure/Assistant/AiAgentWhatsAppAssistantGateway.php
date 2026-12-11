@@ -78,8 +78,29 @@ final class AiAgentWhatsAppAssistantGateway implements IWhatsAppAssistantGateway
                 : null,
             // Opaque to api-laravel: kept with the button message and sent back on Confirmar as it came.
             'pending_action' => is_array($data['pending_action'] ?? null) && $data['pending_action'] !== [] ? $data['pending_action'] : null,
+            'choice' => $this->choice($data['choice'] ?? null),
             'tools_used' => $toolsUsed,
             'grounded' => (bool) ($data['grounded'] ?? false),
         ];
+    }
+
+    /**
+     * A question with two or three options, as WhatsApp reply buttons allow; anything else is dropped.
+     *
+     * @return array{question: string, options: list<string>}|null
+     */
+    private function choice(mixed $raw): ?array
+    {
+        if (!is_array($raw) || !is_string($raw['question'] ?? null) || trim($raw['question']) === '' || !is_array($raw['options'] ?? null)) {
+            return null;
+        }
+        $options = [];
+        foreach ($raw['options'] as $option) {
+            if (is_string($option) && trim($option) !== '') {
+                $options[] = mb_substr(trim($option), 0, 20);
+            }
+        }
+
+        return count($options) >= 2 ? ['question' => trim($raw['question']), 'options' => array_slice($options, 0, 3)] : null;
     }
 }

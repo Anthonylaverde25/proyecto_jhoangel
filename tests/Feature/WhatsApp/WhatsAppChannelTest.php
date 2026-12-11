@@ -726,6 +726,30 @@ final class WhatsAppChannelTest extends McpTestCase
         $this->assertNull(end($this->assistantCalls)['confirmed_action']);
     }
 
+    public function test_a_choice_goes_out_as_one_button_per_option_and_the_tap_comes_back_as_its_title(): void
+    {
+        $this->assistantResponder = static fn (): array => [
+            'text' => '',
+            'confirmation' => null,
+            'choice' => ['question' => 'Otro lote en Potrero Sur — Recría. ¿Qué hacemos con Recría?', 'options' => ['Mover de potrero', 'Dejar con toros']],
+            'tools_used' => ['rotar_potrero'],
+            'grounded' => true,
+        ];
+        $this->postSignedWebhook($this->textWebhookPayload('wamid.ch.1', 'rotá el norte al sur'))->assertOk();
+
+        $sent = end($this->sentMessages);
+        $this->assertSame('buttons', $sent['type']);
+        $this->assertStringContainsString('¿Qué hacemos con Recría?', $sent['body']);
+        $this->assertSame(['choice_1' => 'Mover de potrero', 'choice_2' => 'Dejar con toros'], $sent['buttons']);
+
+        // The tap is an answer, not a confirmation: it reaches the assistant as the user's words.
+        $this->assistantResponder = null;
+        $this->postSignedWebhook($this->buttonReplyWebhookPayload('wamid.ch.2', 'choice_1', 'Mover de potrero'))->assertOk();
+        $call = end($this->assistantCalls);
+        $this->assertNull($call['confirmed_action']);
+        $this->assertSame('Mover de potrero', end($call['messages'])['content']);
+    }
+
     public function test_a_plain_yes_right_after_the_buttons_confirms_too(): void
     {
         $action = ['actions' => [['tool' => 'registrar_aborto', 'arguments' => ['modo' => 'registrar']]]];

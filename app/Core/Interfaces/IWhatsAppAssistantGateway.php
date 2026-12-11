@@ -12,7 +12,8 @@ interface IWhatsAppAssistantGateway
     /**
      * @param list<array{role: string, content: string}> $messages history plus the current message
      * @param array<string, mixed>|null $confirmedAction the write(s) the user confirmed: run as stored
-     * @return array{text: string, confirmation: ?string, pending_action: ?array<string, mixed>, tools_used: list<string>, grounded: bool}
+     * @return array{text: string, confirmation: ?string, pending_action: ?array<string, mixed>, choice: ?array{question: string, options: list<string>}, tools_used: list<string>, grounded: bool}
+     *         choice: a question to send with one reply button per option (only without a confirmation)
      *
      * @throws AssistantUnavailableException
      */

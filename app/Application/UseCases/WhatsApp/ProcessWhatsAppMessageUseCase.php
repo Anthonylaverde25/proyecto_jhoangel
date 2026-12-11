@@ -433,6 +433,31 @@ final class ProcessWhatsAppMessageUseCase
                 $outWamid,
                 is_array($turnReply['pending_action'] ?? null) ? $turnReply['pending_action'] : null
             );
+        } elseif (is_array($turnReply['choice'] ?? null)) {
+            // A question the user answers with one of its options: the tapped button comes back as its title.
+            $parts = [$header];
+            if ($transcriptionLine !== null) {
+                $parts[] = $transcriptionLine;
+            }
+            if ($text !== '') {
+                $parts[] = $text;
+            }
+            $parts[] = (string) $turnReply['choice']['question'];
+
+            $buttons = [];
+            foreach (array_values($turnReply['choice']['options']) as $index => $label) {
+                $buttons['choice_' . ($index + 1)] = (string) $label;
+            }
+
+            $buttonBody = mb_substr(implode("\n", $parts), 0, self::MAX_INTERACTIVE_BODY_LENGTH);
+            $outWamid = $this->whatsapp->sendButtons($to, $buttonBody, $buttons);
+            $this->conversations->recordOutbound(
+                $conversation->getId(),
+                $companyId,
+                InboundWhatsAppMessage::KIND_BUTTON,
+                $buttonBody,
+                $outWamid
+            );
         } else {
             $headerBlock = $transcriptionLine !== null ? "{$header}\n{$transcriptionLine}" : $header;
             $fullText = $text !== '' ? "{$headerBlock}\n{$text}" : $headerBlock;
