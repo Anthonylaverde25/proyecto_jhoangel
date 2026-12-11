@@ -5,19 +5,30 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Application\DTOs\RegisterBatchWeighingDTO;
+use App\Application\DTOs\RegisterPaddockWeighingDTO;
+use App\Application\Services\AiClientWriteJournal;
+use App\Application\Services\AiWriteSubjects;
 use App\Application\UseCases\WeighingOrders\AssignWeighingOrderUseCase;
 use App\Application\UseCases\WeighingOrders\BuildWeighingOrderWhatsAppShareUseCase;
+use App\Application\UseCases\WeighingOrders\GetPaddockWeighingCompositionUseCase;
 use App\Application\UseCases\WeighingOrders\GetWeighingOrderUseCase;
+use App\Application\UseCases\WeighingOrders\PreviewPaddockWeighingUseCase;
 use App\Application\UseCases\WeighingOrders\ListBatchWeighingsUseCase;
 use App\Application\UseCases\WeighingOrders\RecordWeighingOrderWhatsAppNotificationUseCase;
 use App\Application\UseCases\WeighingOrders\RegisterBatchWeighingUseCase;
+use App\Application\UseCases\WeighingOrders\RegisterPaddockWeighingUseCase;
+use App\Core\ValueObjects\PaddockCategoryWeight;
+use App\Core\Enums\AiWriteAction;
 use App\Core\Exceptions\WeighingOrderDomainException;
 use App\Core\Interfaces\ICompanyContext;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\WeighingOrders\AiPaddockWeighingRequest;
 use App\Http\Requests\WeighingOrders\AssignWeighingOrderRequest;
 use App\Http\Requests\WeighingOrders\RecordWeighingOrderNotificationRequest;
 use App\Http\Requests\WeighingOrders\RegisterBatchWeighingRequest;
+use App\Http\Requests\WeighingOrders\RegisterPaddockWeighingRequest;
 use App\Http\Resources\WeighingOrderResource;
+use App\Http\Support\AiClientOriginResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -52,6 +63,68 @@ class WeighingOrderController extends Controller
         }
 
         return response()->json(new WeighingOrderResource($order), 201);
+    }
+
+    public function registerPaddock(RegisterPaddockWeighingRequest $request, int $id, RegisterPaddockWeighingUseCase $useCase): JsonResponse
+    {
+        try {
+            $dto = RegisterPaddockWeighingDTO::fromArray($request->validated(), $id, $this->companyId(), $request->user()?->id);
+            $order = $useCase($dto);
+        } catch (WeighingOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(new WeighingOrderResource($order), 201);
+    }
+
+    /**
+     * A paddock weighing from an AI channel: with `dry_run` the review the user confirms (nothing is
+     * written); without it, the same write as the screen, journaled as an AI write.
+     */
+    public function aiRegisterPaddock(
+        AiPaddockWeighingRequest $request,
+        int $id,
+        PreviewPaddockWeighingUseCase $preview,
+        RegisterPaddockWeighingUseCase $register,
+        AiClientWriteJournal $journal,
+        AiClientOriginResolver $origins,
+    ): JsonResponse {
+        try {
+            $dto = RegisterPaddockWeighingDTO::fromArray($request->validated(), $id, $this->companyId(), $request->user()?->id);
+            if ($request->dryRun()) {
+                return response()->json($preview($dto));
+            }
+            $order = $journal->within(
+                $origins->resolve($request),
+                AiWriteAction::PADDOCK_WEIGHING,
+                fn () => $register($dto),
+                AiWriteSubjects::paddockWeighing(...),
+            );
+        } catch (WeighingOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(new WeighingOrderResource($order), 201);
+    }
+
+    public function paddockComposition(int $id, GetPaddockWeighingCompositionUseCase $useCase): JsonResponse
+    {
+        try {
+            $rows = $useCase($id, $this->companyId());
+        } catch (WeighingOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(array_map(static fn (PaddockCategoryWeight $row): array => [
+            'batch_id' => $row->batchId,
+            'batch_name' => $row->batchName,
+            'category_id' => $row->categoryId,
+            'category_name' => $row->name,
+            'sex' => $row->sex,
+            'heads' => $row->heads,
+            'weighed' => $row->weighed,
+            'average_kg' => $row->averageKg,
+        ], $rows));
     }
 
     public function byBatch(int $batchId, ListBatchWeighingsUseCase $useCase): JsonResponse
@@ -116,7 +189,7 @@ class WeighingOrderController extends Controller
 
     private function domainError(WeighingOrderDomainException $e): JsonResponse
     {
-        $status = $e->getErrorCode() === 'WEIGHING_ORDER_NOT_FOUND' ? 404 : 422;
+        $status = in_array($e->getErrorCode(), ['WEIGHING_ORDER_NOT_FOUND', 'PADDOCK_NOT_FOUND'], true) ? 404 : 422;
 
         return response()->json(['message' => $e->getMessage(), 'code' => $e->getErrorCode()], $status);
     }

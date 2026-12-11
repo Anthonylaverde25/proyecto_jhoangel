@@ -37,13 +37,26 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
 
     public function categoryComposition(int $batchId): array
     {
-        return Caravan::inPossession()
-            ->resident()
-            ->where('caravans.batch_id', $batchId)
-            ->leftJoin('animal_categories', 'animal_categories.id', '=', 'caravans.category_id')
-            ->leftJoin('caravan_weights', function ($join) {
-                $join->on('caravan_weights.caravan_id', '=', 'caravans.id')->where('caravan_weights.current', true);
-            })
+        $bySex = $this->compositionQuery($batchId)
+            ->where('animal_categories.sex', 'BOTH')
+            ->groupBy('caravans.category_id', 'caravans.sex')
+            ->orderBy('caravans.sex', 'desc')
+            ->get([
+                'caravans.category_id',
+                'caravans.sex',
+                DB::raw('COUNT(*) as total'),
+                DB::raw('COUNT(caravan_weights.id) as weighed'),
+                DB::raw('AVG(caravan_weights.weight) as average'),
+            ])
+            ->groupBy('category_id')
+            ->map(fn ($rows) => $rows->map(fn ($row) => [
+                'sex' => $row->sex instanceof \BackedEnum ? (string) $row->sex->value : (string) $row->sex,
+                'count' => (int) $row->total,
+                'weighed_count' => (int) $row->weighed,
+                'average_weight' => $row->average !== null ? round((float) $row->average, 2) : null,
+            ])->values()->all());
+
+        return $this->compositionQuery($batchId)
             ->groupBy('caravans.category_id', 'animal_categories.name')
             ->orderByDesc('total')
             ->get([
@@ -59,9 +72,23 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
                 'count' => (int) $row->total,
                 'weighed_count' => (int) $row->weighed,
                 'average_weight' => $row->average !== null ? round((float) $row->average, 2) : null,
+                // A category of both sexes (Ternero) is weighed per sex: its rows, males first.
+                'sexes' => $bySex[$row->category_id] ?? null,
             ])
             ->values()
             ->all();
+    }
+
+    /** The resident animals in possession of a batch, with their category and current weight. */
+    private function compositionQuery(int $batchId): \Illuminate\Database\Eloquent\Builder
+    {
+        return Caravan::inPossession()
+            ->resident()
+            ->where('caravans.batch_id', $batchId)
+            ->leftJoin('animal_categories', 'animal_categories.id', '=', 'caravans.category_id')
+            ->leftJoin('caravan_weights', function ($join) {
+                $join->on('caravan_weights.caravan_id', '=', 'caravans.id')->where('caravan_weights.current', true);
+            });
     }
 
     public function categoryWeightReadings(int $batchId): array

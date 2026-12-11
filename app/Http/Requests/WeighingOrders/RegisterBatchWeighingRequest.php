@@ -43,10 +43,13 @@ class RegisterBatchWeighingRequest extends FormRequest
             'entry' => ['required', Rule::in([BatchWeighingEntry::LOADS->value, BatchWeighingEntry::BY_CATEGORY->value])],
             'averages' => ['required_if:entry,BY_CATEGORY', 'prohibited_unless:entry,BY_CATEGORY', 'array', 'min:1', 'max:50'],
             'averages.*.category_id' => ['nullable', 'integer', 'exists:animal_categories,id'],
+            // Only a category of both sexes is split: M or H, or absent for the whole category.
+            'averages.*.sex' => ['nullable', 'string', 'in:M,H'],
             'averages.*.head_count' => ['required', 'integer', 'min:1', 'max:100000'],
             'averages.*.average_weight' => ['required', 'numeric', 'gt:0', 'max:1200'],
             'groups' => ['required_if:entry,LOADS', 'prohibited_unless:entry,LOADS', 'array', 'min:1', 'max:200'],
             'groups.*.category_id' => ['nullable', 'integer', 'exists:animal_categories,id'],
+            'groups.*.sex' => ['nullable', 'string', 'in:M,H'],
             'groups.*.head_count' => ['required', 'integer', 'min:1', 'max:200'],
             'groups.*.gross_weight' => ['required', 'numeric', 'gt:0', 'max:100000'],
             'groups.*.tare_weight' => ['nullable', 'numeric', 'min:0', 'max:50000'],

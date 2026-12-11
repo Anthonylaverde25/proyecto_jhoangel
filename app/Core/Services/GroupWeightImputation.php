@@ -7,6 +7,7 @@ namespace App\Core\Services;
 use App\Core\Exceptions\WeighingOrderDomainException;
 use App\Core\ValueObjects\BatchWeighingMeasure;
 use App\Core\ValueObjects\CategoryAverageWeighing;
+use App\Core\ValueObjects\WeighingRowSex;
 
 /**
  * Turns a batch weighing into a weight per caravan.
@@ -20,24 +21,30 @@ use App\Core\ValueObjects\CategoryAverageWeighing;
 final class GroupWeightImputation
 {
     /**
-     * @param array<int, ?int> $categoryByCaravan the animals in possession in the batch: caravan id => category id
+     * @param array<int, array{categoryId: ?int, sex: string}> $animals the animals in possession in the batch, by caravan id
      * @param array<int, string> $categoryNames category id => name, for the message when the heads do not match
      * @return array<int, float> weight by caravan id, only for the categories weighed
      *
      * @throws WeighingOrderDomainException
      */
-    public function impute(BatchWeighingMeasure $measure, array $categoryByCaravan, array $categoryNames = []): array
+    public function impute(BatchWeighingMeasure $measure, array $animals, array $categoryNames = []): array
     {
         $weights = [];
 
         foreach ($measure->averagesByCategory() as $average) {
             $caravanIds = array_keys(array_filter(
-                $categoryByCaravan,
-                static fn (?int $categoryId): bool => $categoryId === $average->categoryId
+                $animals,
+                static fn (array $a): bool => $a['categoryId'] === $average->categoryId && WeighingRowSex::covers($average->sex, $a['sex'])
             ));
+            $name = WeighingRowSex::label($categoryNames[$average->categoryId ?? 0] ?? $average->categoryName, $average->sex);
 
             if (count($caravanIds) !== $average->headCount) {
-                throw $this->coverageMismatch($measure, $average, count($caravanIds), $categoryNames[$average->categoryId ?? 0] ?? null);
+                throw $this->coverageMismatch($measure, $average, count($caravanIds), $name);
+            }
+
+            // The whole category and one of its sexes cannot both be given: the calves would get two averages.
+            if (array_intersect_key($weights, array_flip($caravanIds)) !== []) {
+                throw WeighingOrderDomainException::domainError("{$name} está cargado dos veces.", 'DUPLICATE_CATEGORY_AVERAGE');
             }
 
             $weights += array_fill_keys($caravanIds, round($average->averageWeight, 2));
@@ -46,12 +53,12 @@ final class GroupWeightImputation
         return $weights;
     }
 
-    private function coverageMismatch(BatchWeighingMeasure $measure, CategoryAverageWeighing $average, int $inBatch, ?string $name): WeighingOrderDomainException
+    private function coverageMismatch(BatchWeighingMeasure $measure, CategoryAverageWeighing $average, int $inBatch, string $name): WeighingOrderDomainException
     {
         $heads = $average->headCount;
         $difference = abs($inBatch - $heads);
         $source = $measure->loads !== [] ? 'Las jaulas suman' : 'El pesaje declara';
-        $of = $name !== null ? " de {$name}" : '';
+        $of = " de {$name}";
         $hint = $heads < $inBatch
             ? "Faltan {$difference}: pesalas o revisá el conteo."
             : "Sobran {$difference}: revisá el conteo.";

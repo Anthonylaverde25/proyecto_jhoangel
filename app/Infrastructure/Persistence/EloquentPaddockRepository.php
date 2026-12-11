@@ -27,6 +27,9 @@ use Illuminate\Support\Facades\DB;
  */
 class EloquentPaddockRepository implements IPaddockRepository
 {
+    /** A row of a weighing: one sex of a category of both sexes, or the whole category (null). */
+    private const ROW_SEX = "CASE WHEN animal_categories.sex = 'BOTH' THEN caravans.sex END";
+
     public function findById(int $id, int $companyId): ?PaddockEntity
     {
         $model = $this->paddocks($companyId)->find($id);
@@ -109,7 +112,35 @@ class EloquentPaddockRepository implements IPaddockRepository
 
     public function categoryWeightsByPaddock(int $companyId): array
     {
-        $rows = Caravan::withoutGlobalScopes()
+        $byPaddock = [];
+        foreach ($this->residentWeights($companyId)->groupBy('bps.paddock_id', 'caravans.category_id', 'animal_categories.name')
+            ->orderByDesc('total')
+            ->get(['bps.paddock_id', 'caravans.category_id', 'animal_categories.name', ...$this->weightColumns()]) as $row) {
+            $byPaddock[(int) $row->paddock_id][] = $this->categoryWeight($row);
+        }
+
+        return $byPaddock;
+    }
+
+    public function categoryWeightsByBatch(int $paddockId, int $companyId): array
+    {
+        return $this->residentWeights($companyId)
+            ->join('batches', 'batches.id', '=', 'caravans.batch_id')
+            ->where('bps.paddock_id', $paddockId)
+            ->groupBy('caravans.batch_id', 'batches.name', 'caravans.category_id', 'animal_categories.name', DB::raw(self::ROW_SEX))
+            ->orderBy('batches.name')
+            ->orderByDesc('total')
+            ->orderByDesc('row_sex')
+            ->get(['caravans.batch_id', 'batches.name as batch_name', 'caravans.category_id', 'animal_categories.name', DB::raw(self::ROW_SEX.' as row_sex'), ...$this->weightColumns()])
+            ->map(fn ($row): PaddockCategoryWeight => $this->categoryWeight($row, (int) $row->batch_id, (string) $row->batch_name, $row->row_sex))
+            ->values()
+            ->all();
+    }
+
+    /** The animals in possession grazing a paddock today, with their category and current weight. */
+    private function residentWeights(int $companyId): \Illuminate\Database\Eloquent\Builder
+    {
+        return Caravan::withoutGlobalScopes()
             ->inPossession()
             ->resident()
             ->join('batch_paddock_stays as bps', function ($join) use ($companyId) {
@@ -120,30 +151,31 @@ class EloquentPaddockRepository implements IPaddockRepository
             ->leftJoin('animal_categories', 'animal_categories.id', '=', 'caravans.category_id')
             ->leftJoin('caravan_weights', function ($join) {
                 $join->on('caravan_weights.caravan_id', '=', 'caravans.id')->where('caravan_weights.current', true);
-            })
-            ->groupBy('bps.paddock_id', 'caravans.category_id', 'animal_categories.name')
-            ->orderByDesc('total')
-            ->get([
-                'bps.paddock_id',
-                'caravans.category_id',
-                'animal_categories.name',
-                DB::raw('COUNT(*) as total'),
-                DB::raw('COUNT(caravan_weights.id) as weighed'),
-                DB::raw('AVG(caravan_weights.weight) as average'),
-            ]);
+            });
+    }
 
-        $byPaddock = [];
-        foreach ($rows as $row) {
-            $byPaddock[(int) $row->paddock_id][] = new PaddockCategoryWeight(
-                $row->category_id !== null ? (int) $row->category_id : null,
-                $row->name !== null ? (string) $row->name : null,
-                (int) $row->total,
-                (int) $row->weighed,
-                $row->average !== null ? round((float) $row->average, 2) : null,
-            );
-        }
+    /** @return list<\Illuminate\Contracts\Database\Query\Expression> */
+    private function weightColumns(): array
+    {
+        return [
+            DB::raw('COUNT(*) as total'),
+            DB::raw('COUNT(caravan_weights.id) as weighed'),
+            DB::raw('AVG(caravan_weights.weight) as average'),
+        ];
+    }
 
-        return $byPaddock;
+    private function categoryWeight(object $row, ?int $batchId = null, ?string $batchName = null, ?string $sex = null): PaddockCategoryWeight
+    {
+        return new PaddockCategoryWeight(
+            $row->category_id !== null ? (int) $row->category_id : null,
+            $row->name !== null ? (string) $row->name : null,
+            (int) $row->total,
+            (int) $row->weighed,
+            $row->average !== null ? round((float) $row->average, 2) : null,
+            $batchId,
+            $batchName,
+            $sex,
+        );
     }
 
     public function batchesWithoutPaddock(int $companyId): array

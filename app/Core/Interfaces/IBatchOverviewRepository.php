@@ -25,7 +25,7 @@ interface IBatchOverviewRepository
     public function sexComposition(int $batchId): array;
 
     /**
-     * @return list<array{category_id: ?int, name: ?string, count: int, weighed_count: int, average_weight: ?float}> largest first
+     * @return list<array{category_id: ?int, name: ?string, count: int, weighed_count: int, average_weight: ?float, sexes: ?list<array{sex: string, count: int, weighed_count: int, average_weight: ?float}>}> largest first
      */
     public function categoryComposition(int $batchId): array;
 

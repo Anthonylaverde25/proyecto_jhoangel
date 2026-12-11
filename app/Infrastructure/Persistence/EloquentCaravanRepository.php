@@ -552,12 +552,15 @@ class EloquentCaravanRepository implements ICaravanRepository
         return (bool) Caravan::destroy($id);
     }
 
-    public function findCategoriesInPossessionByBatch(int $batchId): array
+    public function findResidentAnimalsByBatch(int $batchId): array
     {
-        return Caravan::inPossession()->where('caravans.batch_id', $batchId)
+        return Caravan::inPossession()->resident()->where('caravans.batch_id', $batchId)
             ->orderBy('caravans.id')
-            ->pluck('caravans.category_id', 'caravans.id')
-            ->map(static fn ($id): ?int => $id !== null ? (int) $id : null)
+            ->get(['caravans.id', 'caravans.category_id', 'caravans.sex'])
+            ->mapWithKeys(static fn ($row): array => [(int) $row->id => [
+                'categoryId' => $row->category_id !== null ? (int) $row->category_id : null,
+                'sex' => $row->sex instanceof \BackedEnum ? (string) $row->sex->value : (string) $row->sex,
+            ]])
             ->all();
     }
 
@@ -613,7 +616,7 @@ class EloquentCaravanRepository implements ICaravanRepository
             ->map(fn ($row) => [
                 'id' => (int) $row->id,
                 'label' => AnimalLabel::of(null, (string) $row->mother_identification, (string) $row->sex),
-                'sex' => (string) $row->sex,
+                'sex' => $row->sex instanceof \BackedEnum ? (string) $row->sex->value : (string) $row->sex,
                 'birth_date' => substr((string) $row->birth_date, 0, 10),
                 'birth_weight' => $row->entry_weight !== null ? (float) $row->entry_weight : null,
                 'mother_id' => (int) $row->mother_id,

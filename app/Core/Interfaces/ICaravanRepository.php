@@ -93,11 +93,12 @@ interface ICaravanRepository
 
 
     /**
-     * The category of each animal in possession in a batch.
+     * The category and sex of each animal in possession in a batch that is there: a bull out on a
+     * service stays in its batch but is not grazing with it, so it is left out.
      *
-     * @return array<int, ?int> caravan id => category id
+     * @return array<int, array{categoryId: ?int, sex: string}> by caravan id
      */
-    public function findCategoriesInPossessionByBatch(int $batchId): array;
+    public function findResidentAnimalsByBatch(int $batchId): array;
 
     /**
      * @param int $batchId

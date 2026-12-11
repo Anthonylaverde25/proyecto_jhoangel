@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class WeighingOrder extends Model
 {
     protected $fillable = [
-        'company_id', 'code', 'status', 'kind', 'mode', 'weighing_type_id', 'batch_id',
+        'company_id', 'code', 'status', 'kind', 'mode', 'weighing_type_id', 'batch_id', 'paddock_id',
         'batch_entry', 'declared_head_count', 'declared_average_weight',
         'shrunk_condition', 'shrink_pct', 'weighing_date', 'weighing_time', 'planned_head_count',
         'requested_by_user_id', 'employee_id', 'completed_by_employee_id',
@@ -24,6 +24,7 @@ class WeighingOrder extends Model
         'company_id' => 'integer',
         'weighing_type_id' => 'integer',
         'batch_id' => 'integer',
+        'paddock_id' => 'integer',
         'shrink_pct' => 'decimal:2',
         'declared_head_count' => 'integer',
         'declared_average_weight' => 'decimal:2',
@@ -63,6 +64,11 @@ class WeighingOrder extends Model
     public function batch(): BelongsTo
     {
         return $this->belongsTo(Batch::class);
+    }
+
+    public function paddock(): BelongsTo
+    {
+        return $this->belongsTo(Paddock::class);
     }
 
     public function groups(): HasMany

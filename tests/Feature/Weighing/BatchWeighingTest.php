@@ -471,4 +471,70 @@ class BatchWeighingTest extends TestCase
         $other = CaravanWeight::where('caravan_id', $caravans[1]->id)->where('current', true)->firstOrFail();
         $this->assertEqualsWithDelta(430.0, (float) $other->weight, 0.01);
     }
+
+    /** @return array{0: Batch, 1: Caravan[], 2: Caravan[]} two male and two female calves */
+    private function calvesOfBothSexes(): array
+    {
+        [$batch, $caravans] = $this->batchWith(4);
+        $ternero = (int) AnimalCategory::where('code', 'TERNERO')->value('id');
+        foreach ($caravans as $index => $caravan) {
+            $caravan->update(['category_id' => $ternero, 'sex' => $index < 2 ? 'M' : 'H']);
+        }
+
+        return [$batch, array_slice($caravans, 0, 2), array_slice($caravans, 2)];
+    }
+
+    public function test_calves_weighed_by_sex_receive_the_average_of_their_sex(): void
+    {
+        [$batch, $males, $females] = $this->calvesOfBothSexes();
+        $ternero = $males[0]->category_id;
+
+        $this->getJson("http://test.localhost/api/batches/{$batch->id}/overview", $this->headers())
+            ->assertOk()
+            ->assertJsonPath('category_composition.0.sexes.0.sex', 'M')
+            ->assertJsonPath('category_composition.0.sexes.1.count', 2);
+
+        $this->postJson('http://test.localhost/api/weighing-orders/register-batch', $this->averagesPayload($batch, [
+            ['category_id' => $ternero, 'sex' => 'M', 'head_count' => 2, 'average_weight' => 90],
+            ['category_id' => $ternero, 'sex' => 'H', 'head_count' => 2, 'average_weight' => 74],
+        ]), $this->headers())->assertStatus(201)
+            ->assertJsonPath('category_averages.0.label', 'Ternero · machos')
+            ->assertJsonPath('category_averages.1.sex', 'H');
+
+        $this->assertEqualsWithDelta(90.0, (float) $this->currentWeight($males[1])->weight, 0.001);
+        $this->assertEqualsWithDelta(74.0, (float) $this->currentWeight($females[0])->weight, 0.001);
+        $this->assertSame(['H', 'M'], WeighingOrderCategoryAverage::orderBy('sex')->pluck('sex')->all());
+    }
+
+    public function test_calves_by_sex_in_cages_and_both_sexes_in_one_row_still_works(): void
+    {
+        [$batch, $males, $females] = $this->calvesOfBothSexes();
+        $ternero = $males[0]->category_id;
+
+        $this->postJson('http://test.localhost/api/weighing-orders/register-batch', $this->payload($batch, [
+            ['category_id' => $ternero, 'sex' => 'M', 'head_count' => 2, 'gross_weight' => 180],
+            ['category_id' => $ternero, 'sex' => 'H', 'head_count' => 2, 'gross_weight' => 150],
+        ]), $this->headers())->assertStatus(201)
+            ->assertJsonPath('groups.0.sex', 'M')
+            ->assertJsonPath('category_averages.1.label', 'Ternero · hembras');
+        $this->assertEqualsWithDelta(90.0, (float) $this->currentWeight($males[0])->weight, 0.001);
+        $this->assertEqualsWithDelta(75.0, (float) $this->currentWeight($females[1])->weight, 0.001);
+
+        $this->postJson('http://test.localhost/api/weighing-orders/register-batch', $this->averagesPayload($batch, [
+            ['category_id' => $ternero, 'head_count' => 4, 'average_weight' => 82],
+        ]), $this->headers())->assertStatus(201)->assertJsonPath('category_averages.0.label', 'Ternero');
+        $this->assertEqualsWithDelta(82.0, (float) $this->currentWeight($females[1])->weight, 0.001);
+    }
+
+    public function test_the_whole_category_and_one_of_its_sexes_cannot_go_together(): void
+    {
+        [$batch, $males] = $this->calvesOfBothSexes();
+        $ternero = $males[0]->category_id;
+
+        $this->postJson('http://test.localhost/api/weighing-orders/register-batch', $this->averagesPayload($batch, [
+            ['category_id' => $ternero, 'head_count' => 4, 'average_weight' => 82],
+            ['category_id' => $ternero, 'sex' => 'M', 'head_count' => 2, 'average_weight' => 90],
+        ]), $this->headers())->assertStatus(422)->assertJsonFragment(['message' => 'Ternero · machos está cargado dos veces.']);
+        $this->assertSame(0, WeighingOrder::count());
+    }
 }

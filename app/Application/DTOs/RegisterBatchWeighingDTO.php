@@ -68,6 +68,7 @@ final readonly class RegisterBatchWeighingDTO
                     isset($average['category_id']) ? (int) $average['category_id'] : null,
                     (int) $average['head_count'],
                     (float) $average['average_weight'],
+                    sex: $average['sex'] ?? null,
                 ),
                 array_values($data['averages'])
             ));
@@ -81,6 +82,7 @@ final readonly class RegisterBatchWeighingDTO
                 (float) $group['gross_weight'],
                 (float) ($group['tare_weight'] ?? 0),
                 isset($group['category_id']) ? (int) $group['category_id'] : null,
+                sex: $group['sex'] ?? null,
             );
         }
 

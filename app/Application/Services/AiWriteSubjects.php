@@ -13,8 +13,10 @@ use App\Core\Entities\ItemDocumentLineEntity;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Entities\TaskEntity;
 use App\Core\Entities\TransferOrderEntity;
+use App\Core\Entities\WeighingOrderEntity;
 use App\Core\Enums\FemaleReproductiveVerdict;
 use App\Core\ValueObjects\AiWriteSubject;
+use App\Core\ValueObjects\CategoryAverageWeighing;
 use App\Core\ValueObjects\PaddockMovePreview;
 
 /**
@@ -350,6 +352,48 @@ final class AiWriteSubjects
             ),
             $result,
         ), $answer['results']);
+    }
+
+    /**
+     * A paddock weighing: one line per batch weighed, with the average of each of its categories, e.g.
+     * "Vaca Adulta 448 kg (30 cab.) · Ternero 82 kg (12 cab.) · PS-20261211-0001 en Potrero Norte".
+     *
+     * @return list<AiWriteSubject>
+     */
+    public static function paddockWeighing(WeighingOrderEntity $order): array
+    {
+        $byBatch = [];
+        foreach ($order->getMeasure()?->averagesByCategory() ?? [] as $average) {
+            $byBatch[(int) $average->batchId][] = $average;
+        }
+
+        $subjects = [];
+        foreach ($byBatch as $batchId => $averages) {
+            $parts = array_map(
+                static fn (CategoryAverageWeighing $a): string => sprintf('%s %s kg (%d cab.)', $a->label(), self::kg($a->averageWeight), $a->headCount),
+                $averages
+            );
+            $subjects[] = new AiWriteSubject(
+                AiWriteSubject::BATCH,
+                $batchId,
+                (string) $averages[0]->batchName,
+                sprintf('%s · %s en %s el %s', implode(' · ', $parts), $order->getCode(), $order->getPaddockName() ?? 'el potrero', self::day($order->getWeighingDate())),
+                [
+                    'weighing_order_id' => $order->getId(),
+                    'code' => $order->getCode(),
+                    'paddock' => $order->getPaddockName(),
+                    'averages' => array_map(static fn (CategoryAverageWeighing $a): array => [
+                        'category' => $a->categoryName,
+                        'sex' => $a->sex,
+                        'heads' => $a->headCount,
+                        'average_kg' => $a->averageWeight,
+                        'weighed_together' => $a->weighedTogether,
+                    ], $averages),
+                ],
+            );
+        }
+
+        return $subjects;
     }
 
     private static function kg(float $weight): string

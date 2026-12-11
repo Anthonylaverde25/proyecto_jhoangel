@@ -47,6 +47,14 @@ interface IPaddockRepository
      */
     public function categoryWeightsByPaddock(int $companyId): array;
 
+    /**
+     * Each category of each batch in a paddock today, bulls out on a service left out: what a
+     * paddock weighing is written down against.
+     *
+     * @return list<PaddockCategoryWeight>
+     */
+    public function categoryWeightsByBatch(int $paddockId, int $companyId): array;
+
     /** Own active batches that could be in a paddock and are in none. @return list<PaddockBatch> */
     public function batchesWithoutPaddock(int $companyId): array;
 

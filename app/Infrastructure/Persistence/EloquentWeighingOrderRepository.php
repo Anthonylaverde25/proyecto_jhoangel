@@ -21,11 +21,14 @@ class EloquentWeighingOrderRepository implements IWeighingOrderRepository
     private const RELATIONS = [
         'weighingType',
         'batch',
+        'paddock',
         'assignee',
         'completedByEmployee',
         'notifiedEmployee',
         'groups.category',
+        'groups.batch',
         'categoryAverages.category',
+        'categoryAverages.batch',
         'animals.caravan',
         'histories.user',
     ];
@@ -43,6 +46,7 @@ class EloquentWeighingOrderRepository implements IWeighingOrderRepository
             'mode' => $order->getMode()->value,
             'weighing_type_id' => WeighingType::where('code', $order->getType()->value)->value('id'),
             'batch_id' => $order->getBatchId(),
+            'paddock_id' => $order->getPaddockId(),
             'batch_entry' => $measure?->entry->value,
             'declared_head_count' => $declared ? $measure->headCount : null,
             'declared_average_weight' => $declared ? round($measure->averageWeight(), 2) : null,
@@ -67,8 +71,10 @@ class EloquentWeighingOrderRepository implements IWeighingOrderRepository
             WeighingOrderGroup::create([
                 'company_id' => $order->getCompanyId(),
                 'weighing_order_id' => $model->id,
+                'batch_id' => $group->batchId ?? $order->getBatchId(),
                 'sequence' => $group->sequence,
                 'category_id' => $group->categoryId,
+                'sex' => $group->sex,
                 'head_count' => $group->headCount,
                 'gross_weight' => $group->grossWeight,
                 'tare_weight' => $group->tareWeight,
@@ -80,9 +86,12 @@ class EloquentWeighingOrderRepository implements IWeighingOrderRepository
             WeighingOrderCategoryAverage::create([
                 'company_id' => $order->getCompanyId(),
                 'weighing_order_id' => $model->id,
+                'batch_id' => $average->batchId ?? $order->getBatchId(),
                 'category_id' => $average->categoryId,
+                'sex' => $average->sex,
                 'head_count' => $average->headCount,
                 'average_weight' => $average->averageWeight,
+                'weighed_together' => $average->weighedTogether,
             ]);
         }
 
@@ -181,7 +190,9 @@ class EloquentWeighingOrderRepository implements IWeighingOrderRepository
     {
         return WeighingOrder::with(self::RELATIONS)
             ->where('company_id', $companyId)
-            ->where('batch_id', $batchId)
+            // A paddock weighing counts for every batch it gave an average to.
+            ->where(fn ($q) => $q->where('batch_id', $batchId)
+                ->orWhereHas('categoryAverages', fn ($a) => $a->where('batch_id', $batchId)))
             ->orderByDesc('weighing_date')
             ->orderByDesc('id')
             ->get()

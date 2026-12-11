@@ -8,6 +8,9 @@ namespace App\Core\ValueObjects;
  * One category of the animals in a paddock today, across its batches: heads, how many carry a
  * weight and their average. A paddock's average is only told per category: a cow's weight says
  * nothing true about a calf grazing beside her.
+ *
+ * Told per batch as well, for a paddock weighing: the batch is null when it spans the paddock. There
+ * a category of both sexes (Ternero) comes one row per sex, since each sex gets its own average.
  */
 final readonly class PaddockCategoryWeight
 {
@@ -17,5 +20,8 @@ final readonly class PaddockCategoryWeight
         public int $heads,
         public int $weighed,
         public ?float $averageKg,
+        public ?int $batchId = null,
+        public ?string $batchName = null,
+        public ?string $sex = null,
     ) {}
 }

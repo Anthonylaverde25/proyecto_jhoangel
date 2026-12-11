@@ -11,6 +11,9 @@ use App\Core\Exceptions\WeighingOrderDomainException;
  * What the scale said about a batch: the loads one by one, or the average of each category weighed.
  * All reduce to the same two facts, heads and net mass; the entry is kept so the order records what
  * was actually written down, not a load nobody weighed.
+ *
+ * A paddock weighing is the same measure over several batches: each average names its batch, and
+ * its loads come with the average each batch received, since a cage may carry several batches.
  */
 final readonly class BatchWeighingMeasure
 {
@@ -31,10 +34,11 @@ final readonly class BatchWeighingMeasure
 
     /**
      * @param CageGroupWeighing[] $loads
+     * @param CategoryAverageWeighing[] $averagesByBatch what each batch received, for a paddock weighing
      *
      * @throws WeighingOrderDomainException
      */
-    public static function fromLoads(array $loads): self
+    public static function fromLoads(array $loads, array $averagesByBatch = []): self
     {
         if ($loads === []) {
             throw WeighingOrderDomainException::domainError('Cargá al menos una jaula.', 'NO_GROUPS');
@@ -43,7 +47,7 @@ final readonly class BatchWeighingMeasure
         $heads = array_sum(array_map(static fn (CageGroupWeighing $g): int => $g->headCount, $loads));
         $net = array_sum(array_map(static fn (CageGroupWeighing $g): float => $g->netWeight(), $loads));
 
-        return new self(BatchWeighingEntry::LOADS, $heads, $net, array_values($loads));
+        return new self(BatchWeighingEntry::LOADS, $heads, $net, array_values($loads), array_values($averagesByBatch));
     }
 
     /**
@@ -57,8 +61,8 @@ final readonly class BatchWeighingMeasure
             throw WeighingOrderDomainException::domainError('Cargá el promedio de al menos una categoría.', 'NO_CATEGORY_AVERAGES');
         }
 
-        $categories = array_map(static fn (CategoryAverageWeighing $a): ?int => $a->categoryId, $averages);
-        if (count($categories) !== count(array_unique($categories, SORT_REGULAR))) {
+        $keys = array_map(static fn (CategoryAverageWeighing $a): string => ($a->batchId ?? '') . ':' . ($a->categoryId ?? '') . ':' . ($a->sex ?? ''), $averages);
+        if (count($keys) !== count(array_unique($keys))) {
             throw WeighingOrderDomainException::domainError('Cada categoría se carga una sola vez.', 'DUPLICATE_CATEGORY_AVERAGE');
         }
 
@@ -97,21 +101,47 @@ final readonly class BatchWeighingMeasure
      */
     public function averagesByCategory(): array
     {
-        if ($this->entry !== BatchWeighingEntry::LOADS) {
+        if ($this->entry !== BatchWeighingEntry::LOADS || $this->categoryAverages !== []) {
             return $this->categoryAverages;
         }
 
         $byCategory = [];
         foreach ($this->loads as $load) {
-            $byCategory[$load->categoryId ?? 0][] = $load;
+            $byCategory[($load->categoryId ?? 0) . ':' . ($load->sex ?? '')][] = $load;
         }
 
         return array_map(static function (array $loads): CategoryAverageWeighing {
             $heads = array_sum(array_map(static fn (CageGroupWeighing $l): int => $l->headCount, $loads));
             $net = array_sum(array_map(static fn (CageGroupWeighing $l): float => $l->netWeight(), $loads));
 
-            return new CategoryAverageWeighing($loads[0]->categoryId, $heads, $net / $heads, $loads[0]->categoryName);
+            return new CategoryAverageWeighing($loads[0]->categoryId, $heads, $net / $heads, $loads[0]->categoryName, sex: $loads[0]->sex);
         }, array_values($byCategory));
+    }
+
+    /**
+     * The part of a paddock weighing that one batch received: its averages, and the cages that
+     * carried it, alone or together with other batches of the same category.
+     */
+    public function forBatch(int $batchId): self
+    {
+        $averages = array_values(array_filter(
+            $this->categoryAverages,
+            static fn (CategoryAverageWeighing $a): bool => $a->batchId === $batchId
+        ));
+        $rows = array_map(static fn (CategoryAverageWeighing $a): string => ($a->categoryId ?? '') . ':' . ($a->sex ?? ''), $averages);
+        $loads = array_values(array_filter(
+            $this->loads,
+            static fn (CageGroupWeighing $l): bool => $l->batchId === $batchId
+                || ($l->batchId === null && in_array(($l->categoryId ?? '') . ':' . ($l->sex ?? ''), $rows, true))
+        ));
+
+        return new self(
+            $this->entry,
+            array_sum(array_map(static fn (CategoryAverageWeighing $a): int => $a->headCount, $averages)),
+            array_sum(array_map(static fn (CategoryAverageWeighing $a): float => $a->netWeight(), $averages)),
+            $loads,
+            $averages,
+        );
     }
 
     public function averageWeight(): float

@@ -17,6 +17,10 @@ final class ListBatchWeighingsUseCase
     /** @return WeighingOrderEntity[] */
     public function __invoke(int $batchId, int $companyId): array
     {
-        return $this->orders->findByBatch($batchId, $companyId);
+        // A paddock weighing shows the batch only its own part, never the whole pass.
+        return array_map(
+            static fn (WeighingOrderEntity $order): WeighingOrderEntity => $order->forBatch($batchId),
+            $this->orders->findByBatch($batchId, $companyId)
+        );
     }
 }

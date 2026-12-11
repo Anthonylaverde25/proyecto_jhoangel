@@ -14,10 +14,10 @@ use PHPUnit\Framework\TestCase;
 
 class GroupWeightImputationTest extends TestCase
 {
-    /** @return array<int, ?int> caravan id => category id */
-    private function animals(int $from, int $to, ?int $categoryId = null): array
+    /** @return array<int, array{categoryId: ?int, sex: string}> by caravan id */
+    private function animals(int $from, int $to, ?int $categoryId = null, string $sex = 'H'): array
     {
-        return array_fill_keys(range($from, $to), $categoryId);
+        return array_fill_keys(range($from, $to), ['categoryId' => $categoryId, 'sex' => $sex]);
     }
 
     public function test_every_animal_receives_the_average_of_the_loads_of_its_category(): void
@@ -102,5 +102,45 @@ class GroupWeightImputationTest extends TestCase
     {
         $this->expectException(WeighingOrderDomainException::class);
         new CageGroupWeighing(1, 2, 300.0, 300.0);
+    }
+
+    public function test_calves_weighed_by_sex_receive_the_average_of_their_sex(): void
+    {
+        $measure = BatchWeighingMeasure::fromCategoryAverages([
+            new CategoryAverageWeighing(1, 6, 90.0, 'Ternero', sex: 'M'),
+            new CategoryAverageWeighing(1, 6, 74.0, 'Ternero', sex: 'H'),
+        ]);
+
+        $weights = (new GroupWeightImputation())->impute($measure, $this->animals(1, 6, 1, 'M') + $this->animals(7, 12, 1, 'H'));
+
+        $this->assertSame(90.0, $weights[1]);
+        $this->assertSame(74.0, $weights[12]);
+    }
+
+    public function test_the_whole_category_next_to_one_of_its_sexes_is_refused(): void
+    {
+        $this->expectException(WeighingOrderDomainException::class);
+        $this->expectExceptionMessage('Ternero · machos está cargado dos veces.');
+
+        (new GroupWeightImputation())->impute(
+            BatchWeighingMeasure::fromCategoryAverages([
+                new CategoryAverageWeighing(1, 12, 82.0, 'Ternero'),
+                new CategoryAverageWeighing(1, 6, 90.0, 'Ternero', sex: 'M'),
+            ]),
+            $this->animals(1, 6, 1, 'M') + $this->animals(7, 12, 1, 'H'),
+            [1 => 'Ternero']
+        );
+    }
+
+    public function test_a_sex_row_must_cover_every_calf_of_that_sex(): void
+    {
+        $this->expectException(WeighingOrderDomainException::class);
+        $this->expectExceptionMessage('El pesaje declara 5 cabezas de Ternero · hembras y el lote tiene 6. Faltan 1');
+
+        (new GroupWeightImputation())->impute(
+            BatchWeighingMeasure::fromCategoryAverages([new CategoryAverageWeighing(1, 5, 74.0, 'Ternero', sex: 'H')]),
+            $this->animals(1, 6, 1, 'M') + $this->animals(7, 12, 1, 'H'),
+            [1 => 'Ternero']
+        );
     }
 }

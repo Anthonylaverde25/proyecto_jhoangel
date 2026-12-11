@@ -83,11 +83,26 @@ final class WeighingOrderMapper
                     createdAt: $h->created_at,
                 ))->all()
                 : [],
+            paddockId: $model->paddock_id,
+            paddockName: $model->paddock?->name,
         );
     }
 
     private static function measure(WeighingOrder $model): ?BatchWeighingMeasure
     {
+        $averages = $model->categoryAverages->map(
+            static fn (WeighingOrderCategoryAverage $a) => new CategoryAverageWeighing(
+                $a->category_id,
+                (int) $a->head_count,
+                (float) $a->average_weight,
+                $a->category?->name,
+                $a->batch_id,
+                $a->batch?->name,
+                (bool) $a->weighed_together,
+                $a->sex,
+            )
+        )->all();
+
         return match (BatchWeighingEntry::tryFrom((string) $model->batch_entry)) {
             BatchWeighingEntry::AVERAGE => BatchWeighingMeasure::fromAverage(
                 (int) $model->declared_head_count,
@@ -101,16 +116,12 @@ final class WeighingOrderMapper
                     (float) $g->tare_weight,
                     $g->category_id,
                     $g->category?->name,
+                    $g->batch_id,
+                    $g->batch?->name,
+                    $g->sex,
                 )
-            )->all()),
-            BatchWeighingEntry::BY_CATEGORY => BatchWeighingMeasure::fromCategoryAverages($model->categoryAverages->map(
-                static fn (WeighingOrderCategoryAverage $a) => new CategoryAverageWeighing(
-                    $a->category_id,
-                    (int) $a->head_count,
-                    (float) $a->average_weight,
-                    $a->category?->name,
-                )
-            )->all()),
+            )->all(), $averages),
+            BatchWeighingEntry::BY_CATEGORY => BatchWeighingMeasure::fromCategoryAverages($averages),
             null => null,
         };
     }
