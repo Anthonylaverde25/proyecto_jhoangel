@@ -147,6 +147,9 @@ class ServiceMovePlaceReviewTest extends VeterinaryTestCase
         $note = ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'UNWANTED_EXPOSURE')->sole();
         $this->assertStringContainsString('R-CHICA', $note->detail);
         $this->assertStringContainsString('Se separa en la manga', $note->detail);
+        // Where it happened: the service moves on and the paddock holds other batches later.
+        $this->assertSame($this->south->id, (int) $note->paddock_id);
+        $this->assertStringContainsString('en Potrero Sur', $note->detail);
         $this->assertSame(0, ServiceOrderIncident::where('service_order_id', $orderId)->whereIn('type', ['BATCH_JOINED_SERVICE', 'UNFIT_JOINED_SERVICE'])->count());
     }
 

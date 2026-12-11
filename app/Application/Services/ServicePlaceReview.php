@@ -146,6 +146,10 @@ final class ServicePlaceReview
      */
     public function recordAccepted(ServicePlacePlan $plan, int $orderId, int $companyId, ?int $userId): void
     {
+        // Where it happened: the service moves on and the paddock holds other batches later.
+        $paddock = $plan->paddockId !== null ? $this->paddocks->findById($plan->paddockId, $companyId) : null;
+        $where = $paddock !== null ? " en {$paddock->name}" : '';
+
         foreach ($plan->accepted as $accepted) {
             $tags = implode(', ', array_column($accepted['caravans'], 'tag'));
             $this->incidents->raise(
@@ -153,14 +157,15 @@ final class ServicePlaceReview
                 $orderId,
                 null,
                 ServiceOrderIncidentType::UNWANTED_EXPOSURE,
-                "Quedaron con los toros a pedido del usuario: {$tags}." . ($accepted['reason'] !== null ? " Motivo: {$accepted['reason']}" : ''),
+                "Quedaron con los toros{$where} a pedido del usuario: {$tags}." . ($accepted['reason'] !== null ? " Motivo: {$accepted['reason']}" : ''),
                 [
                     'group' => $accepted['group'],
                     'batch_id' => $accepted['batch_id'],
                     'caravan_ids' => array_column($accepted['caravans'], 'id'),
                     'reason' => $accepted['reason'],
                 ],
-                $userId
+                $userId,
+                $plan->paddockId
             );
         }
     }
