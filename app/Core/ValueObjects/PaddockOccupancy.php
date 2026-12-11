@@ -16,6 +16,7 @@ final readonly class PaddockOccupancy
      * @param list<PaddockOccupant> $occupants
      * @param array{order_id: int, code: string}|null $service the order whose bulls are here today
      * @param array<int, int> $femaleHeads females per batch, by batch id: where the bulls can be let out
+     * @param list<PaddockCategoryWeight> $categoryWeights the animals here by category, never one mixed average
      */
     public function __construct(
         public PaddockEntity $paddock,
@@ -23,6 +24,7 @@ final readonly class PaddockOccupancy
         public ?string $lastLeftOn,
         public ?array $service = null,
         public array $femaleHeads = [],
+        public array $categoryWeights = [],
     ) {
     }
 

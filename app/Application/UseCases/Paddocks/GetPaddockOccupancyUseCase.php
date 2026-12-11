@@ -33,6 +33,7 @@ final class GetPaddockOccupancyUseCase
             $byPaddock[$occupant->paddockId][] = $occupant;
         }
         $lastLeft = $this->paddocks->lastLeftOnByPaddock($companyId);
+        $categoryWeights = $this->paddocks->categoryWeightsByPaddock($companyId);
 
         $rows = array_map(
             fn (PaddockEntity $paddock) => new PaddockOccupancy(
@@ -41,6 +42,7 @@ final class GetPaddockOccupancyUseCase
                 $lastLeft[$paddock->id] ?? null,
                 $this->serviceIn($paddock->id, $companyId),
                 $this->femaleHeads($byPaddock[$paddock->id] ?? [], $companyId),
+                $categoryWeights[$paddock->id] ?? [],
             ),
             $this->paddocks->findAll($companyId, onlyActive: true),
         );

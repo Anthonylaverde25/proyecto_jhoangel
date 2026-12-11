@@ -9,6 +9,7 @@ use App\Core\Entities\PaddockEntity;
 use App\Core\Enums\PaddockStayExitSource;
 use App\Core\Enums\PaddockStaySource;
 use App\Core\ValueObjects\PaddockBatch;
+use App\Core\ValueObjects\PaddockCategoryWeight;
 use App\Core\ValueObjects\PaddockOccupant;
 
 /**
@@ -37,6 +38,14 @@ interface IPaddockRepository
 
     /** Every batch in a paddock today, in one read. @return list<PaddockOccupant> */
     public function occupants(int $companyId): array;
+
+    /**
+     * The resident animals of every occupied paddock today, by category: the same definition as a
+     * batch's composition (in possession, bulls out on a service left out).
+     *
+     * @return array<int, list<PaddockCategoryWeight>> by paddock id
+     */
+    public function categoryWeightsByPaddock(int $companyId): array;
 
     /** Own active batches that could be in a paddock and are in none. @return list<PaddockBatch> */
     public function batchesWithoutPaddock(int $companyId): array;

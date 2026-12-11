@@ -11,9 +11,11 @@ use App\Core\Enums\PaddockStayExitSource;
 use App\Core\Enums\PaddockStaySource;
 use App\Core\Interfaces\IPaddockRepository;
 use App\Core\ValueObjects\PaddockBatch;
+use App\Core\ValueObjects\PaddockCategoryWeight;
 use App\Core\ValueObjects\TerminalBatchTypes;
 use App\Core\ValueObjects\PaddockOccupant;
 use App\Models\BatchPaddockStay;
+use App\Models\Caravan;
 use App\Models\Paddock;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -103,6 +105,45 @@ class EloquentPaddockRepository implements IPaddockRepository
             ->get()
             ->map(fn (object $row) => new PaddockOccupant((int) $row->paddock_id, substr((string) $row->entered_on, 0, 10), $this->toPaddockBatch($row)))
             ->all();
+    }
+
+    public function categoryWeightsByPaddock(int $companyId): array
+    {
+        $rows = Caravan::withoutGlobalScopes()
+            ->inPossession()
+            ->resident()
+            ->join('batch_paddock_stays as bps', function ($join) use ($companyId) {
+                $join->on('bps.batch_id', '=', 'caravans.batch_id')
+                    ->whereNull('bps.left_on')
+                    ->where('bps.company_id', $companyId);
+            })
+            ->leftJoin('animal_categories', 'animal_categories.id', '=', 'caravans.category_id')
+            ->leftJoin('caravan_weights', function ($join) {
+                $join->on('caravan_weights.caravan_id', '=', 'caravans.id')->where('caravan_weights.current', true);
+            })
+            ->groupBy('bps.paddock_id', 'caravans.category_id', 'animal_categories.name')
+            ->orderByDesc('total')
+            ->get([
+                'bps.paddock_id',
+                'caravans.category_id',
+                'animal_categories.name',
+                DB::raw('COUNT(*) as total'),
+                DB::raw('COUNT(caravan_weights.id) as weighed'),
+                DB::raw('AVG(caravan_weights.weight) as average'),
+            ]);
+
+        $byPaddock = [];
+        foreach ($rows as $row) {
+            $byPaddock[(int) $row->paddock_id][] = new PaddockCategoryWeight(
+                $row->category_id !== null ? (int) $row->category_id : null,
+                $row->name !== null ? (string) $row->name : null,
+                (int) $row->total,
+                (int) $row->weighed,
+                $row->average !== null ? round((float) $row->average, 2) : null,
+            );
+        }
+
+        return $byPaddock;
     }
 
     public function batchesWithoutPaddock(int $companyId): array

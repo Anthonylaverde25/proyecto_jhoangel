@@ -169,6 +169,46 @@ class PaddockMoveTest extends PaddockTestCase
         $this->api('GET', "/paddocks/{$sur->id}/history")->assertOk()->assertJsonPath('0.exit_source', 'MANUAL');
     }
 
+    public function test_occupancy_tells_the_weight_per_category_never_one_mixed_average(): void
+    {
+        $norte = $this->paddock('Norte');
+        $vientres = $this->batch('Vientres 1');
+        $vaquillonas = $this->batch('Vaquillonas 1');
+        $this->weigh($this->animal('RX-911', $vientres), 400);
+        $this->weigh($this->animal('RX-912', $vientres), 420);
+        $this->weigh($this->animal('RX-913', $vientres, 'TERNERO'), 80);
+        // Another batch with the same category adds to it; an animal with no weight is only a head.
+        $this->weigh($this->animal('RX-914', $vaquillonas), 440);
+        $this->animal('RX-915', $vaquillonas, 'VAQUILLONA');
+        foreach ([$vientres, $vaquillonas] as $batch) {
+            $this->api('POST', "/batches/{$batch->id}/paddock-move", ['paddock_id' => $norte->id, 'date' => now()->toDateString()])->assertOk();
+        }
+
+        $occupancy = $this->api('GET', '/paddocks/occupancy')->assertOk();
+        $weights = collect(collect($occupancy->json('paddocks'))->firstWhere('name', 'Norte')['category_weights'])->keyBy('name');
+
+        $vaca = $weights->first(fn (array $c) => $c['heads'] === 3);
+        $this->assertSame(3, $vaca['weighed']);
+        $this->assertEqualsWithDelta(420.0, $vaca['average_kg'], 0.01);
+        $ternero = $weights->first(fn (array $c) => $c['heads'] === 1 && $c['weighed'] === 1);
+        $this->assertEqualsWithDelta(80.0, $ternero['average_kg'], 0.01);
+        $vaquillona = $weights->first(fn (array $c) => $c['weighed'] === 0);
+        $this->assertSame(1, $vaquillona['heads']);
+        $this->assertNull($vaquillona['average_kg']);
+        $this->assertCount(3, $weights);
+    }
+
+    private function weigh(\App\Models\Caravan $caravan, float $kg): void
+    {
+        \App\Models\CaravanWeight::create([
+            'caravan_id' => $caravan->id,
+            'weighing_type_id' => \App\Models\WeighingType::query()->value('id'),
+            'weight' => $kg,
+            'current' => true,
+            'weighing_date' => now()->toDateString(),
+        ]);
+    }
+
     public function test_a_new_batch_can_start_in_a_paddock(): void
     {
         $sur = $this->paddock('Sur');

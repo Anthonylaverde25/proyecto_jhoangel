@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Core\ValueObjects\PaddockCategoryWeight;
 use App\Core\ValueObjects\PaddockOccupancy;
 use App\Core\ValueObjects\PaddockOccupant;
 use Illuminate\Http\Request;
@@ -28,6 +29,14 @@ class PaddockOccupancyResource extends JsonResource
             'heads' => $o->heads(),
             'total_kg' => $o->totalKg(),
             'heads_per_ha' => $o->headsPerHa(),
+            // The average is told per category: one figure over cows and calves describes no animal.
+            'category_weights' => array_map(static fn (PaddockCategoryWeight $c) => [
+                'category_id' => $c->categoryId,
+                'name' => $c->name,
+                'heads' => $c->heads,
+                'weighed' => $c->weighed,
+                'average_kg' => $c->averageKg,
+            ], $o->categoryWeights),
             'batches' => array_map(fn (PaddockOccupant $occupant) => [
                 'id' => $occupant->batch->id,
                 'name' => $occupant->batch->name,
