@@ -104,9 +104,107 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
             ->where('company_id', $companyId)
             ->where('paddock_id', $paddockId)
             ->whereNull('left_on')
+            ->orderBy('entered_on')
+            ->orderBy('id')
             ->value('service_order_id');
 
         return $orderId !== null ? (int) $orderId : null;
+    }
+
+    public function ordersInPaddock(int $paddockId, int $companyId): array
+    {
+        return ServiceOrderLocation::query()
+            ->where('company_id', $companyId)
+            ->where('paddock_id', $paddockId)
+            ->whereNull('left_on')
+            ->orderBy('entered_on')
+            ->orderBy('id')
+            ->pluck('service_order_id')
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    public function joiningsOf(int $serviceOrderId, int $companyId): array
+    {
+        $joinings = [];
+        $mine = ServiceOrderLocation::query()
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $serviceOrderId)
+            ->whereNotNull('paddock_id')
+            ->orderBy('entered_on')
+            ->get();
+
+        foreach ($mine as $location) {
+            $from = $location->entered_on->format('Y-m-d');
+            $until = $location->left_on?->format('Y-m-d');
+            $others = ServiceOrderLocation::query()
+                ->with(['paddock:id,name', 'serviceOrder:id,code'])
+                ->where('company_id', $companyId)
+                ->where('paddock_id', $location->paddock_id)
+                ->where('service_order_id', '!=', $serviceOrderId)
+                ->where(static fn ($q) => $q->whereNull('left_on')->orWhere('left_on', '>', $from))
+                ->when($until !== null, static fn ($q) => $q->where('entered_on', '<', $until))
+                ->orderBy('entered_on')
+                ->get();
+
+            foreach ($others as $other) {
+                $otherUntil = $other->left_on?->format('Y-m-d');
+                $joinings[] = [
+                    'service_order_id' => (int) $other->service_order_id,
+                    'code' => (string) ($other->serviceOrder?->code ?? "#{$other->service_order_id}"),
+                    'paddock_id' => (int) $location->paddock_id,
+                    'paddock_name' => $other->paddock?->name,
+                    'from' => max($from, $other->entered_on->format('Y-m-d')),
+                    'until' => match (true) {
+                        $until === null => $otherUntil,
+                        $otherUntil === null => $until,
+                        default => min($until, $otherUntil),
+                    },
+                ];
+            }
+        }
+
+        usort($joinings, static fn (array $a, array $b): int => strcmp($a['from'], $b['from']));
+
+        return $joinings;
+    }
+
+    public function joinedBullStaysOf(int $serviceOrderId, int $companyId): array
+    {
+        $stays = [];
+        foreach ($this->joiningsOf($serviceOrderId, $companyId) as $joining) {
+            $bulls = DB::table('service_order_males as m')
+                ->join('caravans as bull', 'bull.id', '=', 'm.male_caravan_id')
+                ->where('m.service_order_id', $joining['service_order_id'])
+                ->get(['m.male_caravan_id', 'bull.identification', 'm.joined_at', 'm.retired_at']);
+
+            foreach ($bulls as $bull) {
+                $joinedAt = $bull->joined_at !== null ? substr((string) $bull->joined_at, 0, 10) : $joining['from'];
+                $retiredAt = $bull->retired_at !== null ? substr((string) $bull->retired_at, 0, 10) : null;
+                $from = max($joinedAt, $joining['from']);
+                $until = match (true) {
+                    $retiredAt === null => $joining['until'],
+                    $joining['until'] === null => $retiredAt,
+                    default => min($retiredAt, $joining['until']),
+                };
+                // Not a single day together (e.g. a bull that changed order the day they split up).
+                if ($until !== null && $until <= $from) {
+                    continue;
+                }
+                $stays[] = [
+                    'male_caravan_id' => (int) $bull->male_caravan_id,
+                    'identification' => (string) $bull->identification,
+                    'joined_at' => $from,
+                    'retired_at' => $until,
+                    'service_order_id' => $joining['service_order_id'],
+                    'code' => $joining['code'],
+                ];
+            }
+        }
+
+        return $stays;
     }
 
     public function openLocation(int $serviceOrderId, int $companyId, ?int $paddockId, string $enteredOn, PaddockStaySource $source, ?int $userId): int
@@ -178,6 +276,61 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
             paddockName: $row->paddock?->name,
             movedByName: $row->movedBy?->name,
         );
+    }
+
+    public function passBull(int $bullId, int $fromOrderId, int $toOrderId, string $date, int $companyId, string $note): void
+    {
+        $from = DB::table('service_order_males')
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $fromOrderId)
+            ->where('male_caravan_id', $bullId)
+            ->first();
+        $now = now();
+        DB::table('service_order_males')
+            ->where('id', $from?->id)
+            ->update(['status' => 'COMPLETED', 'retired_at' => $date, 'exit_notes' => $note, 'updated_at' => $now]);
+
+        $existing = DB::table('service_order_males')
+            ->where('service_order_id', $toOrderId)
+            ->where('male_caravan_id', $bullId)
+            ->value('id');
+        if ($existing !== null) {
+            DB::table('service_order_males')->where('id', $existing)->update([
+                'status' => 'ACTIVE', 'retired_at' => null, 'exit_reason' => null, 'exit_notes' => null, 'updated_at' => $now,
+            ]);
+
+            return;
+        }
+        DB::table('service_order_males')->insert([
+            'company_id' => $companyId,
+            'service_order_id' => $toOrderId,
+            'male_caravan_id' => $bullId,
+            'joined_at' => $date,
+            'snapshot_scrotal_circumference' => $from?->snapshot_scrotal_circumference,
+            'service_capacity' => $from?->service_capacity,
+            'sanitary_status_at_entry' => $from?->sanitary_status_at_entry,
+            'status' => 'ACTIVE',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+    }
+
+    public function heifersIn(array $batchIds, int $companyId): array
+    {
+        if ($batchIds === []) {
+            return [];
+        }
+
+        return DB::table('caravans as c')
+            ->join('animal_categories as cat', 'cat.id', '=', 'c.category_id')
+            ->where('c.company_id', $companyId)
+            ->whereIn('c.batch_id', $batchIds)
+            ->where('c.sex', AnimalSex::FEMALE->value)
+            ->where('cat.code', 'VAQUILLONA')
+            ->groupBy('c.batch_id')
+            ->pluck(DB::raw('count(*) as heifers'), 'c.batch_id')
+            ->mapWithKeys(static fn ($count, $batchId): array => [(int) $batchId => (int) $count])
+            ->all();
     }
 
     public function femaleIdsInBatch(int $batchId, int $companyId): array

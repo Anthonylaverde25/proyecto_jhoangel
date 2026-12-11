@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\Services\BullPresenceGuard;
+use App\Application\Services\ServiceJoining;
 use App\Application\Services\ServiceOrderPlacement;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\AnimalSex;
@@ -34,6 +35,7 @@ final class AddRepasoBullsUseCase
         private readonly IPaddockRepository $paddocks,
         private readonly ServiceOrderPlacement $placement,
         private readonly BullPresenceGuard $bullPresence,
+        private readonly ServiceJoining $joining,
     ) {
     }
 
@@ -109,7 +111,9 @@ final class AddRepasoBullsUseCase
             // The repaso bulls stay in their batch: they join the order's place, not the females' batch.
             // An AI order had no place: the first bulls open it where the served batch is (P24).
             if ($this->places->currentLocationOf($order->getId(), $companyId) === null) {
-                $this->places->openLocation($order->getId(), $companyId, $this->paddocks->openStayOf($this->orders->servedBatchIdsOf((int) $order->getId())[0], $companyId)?->paddockId, $joinedAt, PaddockStaySource::SERVICE_START, $userId);
+                $paddockId = $this->paddocks->openStayOf($this->orders->servedBatchIdsOf((int) $order->getId())[0], $companyId)?->paddockId;
+                $this->places->openLocation($order->getId(), $companyId, $paddockId, $joinedAt, PaddockStaySource::SERVICE_START, $userId);
+                $this->joining->record((int) $order->getId(), $paddockId, $joinedAt, $companyId, $userId);
             }
 
             $labels = implode(', ', array_map(fn (int $id) => (string) $bulls->get($id)->identification, $maleCaravanIds));

@@ -10,7 +10,6 @@ use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Models\Batch;
 use App\Models\ServiceOrder;
-use Illuminate\Database\QueryException;
 
 /**
  * Etapa 2.1: the batches a service order serves, where its bulls are, and their guards.
@@ -84,13 +83,15 @@ class ServiceOrderPlaceSchemaTest extends PaddockTestCase
         $this->places()->openLocation($order->id, $this->company->id, $this->paddock('Potrero Norte')->id, '2026-12-16', PaddockStaySource::MANUAL, null);
     }
 
-    public function test_a_paddock_holds_one_running_natural_service(): void
+    public function test_two_running_services_may_share_a_paddock(): void
     {
         $south = $this->paddock('Potrero Sur');
-        $this->places()->openLocation($this->order()->id, $this->company->id, $south->id, '2026-12-15', PaddockStaySource::SERVICE_START, null);
+        $first = $this->order();
+        $second = $this->order();
+        $this->places()->openLocation($first->id, $this->company->id, $south->id, '2026-12-15', PaddockStaySource::SERVICE_START, null);
+        $this->places()->openLocation($second->id, $this->company->id, $south->id, '2026-12-15', PaddockStaySource::SERVICE_START, null);
 
-        $this->expectException(QueryException::class);
-        $this->places()->openLocation($this->order()->id, $this->company->id, $south->id, '2026-12-15', PaddockStaySource::SERVICE_START, null);
+        $this->assertSame([$first->id, $second->id], $this->places()->ordersInPaddock($south->id, $this->company->id));
     }
 
     public function test_unregistered_places_never_collide_and_a_closed_place_frees_the_paddock(): void

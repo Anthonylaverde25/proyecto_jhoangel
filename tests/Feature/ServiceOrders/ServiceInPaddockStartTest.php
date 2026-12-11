@@ -13,6 +13,7 @@ use App\Models\CaravanMovement;
 use App\Models\Paddock;
 use App\Models\ServiceOrderBatch;
 use App\Models\ServiceOrderFemale;
+use App\Models\ServiceOrderIncident;
 use App\Models\ServiceOrderLocation;
 use Tests\Feature\Veterinary\VeterinaryTestCase;
 
@@ -110,17 +111,21 @@ class ServiceInPaddockStartTest extends VeterinaryTestCase
         $this->assertSame($this->south->id, (int) BatchPaddockStay::where('batch_id', $this->cows->id)->whereNull('left_on')->sole()->paddock_id);
     }
 
-    public function test_a_paddock_with_bulls_of_another_service_is_refused(): void
+    public function test_a_service_started_where_another_services_bulls_are_joins_it_without_merging(): void
     {
-        $this->start([$this->bullInTorada('ANTHONY-TORO-TEST-004')->id], [$this->heifers->id])->assertStatus(201);
-        $before = ServiceOrderLocation::count();
+        $first = (int) $this->start([$this->bullInTorada('ANTHONY-TORO-TEST-004')->id], [$this->heifers->id])->assertStatus(201)->json('id');
         $late = $this->batch('Vientres 3', (int) $this->cows->activity_id);
         $this->female('L-001', $late);
 
-        // Another batch wants its service in the same paddock: the place review stops it (2.5).
-        $refused = $this->start([$this->bullInTorada('ANTHONY-TORO-TEST-005')->id], [], ['paddock_id' => $this->south->id], $late)->assertStatus(422);
-        $this->assertArrayHasKey('place_decisions.order', $refused->json('errors'));
-        $this->assertSame($before, ServiceOrderLocation::count());
+        // Another batch starts its service in the same paddock: both stay there, each with its own order.
+        $second = (int) $this->start([$this->bullInTorada('ANTHONY-TORO-TEST-005')->id], [], ['paddock_id' => $this->south->id], $late)
+            ->assertStatus(201)->json('id');
+
+        $this->assertNotSame($first, $second);
+        foreach ([$first, $second] as $orderId) {
+            $this->assertSame($this->south->id, (int) ServiceOrderLocation::where('service_order_id', $orderId)->whereNull('left_on')->sole()->paddock_id);
+            $this->assertSame(1, ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'SERVICES_JOINED')->count());
+        }
     }
 
     /** @param list<int> $otherBatchIds */

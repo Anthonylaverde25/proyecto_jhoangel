@@ -14,7 +14,7 @@ final readonly class PaddockOccupancy
 {
     /**
      * @param list<PaddockOccupant> $occupants
-     * @param array{order_id: int, code: string}|null $service the order whose bulls are here today
+     * @param array{order_id: int, code: string, together?: list<array{order_id: int, code: string}>}|null $service the order whose bulls are here today, with the others sharing the paddock
      * @param array<int, int> $femaleHeads females per batch, by batch id: where the bulls can be let out
      * @param list<PaddockCategoryWeight> $categoryWeights the animals here by category, never one mixed average
      */

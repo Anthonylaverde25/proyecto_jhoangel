@@ -34,13 +34,15 @@ final class PaddockOccupancyPolicy
     {
         $groups = [];
         if ($place->otherOrderCode !== null) {
+            // A juntada: each order keeps its own; the females of both meet the bulls of both.
             $groups[] = new PlaceGroup(
                 'order',
                 PlaceGroup::OTHER_ORDER,
-                PlaceGroup::BLOCK,
+                PlaceGroup::INFO,
                 null,
                 null,
-                ucfirst($place->placeName()) . " ya tiene los toros de la orden {$place->otherOrderCode}: dos servicios naturales no comparten un potrero."
+                ucfirst($place->placeName()) . " ya tiene los toros de la orden {$place->otherOrderCode}: los dos servicios quedan juntos. "
+                    . 'Cada orden sigue con sus lotes y sus toros, y mientras estén juntas las hembras de las dos quedan expuestas a los toros de ambas.'
             );
         }
 

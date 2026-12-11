@@ -240,6 +240,11 @@ final class ServicePlaceReview
         $batchIds = $servedBatchIds;
         if ($paddockId !== null) {
             foreach ($this->paddocks->batchesIn($paddockId, $companyId) as $occupant) {
+                // Batches served by another order stay in it (a juntada): this review does not ask about them.
+                $servedBy = $this->places->runningOrderServing($occupant->id, $companyId);
+                if ($servedBy !== null && $servedBy !== $orderId) {
+                    continue;
+                }
                 if ($occupant->canOccupyAPaddock() && !in_array($occupant->id, $batchIds, true)) {
                     $batchIds[] = $occupant->id;
                 }

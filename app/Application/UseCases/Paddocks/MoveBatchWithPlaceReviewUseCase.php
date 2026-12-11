@@ -33,14 +33,16 @@ final class MoveBatchWithPlaceReviewUseCase
         PaddockStaySource $source,
         ?bool $bullsGo,
         array $decisions,
+        ?int $joinOrderId = null,
+        ?array $bullIdsGoing = null,
     ): PaddockMovePreview {
-        return DB::transaction(function () use ($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, $decisions) {
-            $settled = $this->review->settle([$batchId], $paddockId, $date, $companyId, $bullsGo, $decisions);
+        return DB::transaction(function () use ($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, $decisions, $joinOrderId, $bullIdsGoing) {
+            $settled = $this->review->settle([$batchId], $paddockId, $date, $companyId, $bullsGo, $decisions, $joinOrderId);
             if ($settled !== null) {
                 $this->review->carryOut($settled['plan'], $date, $companyId, $userId, $source);
             }
 
-            $move = ($this->move)($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, true, $settled['newcomer_ids'] ?? []);
+            $move = ($this->move)($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, true, $settled['newcomer_ids'] ?? [], $joinOrderId, $bullIdsGoing);
 
             if ($settled !== null) {
                 $this->review->recordAccepted($settled['plan'], $settled['order_id'], $companyId, $userId);

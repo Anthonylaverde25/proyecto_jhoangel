@@ -57,13 +57,26 @@ final class GetPaddockOccupancyUseCase
         ];
     }
 
-    /** @return array{order_id: int, code: string}|null the service running in the paddock (P18) */
+    /**
+     * The service running in the paddock (P18); with several (a juntada) the first that arrived, and
+     * the others in `together`.
+     *
+     * @return array{order_id: int, code: string, together: list<array{order_id: int, code: string}>}|null
+     */
     private function serviceIn(int $paddockId, int $companyId): ?array
     {
-        $orderId = $this->places->orderInPaddock($paddockId, $companyId);
-        $order = $orderId !== null ? $this->orders->findById($orderId, $companyId) : null;
+        $services = [];
+        foreach ($this->places->ordersInPaddock($paddockId, $companyId) as $orderId) {
+            $order = $this->orders->findById($orderId, $companyId);
+            if ($order !== null) {
+                $services[] = ['order_id' => $orderId, 'code' => $order->getCode()];
+            }
+        }
+        if ($services === []) {
+            return null;
+        }
 
-        return $order === null ? null : ['order_id' => $orderId, 'code' => $order->getCode()];
+        return $services[0] + ['together' => array_slice($services, 1)];
     }
 
     /**

@@ -42,9 +42,9 @@ final class PaddockMoveReview
      * @param list<int> $includedBatchIds batches the user already chose to add: their own unfit females are asked about
      * @return array{order_id: int, code: string, paddock_id: int, paddock_name: ?string, newcomer_ids: list<int>, groups: list<PlaceGroup>}|null
      */
-    public function read(array $movingBatchIds, ?int $toPaddockId, string $date, int $companyId, ?bool $bullsGo, array $includedBatchIds = []): ?array
+    public function read(array $movingBatchIds, ?int $toPaddockId, string $date, int $companyId, ?bool $bullsGo, array $includedBatchIds = [], ?int $joinOrderId = null): ?array
     {
-        $encounter = $this->encounter($movingBatchIds, $toPaddockId, $companyId, $bullsGo);
+        $encounter = $this->encounter($movingBatchIds, $toPaddockId, $companyId, $bullsGo, $joinOrderId);
         if ($encounter === null) {
             return null;
         }
@@ -74,9 +74,9 @@ final class PaddockMoveReview
      *
      * @throws \App\Core\Exceptions\ServicePlaceException under place_decisions.{group key}
      */
-    public function settle(array $movingBatchIds, ?int $toPaddockId, string $date, int $companyId, ?bool $bullsGo, array $decisions): ?array
+    public function settle(array $movingBatchIds, ?int $toPaddockId, string $date, int $companyId, ?bool $bullsGo, array $decisions, ?int $joinOrderId = null): ?array
     {
-        $encounter = $this->encounter($movingBatchIds, $toPaddockId, $companyId, $bullsGo);
+        $encounter = $this->encounter($movingBatchIds, $toPaddockId, $companyId, $bullsGo, $joinOrderId);
         if ($encounter === null) {
             return null;
         }
@@ -115,7 +115,7 @@ final class PaddockMoveReview
      * @param list<int> $movingBatchIds
      * @return array{order_id: int, code: string, paddock_id: int, bulls: list<int>, served: list<int>, joining: list<int>, newcomers: list<int>}|null
      */
-    private function encounter(array $movingBatchIds, ?int $toPaddockId, int $companyId, ?bool $bullsGo): ?array
+    private function encounter(array $movingBatchIds, ?int $toPaddockId, int $companyId, ?bool $bullsGo, ?int $joinOrderId = null): ?array
     {
         if ($toPaddockId === null || $movingBatchIds === []) {
             return null;
@@ -135,11 +135,9 @@ final class PaddockMoveReview
             }
         }
 
-        $here = $this->places->orderInPaddock($toPaddockId, $companyId);
-        if ($following !== null && $here !== null && $here !== $following) {
-            return null; // two orders' bulls: the move itself is refused
-        }
-        $orderId = $following ?? $here;
+        // With another order's bulls there too (a juntada) the review is the arriving order's: the
+        // batches the other order serves stay in it and are not asked about.
+        $orderId = $following ?? ServiceOrderPaddockFollower::orderToJoin($this->places->ordersInPaddock($toPaddockId, $companyId), [], $joinOrderId);
         $order = $orderId !== null ? $this->orders->findById($orderId, $companyId) : null;
         if ($order === null
             || $order->getStatus() !== ServiceOrderStatus::APPROVED

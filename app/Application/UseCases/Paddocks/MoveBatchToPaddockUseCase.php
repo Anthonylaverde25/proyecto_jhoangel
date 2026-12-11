@@ -7,6 +7,7 @@ namespace App\Application\UseCases\Paddocks;
 use App\Application\Services\ServiceOrderPaddockFollower;
 use App\Core\Enums\PaddockStayExitSource;
 use App\Core\Enums\PaddockStaySource;
+use App\Core\Exceptions\PaddockException;
 use App\Core\Interfaces\IPaddockRepository;
 use App\Core\ValueObjects\PaddockMovePreview;
 use Illuminate\Support\Facades\DB;
@@ -37,16 +38,36 @@ final class MoveBatchToPaddockUseCase
         ?bool $bullsGo = null,
         bool $followService = true,
         array $reviewedBatchIds = [],
+        ?int $joinOrderId = null,
+        ?array $bullIdsGoing = null,
     ): PaddockMovePreview {
-        return DB::transaction(function () use ($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, $followService, $reviewedBatchIds) {
-            $move = $this->planner->plan($batchId, $paddockId, $date, $companyId);
+        return DB::transaction(function () use ($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, $followService, $reviewedBatchIds, $joinOrderId, $bullIdsGoing) {
+            $move = $this->planner->plan($batchId, $paddockId, $date, $companyId, [], $joinOrderId);
+            if ($followService) {
+                self::requireJoinChoice([$move]);
+            }
             $this->apply($move, $companyId, $userId, $source);
             if ($followService) {
-                $this->follower->afterMove([$batchId], $paddockId, $move->date, $companyId, $userId, $source, $bullsGo, $reviewedBatchIds);
+                $this->follower->afterMove([$batchId], $paddockId, $move->date, $companyId, $userId, $source, $bullsGo, $reviewedBatchIds, $joinOrderId, $bullIdsGoing);
             }
 
             return $move;
         });
+    }
+
+    /**
+     * Several services in the target paddock (a juntada) and a batch without bulls of its own: it
+     * joins one of them, which the user has to say.
+     *
+     * @param list<PaddockMovePreview> $moves
+     */
+    public static function requireJoinChoice(array $moves): void
+    {
+        foreach ($moves as $move) {
+            if ($move->joinsService !== null && $move->joinsService['order_id'] === null) {
+                throw PaddockException::on('join_order_id', $move->warnings[array_key_last($move->warnings) ?? 0] ?? 'Elegí a qué servicio se suma el lote.');
+            }
+        }
     }
 
     /** Writes a planned move. Callers own the transaction. */

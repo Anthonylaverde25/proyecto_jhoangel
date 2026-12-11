@@ -27,6 +27,7 @@ final class ServiceOrderPlacement
         private readonly IPaddockRepository $paddocks,
         private readonly MoveBatchToPaddockUseCase $moveBatch,
         private readonly BatchWeightService $batchWeights,
+        private readonly ServiceJoining $joining,
     ) {
     }
 
@@ -90,9 +91,6 @@ final class ServiceOrderPlacement
 
         $paddockId = $this->resolvePaddock($choice, $servedBatchIds[0], $companyId);
         if ($paddockId !== null) {
-            if (($other = $this->places->orderInPaddock($paddockId, $companyId)) !== null && $other !== $orderId) {
-                throw ServiceOrderDomainException::domainError('Ese potrero ya tiene toros de otro servicio en curso.', 'PADDOCK_HAS_SERVICE');
-            }
             foreach ($servedBatchIds as $batchId) {
                 if ($this->paddocks->openStayOf($batchId, $companyId)?->paddockId !== $paddockId) {
                     ($this->moveBatch)($batchId, $paddockId, $startDate, $companyId, $userId, PaddockStaySource::SERVICE_START, followService: false);
@@ -101,6 +99,8 @@ final class ServiceOrderPlacement
         }
 
         $this->places->openLocation($orderId, $companyId, $paddockId, $startDate, PaddockStaySource::SERVICE_START, $userId);
+        // Another order's bulls already there: a juntada, recorded on both orders.
+        $this->joining->record($orderId, $paddockId, $startDate, $companyId, $userId);
     }
 
     private function resolvePaddock(ServicePlaceChoice $choice, int $mainBatchId, int $companyId): ?int

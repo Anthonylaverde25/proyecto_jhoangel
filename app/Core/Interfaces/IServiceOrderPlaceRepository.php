@@ -36,12 +36,45 @@ interface IServiceOrderPlaceRepository
     /** @return list<ServiceOrderLocationEntity> oldest first */
     public function locationsOf(int $serviceOrderId, int $companyId): array;
 
-    /** The order whose bulls are in the paddock now, or null. */
+    /** The order whose bulls are in the paddock now (the first that arrived, when several are), or null. */
     public function orderInPaddock(int $paddockId, int $companyId): ?int;
+
+    /** @return list<int> every order whose bulls are in the paddock now, the first that arrived first */
+    public function ordersInPaddock(int $paddockId, int $companyId): array;
+
+    /**
+     * The days the order's bulls shared a paddock with another order's bulls (a juntada), one row per
+     * stretch; until null = they are still together.
+     *
+     * @return list<array{service_order_id: int, code: string, paddock_id: int, paddock_name: ?string, from: string, until: ?string}>
+     */
+    public function joiningsOf(int $serviceOrderId, int $companyId): array;
+
+    /**
+     * The other orders' bulls that were with this order's females during a juntada, each stay clipped
+     * to the days they were together.
+     *
+     * @return list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string}>
+     */
+    public function joinedBullStaysOf(int $serviceOrderId, int $companyId): array;
 
     public function openLocation(int $serviceOrderId, int $companyId, ?int $paddockId, string $enteredOn, PaddockStaySource $source, ?int $userId): int;
 
     public function closeLocation(int $locationId, int $companyId, string $leftOn): void;
+
+    /**
+     * A bull that stayed with the other rodeo when two services split up: he leaves one order on the
+     * date and serves the other from that day.
+     */
+    public function passBull(int $bullId, int $fromOrderId, int $toOrderId, string $date, int $companyId, string $note): void;
+
+    /**
+     * Heifers (Vaquillona) in each batch today, for the warning when they end up with another order's bulls.
+     *
+     * @param list<int> $batchIds
+     * @return array<int, int> batch id => heifers, only batches that have any
+     */
+    public function heifersIn(array $batchIds, int $companyId): array;
 
     /** @return list<int> the females in a batch today (dead or sold ones are in no live batch) */
     public function femaleIdsInBatch(int $batchId, int $companyId): array;

@@ -74,9 +74,29 @@ final class ServiceOrderEntity
         }
     }
 
+    /**
+     * Bulls of another order that were with this order's females while both services shared a
+     * paddock (a juntada), each stay clipped to the days they were together.
+     *
+     * @var list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string}>
+     */
+    private array $joinedBullStays = [];
+
     public function getMaleDetails(): array
     {
         return $this->maleDetails;
+    }
+
+    /** @param list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string}> $stays */
+    public function withJoinedBullStays(array $stays): void
+    {
+        $this->joinedBullStays = $stays;
+    }
+
+    /** @return list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string}> */
+    public function getJoinedBullStays(): array
+    {
+        return $this->joinedBullStays;
     }
 
     public function getBullReplacements(): array
@@ -100,7 +120,7 @@ final class ServiceOrderEntity
      */
     public function getSoleBullId(): ?int
     {
-        if ($this->isInsemination()) {
+        if ($this->isInsemination() || $this->joinedBullStays !== []) {
             return null;
         }
 
@@ -112,14 +132,18 @@ final class ServiceOrderEntity
     /**
      * Bulls that could have sired a pregnancy of this female: every bull whose stay in the order
      * overlapped her exposure, retired or replaced ones included. Unconfirmed candidates: when the
-     * order had more than one bull, paternity is settled later, on the calf.
+     * order had more than one bull, paternity is settled later, on the calf. Bulls of another order
+     * that shared the paddock with her (a juntada) are candidates too, for the days they were together.
      *
      * @return int[]
      */
     public function getSireCandidateIdsFor(int $femaleId): array
     {
         if ($this->maleDetails === []) {
-            return $this->getAllMaleCaravanIds();
+            return array_values(array_unique([
+                ...$this->getAllMaleCaravanIds(),
+                ...array_map(static fn (array $s): int => (int) $s['male_caravan_id'], $this->joinedBullStays),
+            ]));
         }
 
         $exposedFrom = null;
@@ -141,6 +165,14 @@ final class ServiceOrderEntity
             $leftAfterSheJoined = $retiredAt === null || $exposedFrom === null || $retiredAt >= $exposedFrom;
             if ($joinedBeforeSheLeft && $leftAfterSheJoined) {
                 $candidates[] = (int) $male['male_caravan_id'];
+            }
+        }
+
+        foreach ($this->joinedBullStays as $stay) {
+            $joinedBeforeSheLeft = $exposedUntil === null || $stay['joined_at'] <= $exposedUntil;
+            $leftAfterSheJoined = $stay['retired_at'] === null || $exposedFrom === null || $stay['retired_at'] >= $exposedFrom;
+            if ($joinedBeforeSheLeft && $leftAfterSheJoined) {
+                $candidates[] = (int) $stay['male_caravan_id'];
             }
         }
 

@@ -38,18 +38,20 @@ final class RotatePaddockWithPlaceReviewUseCase
         PaddockStaySource $source,
         ?bool $bullsGo,
         array $decisions,
+        ?int $joinOrderId = null,
+        ?array $bullIdsGoing = null,
     ): array {
-        return DB::transaction(function () use ($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId, $userId, $source, $bullsGo, $decisions) {
+        return DB::transaction(function () use ($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId, $userId, $source, $bullsGo, $decisions, $joinOrderId, $bullIdsGoing) {
             $moving = array_map(
                 static fn (PaddockMovePreview $move): int => $move->batch->id,
                 ($this->preview)($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId)
             );
-            $settled = $this->review->settle($moving, $toPaddockId, $date, $companyId, $bullsGo, $decisions);
+            $settled = $this->review->settle($moving, $toPaddockId, $date, $companyId, $bullsGo, $decisions, $joinOrderId);
             if ($settled !== null) {
                 $this->review->carryOut($settled['plan'], $date, $companyId, $userId, $source);
             }
 
-            $moves = ($this->rotate)($fromPaddockId, $toPaddockId, $moving, $date, $companyId, $userId, $source, $bullsGo, $settled['newcomer_ids'] ?? []);
+            $moves = ($this->rotate)($fromPaddockId, $toPaddockId, $moving, $date, $companyId, $userId, $source, $bullsGo, $settled['newcomer_ids'] ?? [], $joinOrderId, $bullIdsGoing);
 
             if ($settled !== null) {
                 $this->review->recordAccepted($settled['plan'], $settled['order_id'], $companyId, $userId);

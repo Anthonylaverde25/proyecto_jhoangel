@@ -100,7 +100,7 @@ class PaddockOccupancyPolicyTest extends TestCase
         $this->assertSame(['Lote de Recría', 'Lote de Recría'], array_column($other->caravans, 'reason'));
     }
 
-    public function test_fertile_males_quarantine_and_another_order_stop_the_start(): void
+    public function test_fertile_males_and_quarantine_stop_the_start_and_another_order_is_only_told(): void
     {
         $groups = $this->review(
             $this->served('Vientres 1', [$this->cow(), $this->male(birth: '2024-01-01')]),
@@ -110,8 +110,10 @@ class PaddockOccupancyPolicyTest extends TestCase
 
         $this->assertSame([PlaceGroup::OTHER_ORDER, PlaceGroup::FERTILE_MALES, PlaceGroup::SERVED, PlaceGroup::QUARANTINE], $this->kinds($groups));
         $blocked = array_filter($groups, static fn (PlaceGroup $g): bool => $g->severity === PlaceGroup::BLOCK);
-        $this->assertCount(3, $blocked);
-        $this->assertCount(3, $this->policy->unresolved($groups, []));
+        $this->assertCount(2, $blocked);
+        $this->assertSame(PlaceGroup::INFO, $groups[0]->severity);
+        $this->assertStringContainsString('quedan juntos', $groups[0]->message);
+        $this->assertCount(2, $this->policy->unresolved($groups, []));
     }
 
     public function test_the_orders_own_bulls_castrated_males_and_calves_are_no_conflict(): void

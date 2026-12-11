@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Application\UseCases\Paddocks;
 
 use App\Application\Services\PlannedOrderAbsorber;
+use App\Application\Services\ServiceJoining;
+use App\Application\Services\ServiceOrderPaddockFollower;
 use App\Core\Enums\ServiceOrderStatus;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use App\Core\Exceptions\PaddockException;
@@ -29,11 +31,15 @@ final class PaddockMovePlanner
         private readonly IServiceOrderPlaceRepository $places,
         private readonly IServiceOrderRepository $orders,
         private readonly PlannedOrderAbsorber $plannedOrders,
+        private readonly ServiceJoining $joining,
     ) {
     }
 
-    /** @param list<int> $alsoArriving batches that enter the same paddock in the same operation (a rotation) */
-    public function plan(int $batchId, ?int $paddockId, string $date, int $companyId, array $alsoArriving = []): PaddockMovePreview
+    /**
+     * @param list<int> $alsoArriving batches that enter the same paddock in the same operation (a rotation)
+     * @param int|null $joinOrderId with several orders' bulls in the paddock, the one the batch joins
+     */
+    public function plan(int $batchId, ?int $paddockId, string $date, int $companyId, array $alsoArriving = [], ?int $joinOrderId = null): PaddockMovePreview
     {
         $batch = $this->paddocks->findBatch($batchId, $companyId)
             ?? throw PaddockException::on('batch_id', 'El lote no existe.');
@@ -63,26 +69,57 @@ final class PaddockMovePlanner
             now()->toDateString(),
         );
 
-        $preview = $preview->withService($this->serviceOf($batchId, array_merge([$batchId], $alsoArriving), $companyId));
+        $preview = $preview->withService($this->serviceOf($batchId, array_merge([$batchId], $alsoArriving), $paddockId, $date, $companyId));
 
-        return $paddockId === null ? $preview : $this->joining($preview, $paddockId, array_merge([$batchId], $alsoArriving), $date, $companyId);
+        return $paddockId === null ? $preview : $this->joining($preview, $paddockId, array_merge([$batchId], $alsoArriving), $date, $companyId, $joinOrderId);
     }
 
     /**
      * Entering where another order's bulls are, the batch joins that service (the same conditions
      * ServiceOrderPaddockFollower::join applies on write), and its planned order gives way (H1).
+     * With several orders' bulls there (a juntada) and none of them arriving with the batch, the
+     * user chooses which one it joins: until then the preview offers the options.
      *
      * @param list<int> $moving
      */
-    private function joining(PaddockMovePreview $preview, int $paddockId, array $moving, string $date, int $companyId): PaddockMovePreview
+    private function joining(PaddockMovePreview $preview, int $paddockId, array $moving, string $date, int $companyId, ?int $joinOrderId): PaddockMovePreview
     {
         $batchId = $preview->batch->id;
-        $orderId = $this->places->orderInPaddock($paddockId, $companyId);
-        if ($orderId === null || $orderId === $preview->service?->orderId || $this->places->runningOrderServing($batchId, $companyId) !== null) {
+        $here = $this->places->ordersInPaddock($paddockId, $companyId);
+        $own = $preview->service?->orderId;
+        if ($here === [] || ($own !== null && in_array($own, $here, true)) || $this->places->runningOrderServing($batchId, $companyId) !== null) {
             return $preview;
         }
-        $order = $this->orders->findById($orderId, $companyId);
-        if ($order === null || $order->getStatus() !== ServiceOrderStatus::APPROVED || $order->isControlledService() || $order->isInsemination()) {
+        // Bulls arriving with this operation (a rotation of a served paddock): the batch goes with them.
+        foreach ($moving as $otherId) {
+            $serving = $this->places->runningOrderServing($otherId, $companyId);
+            if ($serving !== null && !in_array($serving, $here, true) && array_diff(
+                array_map(static fn (ServiceOrderBatchEntity $b): int => $b->batchId, $this->places->runningBatchesOf($serving, $companyId)),
+                $moving
+            ) === []) {
+                return $preview;
+            }
+        }
+
+        $open = [];
+        foreach ($here as $orderId) {
+            $order = $this->orders->findById($orderId, $companyId);
+            if ($order !== null && $order->getStatus() === ServiceOrderStatus::APPROVED && !$order->isControlledService() && !$order->isInsemination()) {
+                $open[$orderId] = $order;
+            }
+        }
+        $orderId = ServiceOrderPaddockFollower::orderToJoin(array_keys($open), [], $joinOrderId);
+        if ($orderId === null && count($open) > 1) {
+            $codes = array_map(static fn ($order): string => $order->getCode(), array_values($open));
+            $options = array_map(static fn ($order): array => ['order_id' => (int) $order->getId(), 'code' => $order->getCode()], array_values($open));
+
+            return $preview->withJoin(
+                ['order_id' => null, 'code' => null, 'options' => $options, 'planned_orders' => []],
+                'Ahí están los toros de ' . implode(' y ', $codes) . ": elegí a qué servicio se suma {$preview->batch->name}."
+            );
+        }
+        $order = $orderId !== null ? ($open[$orderId] ?? null) : null;
+        if ($order === null) {
             return $preview;
         }
 
@@ -90,17 +127,22 @@ final class PaddockMovePlanner
         $day = date('d/m/Y', (int) strtotime($date));
         $warning = "Ahí están los toros de {$order->getCode()}: {$preview->batch->name} se suma a ese servicio desde el {$day}."
             . ($plans === [] ? '' : ' ' . PlannedOrderAbsorber::describe($plans, $preview->batch->name, true));
+        $options = count($open) > 1
+            ? array_map(static fn ($o): array => ['order_id' => (int) $o->getId(), 'code' => $o->getCode()], array_values($open))
+            : [];
 
-        return $preview->withJoin(['order_id' => $orderId, 'code' => $order->getCode(), 'planned_orders' => $plans], $warning);
+        return $preview->withJoin(['order_id' => $orderId, 'code' => $order->getCode(), 'options' => $options, 'planned_orders' => $plans], $warning);
     }
 
     /**
      * The order serving the batch, if any, and whether its bulls go by default: the same rule the
      * write applies when nobody answers (every served batch moves).
      *
+     * Bulls that would land where another order's bulls are get the juntada notice.
+     *
      * @param list<int> $moving every batch moving in this operation
      */
-    private function serviceOf(int $batchId, array $moving, int $companyId): ?PaddockMoveService
+    private function serviceOf(int $batchId, array $moving, ?int $paddockId, string $date, int $companyId): ?PaddockMoveService
     {
         $orderId = $this->places->runningOrderServing($batchId, $companyId);
         $order = $orderId !== null ? $this->orders->findById($orderId, $companyId) : null;
@@ -116,6 +158,12 @@ final class PaddockMovePlanner
             $order->getCode(),
             array_map(static fn (ServiceOrderBatchEntity $b) => ['id' => $b->batchId, 'name' => $b->batchName], $served),
             $staying === [],
+            $paddockId !== null && $this->places->currentLocationOf($orderId, $companyId)?->paddockId !== $paddockId
+                ? $this->joining->preview($orderId, $paddockId, $date, $companyId)
+                : [],
+            $this->places->currentLocationOf($orderId, $companyId)?->paddockId !== $paddockId
+                ? $this->joining->separationPreview($orderId, $companyId)
+                : [],
         );
     }
 }

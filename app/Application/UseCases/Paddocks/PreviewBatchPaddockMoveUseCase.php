@@ -14,8 +14,8 @@ final class PreviewBatchPaddockMoveUseCase
     ) {
     }
 
-    public function __invoke(int $batchId, ?int $paddockId, string $date, int $companyId): PaddockMovePreview
+    public function __invoke(int $batchId, ?int $paddockId, string $date, int $companyId, ?int $joinOrderId = null): PaddockMovePreview
     {
-        return $this->planner->plan($batchId, $paddockId, $date, $companyId);
+        return $this->planner->plan($batchId, $paddockId, $date, $companyId, [], $joinOrderId);
     }
 }

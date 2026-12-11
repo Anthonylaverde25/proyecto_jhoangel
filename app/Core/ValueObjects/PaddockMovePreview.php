@@ -41,7 +41,7 @@ final readonly class PaddockMovePreview
      * The same move, entering where another order's bulls are: the batch joins that service (P6),
      * and a planned service of the batch gives way (H1). Told before the user confirms (H4).
      *
-     * @param array{order_id: int, code: string, planned_orders: list<array<string, mixed>>} $join
+     * @param array{order_id: ?int, code: ?string, options: list<array{order_id: int, code: string}>, planned_orders: list<array<string, mixed>>} $join order_id null: several services there and none chosen yet
      */
     public function withJoin(array $join, string $warning): self
     {

@@ -22,9 +22,9 @@ final class ReviewPaddockMovePlaceUseCase
      * @param list<int> $includedBatchIds batches already added in the review: their unfit females are asked about
      * @return array<string, mixed>|null
      */
-    public function __invoke(array $movingBatchIds, ?int $toPaddockId, string $date, int $companyId, ?bool $bullsGo, array $includedBatchIds = []): ?array
+    public function __invoke(array $movingBatchIds, ?int $toPaddockId, string $date, int $companyId, ?bool $bullsGo, array $includedBatchIds = [], ?int $joinOrderId = null): ?array
     {
-        $read = $this->review->read($movingBatchIds, $toPaddockId, $date, $companyId, $bullsGo, $includedBatchIds);
+        $read = $this->review->read($movingBatchIds, $toPaddockId, $date, $companyId, $bullsGo, $includedBatchIds, $joinOrderId);
 
         return $read === null ? null : [
             'order' => ['id' => $read['order_id'], 'code' => $read['code']],

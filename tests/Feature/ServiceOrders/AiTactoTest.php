@@ -244,9 +244,13 @@ class AiTactoTest extends McpTestCase
 
     public function test_the_rest_pregnant_alone_asks_the_batch_when_several_tactos_are_open(): void
     {
+        // Another open tacto on another batch: "el resto" alone could be of either.
+        $rodeo = $this->rodeo;
+        $this->rodeo = $this->batch('Rodeo Tacto IA 2', (int) $rodeo->activity_id);
+        $this->withdrawnService(1, bullTag: 'ANTHONY-TORO-TEST-005');
+        $this->rodeo = $rodeo;
         [$orderId, $cows] = $this->withdrawnService(3);
 
-        // The seeded tenant has other open tactos: "el resto" alone could be any of them.
         $this->send(['dry_run' => true, 'rest_pregnant' => true])->assertOk()
             ->assertJsonPath('data.problems.0.kind', 'REST_NEEDS_ORDER')
             ->assertJsonPath('data.results', []);
@@ -712,7 +716,7 @@ class AiTactoTest extends McpTestCase
     }
 
     /** @return array{0: int, 1: list<Caravan>, 2: Caravan} */
-    private function runningService(int $cows, bool $numbered = false): array
+    private function runningService(int $cows, bool $numbered = false, string $bullTag = 'ANTHONY-TORO-TEST-004'): array
     {
         // Numbered: tags like ZQ-48731, whose number alone identifies them (as dictated at the chute).
         $base = random_int(1000, 9000) * 10;
@@ -723,7 +727,7 @@ class AiTactoTest extends McpTestCase
 
         $bull = Caravan::withoutGlobalScopes()
             ->where('company_id', $this->company->id)
-            ->where('identification', 'ANTHONY-TORO-TEST-004')
+            ->where('identification', $bullTag)
             ->firstOrFail();
         $bull->update(['batch_id' => $this->bullPaddock->id]);
 
@@ -738,9 +742,9 @@ class AiTactoTest extends McpTestCase
     }
 
     /** @return array{0: int, 1: list<Caravan>} */
-    private function withdrawnService(int $cows, bool $numbered = false): array
+    private function withdrawnService(int $cows, bool $numbered = false, string $bullTag = 'ANTHONY-TORO-TEST-004'): array
     {
-        [$orderId, $females] = $this->runningService($cows, $numbered);
+        [$orderId, $females] = $this->runningService($cows, $numbered, $bullTag);
 
         $this->apiAs('POST', "/service-orders/{$orderId}/close-service", [
             'withdrawal_date' => $this->day(-50),

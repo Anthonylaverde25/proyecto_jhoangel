@@ -26,7 +26,7 @@ final class PreviewPaddockRotationUseCase
      * @param list<int>|null $batchIds
      * @return list<PaddockMovePreview>
      */
-    public function __invoke(int $fromPaddockId, int $toPaddockId, ?array $batchIds, string $date, int $companyId): array
+    public function __invoke(int $fromPaddockId, int $toPaddockId, ?array $batchIds, string $date, int $companyId, ?int $joinOrderId = null): array
     {
         $from = $this->paddocks->findById($fromPaddockId, $companyId) ?? throw new ModelNotFoundException('El potrero no existe.');
         if ($fromPaddockId === $toPaddockId) {
@@ -48,7 +48,7 @@ final class PreviewPaddockRotationUseCase
         }
 
         return array_map(
-            fn (int $batchId) => $this->planner->plan($batchId, $toPaddockId, $date, $companyId, $chosen),
+            fn (int $batchId) => $this->planner->plan($batchId, $toPaddockId, $date, $companyId, $chosen, $joinOrderId),
             $chosen,
         );
     }

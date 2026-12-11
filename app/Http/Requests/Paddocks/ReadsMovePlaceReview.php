@@ -25,6 +25,11 @@ trait ReadsMovePlaceReview
             'place_decisions.*.reason' => ['nullable', 'string', 'max:255'],
             'include_batch_ids' => ['sometimes', 'array'],
             'include_batch_ids.*' => ['integer'],
+            // Several services in the target paddock (a juntada): the one a batch without bulls joins.
+            'join_order_id' => ['nullable', 'integer', 'min:1'],
+            // Two services that split up: the bulls that go with the moving batches (the rest stay).
+            'bull_ids_going' => ['sometimes', 'array', 'min:1'],
+            'bull_ids_going.*' => ['integer', 'min:1'],
         ];
     }
 
@@ -41,6 +46,21 @@ trait ReadsMovePlaceReview
             static fn (array $row): PlaceDecision => PlaceDecision::fromArray($row),
             (array) ($this->validated('place_decisions') ?? [])
         ));
+    }
+
+    public function joinOrderId(): ?int
+    {
+        $id = $this->validated('join_order_id');
+
+        return $id === null ? null : (int) $id;
+    }
+
+    /** @return list<int>|null null: each order keeps its own bulls */
+    public function bullIdsGoing(): ?array
+    {
+        return $this->has('bull_ids_going')
+            ? array_values(array_unique(array_map('intval', (array) $this->validated('bull_ids_going'))))
+            : null;
     }
 
     /** @return list<int> */

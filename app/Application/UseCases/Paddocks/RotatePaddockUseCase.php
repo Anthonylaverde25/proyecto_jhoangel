@@ -38,9 +38,12 @@ final class RotatePaddockUseCase
         PaddockStaySource $source = PaddockStaySource::PADDOCK_ROTATION,
         ?bool $bullsGo = null,
         array $reviewedBatchIds = [],
+        ?int $joinOrderId = null,
+        ?array $bullIdsGoing = null,
     ): array {
-        return DB::transaction(function () use ($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId, $userId, $source, $bullsGo, $reviewedBatchIds) {
-            $moves = ($this->preview)($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId);
+        return DB::transaction(function () use ($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId, $userId, $source, $bullsGo, $reviewedBatchIds, $joinOrderId, $bullIdsGoing) {
+            $moves = ($this->preview)($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId, $joinOrderId);
+            MoveBatchToPaddockUseCase::requireJoinChoice($moves);
             foreach ($moves as $move) {
                 $this->move->apply($move, $companyId, $userId, $source);
             }
@@ -53,7 +56,9 @@ final class RotatePaddockUseCase
                     $userId,
                     $source,
                     $bullsGo,
-                    $reviewedBatchIds
+                    $reviewedBatchIds,
+                    $joinOrderId,
+                    $bullIdsGoing
                 );
             }
 

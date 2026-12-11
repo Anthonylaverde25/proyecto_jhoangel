@@ -22,6 +22,11 @@ use Illuminate\Support\Facades\DB;
  *    with «Dejarlas con los toros», which raises the unwanted-exposure incident.
  *  - «Vacas del Sur» (VS-001..005 cows, VS-006 a weaned heifer calf) in the Potrero Sur: moved on its
  *    own to where the bulls are, it joins the service and is asked only about its calf.
+ *  - «Vaquillonas del Sur» (VQ-001..006 heifers) in the Potrero Sur: bulls let out there start a
+ *    second service; rotated to where the other service is, both stay together (a juntada) and the
+ *    heifers are warned about; rotated back, the two services split up.
+ *  - «Vacas de reserva» (VR-001..004 cows) in the Potrero Norte: moved to a paddock with two services,
+ *    the user chooses which one it joins.
  * Creates only what is missing: never touches a batch already operated.
  *     php artisan tenants:seed --class=PaddockMoveIntoServiceTestSeeder
  */
@@ -29,13 +34,15 @@ class PaddockMoveIntoServiceTestSeeder extends Seeder
 {
     use WithoutModelEvents;
 
-    /** batch => [paddock, tag prefix, days ago it entered, open cows, weaned heifer calves] */
+    /** batch => [paddock, tag prefix, days ago it entered, open females, weaned heifer calves, category of the females] */
     public const BATCHES = [
         'Vacas del Este' => ['Potrero Este', 'VE', 3, 8, 0],
         'Vacas del Norte' => ['Potrero Norte', 'VN', 0, 8, 0],
         'Vacas con terneras' => ['Potrero Este', 'VT', 0, 6, 2],
         'Vacas con ternera' => ['Potrero Norte', 'VD', 0, 6, 1],
         'Vacas del Sur' => ['Potrero Sur', 'VS', 0, 5, 1],
+        'Vaquillonas del Sur' => ['Potrero Sur', 'VQ', 0, 6, 0, 'VAQUILLONA'],
+        'Vacas de reserva' => ['Potrero Norte', 'VR', 0, 4, 0],
     ];
 
     public function run(): void
@@ -48,8 +55,9 @@ class PaddockMoveIntoServiceTestSeeder extends Seeder
         $companyId = (int) $company->id;
         app(ICompanyContext::class)->setCompanyId($companyId);
 
-        foreach (self::BATCHES as $name => [$paddock, $prefix, $enteredDaysAgo, $cows, $calves]) {
-            $this->seedBatch($companyId, $name, $paddock, $prefix, $enteredDaysAgo, $cows, $calves);
+        foreach (self::BATCHES as $name => $row) {
+            [$paddock, $prefix, $enteredDaysAgo, $cows, $calves] = $row;
+            $this->seedBatch($companyId, $name, $paddock, $prefix, $enteredDaysAgo, $cows, $calves, $row[5] ?? 'VACA');
         }
     }
 
@@ -61,6 +69,7 @@ class PaddockMoveIntoServiceTestSeeder extends Seeder
         int $enteredDaysAgo,
         int $cows,
         int $calves,
+        string $category = 'VACA',
     ): void {
         if (DB::table('batches')->where('company_id', $companyId)->where('name', $name)->exists()) {
             $this->command?->info("PaddockMoveIntoServiceTestSeeder: «{$name}» ya existe. Se omite.");
@@ -90,9 +99,10 @@ class PaddockMoveIntoServiceTestSeeder extends Seeder
             'updated_at' => now(),
         ]);
 
-        $cow = DB::table('animal_categories')->where('code', 'VACA')->value('id');
+        $heifers = $category === 'VAQUILLONA';
+        $cow = DB::table('animal_categories')->where('code', $category)->value('id');
         $calf = DB::table('animal_categories')->where('code', 'TERNERO')->value('id');
-        $subcategory = DB::table('animal_subcategories')->where('code', 'RODEO_GENERAL')->value('id');
+        $subcategory = DB::table('animal_subcategories')->where('code', $heifers ? 'REPOSICION' : 'RODEO_GENERAL')->value('id');
         $breed = DB::table('breeds')->orderBy('id')->value('id');
 
         $mothers = [];
@@ -103,14 +113,14 @@ class PaddockMoveIntoServiceTestSeeder extends Seeder
                 'batch_id' => $batchId,
                 'batch_assigned_at' => now(),
                 'identification' => sprintf('%s-%03d', $prefix, $i),
-                'tagged_at' => $isCalf ? '2025-09-10' : '2023-03-15',
+                'tagged_at' => $isCalf ? '2025-09-10' : ($heifers ? '2024-10-01' : '2023-03-15'),
                 'category_id' => $isCalf ? $calf : $cow,
                 'subcategory_id' => $isCalf ? null : $subcategory,
                 'breed_id' => $breed,
                 'sex' => 'H',
-                'teeth' => $isCalf ? 0 : 8,
+                'teeth' => $isCalf ? 0 : ($heifers ? 2 : 8),
                 'is_breeding_eligible' => true,
-                'entry_date' => $isCalf ? '2025-09-10' : '2023-03-15',
+                'entry_date' => $isCalf ? '2025-09-10' : ($heifers ? '2024-10-01' : '2023-03-15'),
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);

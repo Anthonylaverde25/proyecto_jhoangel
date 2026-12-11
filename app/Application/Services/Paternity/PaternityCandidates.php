@@ -40,6 +40,18 @@ final class PaternityCandidates
             $motherInseminations = $orderId !== null ? ($inseminations["{$orderId}:{$calf['mother_id']}"] ?? []) : [];
             $window = ConceptionWindow::forBirth($calf['birth_date']);
 
+            // Bulls of another order that shared the paddock (a juntada): their stay is only those days.
+            if ($orderId !== null) {
+                $orders[$orderId] ??= $this->serviceOrderRepository->findById($orderId, $companyId);
+                foreach ($orders[$orderId]?->getJoinedBullStays() ?? [] as $stay) {
+                    $orderStays[$stay['male_caravan_id']] ??= [
+                        'identification' => $stay['identification'],
+                        'joined_at' => $stay['joined_at'],
+                        'retired_at' => $stay['retired_at'],
+                    ];
+                }
+            }
+
             $candidatesByKey = [];
             foreach ($calf['gestation_sires'] as $sire) {
                 $key = ($sire['type'] ?? 'caravan') === 'semen_sire'

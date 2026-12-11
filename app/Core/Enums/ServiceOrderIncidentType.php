@@ -23,6 +23,8 @@ enum ServiceOrderIncidentType: string
     case UNFIT_JOINED_SERVICE = 'UNFIT_JOINED_SERVICE';
     /** Fertile bulls without an order ended up in a paddock with females (P13/P16). Raised without an order. */
     case UNPLANNED_CROSSING = 'UNPLANNED_CROSSING';
+    /** Two orders' bulls ended up in the same paddock (a juntada): each order keeps its own, the females meet both. */
+    case SERVICES_JOINED = 'SERVICES_JOINED';
     /** P27: two WhatsApp reminders in a row without an answer about where the service is. */
     case LOCATION_UNCONFIRMED = 'LOCATION_UNCONFIRMED';
 
@@ -37,6 +39,7 @@ enum ServiceOrderIncidentType: string
             self::UNFIT_JOINED_SERVICE => 'No aptas que llegaron al servicio',
             self::UNPLANNED_CROSSING => 'Cruce no planificado',
             self::LOCATION_UNCONFIRMED => 'Lugar del servicio sin confirmar',
+            self::SERVICES_JOINED => 'Servicios juntos en un potrero',
         };
     }
 
@@ -49,7 +52,7 @@ enum ServiceOrderIncidentType: string
     {
         return match ($this) {
             self::UNWANTED_EXPOSURE, self::UNFIT_JOINED_SERVICE => ['SET_ASIDE'],
-            self::BATCH_JOINED_SERVICE => ['VIEW_ORDER'],
+            self::BATCH_JOINED_SERVICE, self::SERVICES_JOINED => ['VIEW_ORDER'],
             self::UNPLANNED_CROSSING => ['REGISTER_SERVICE', 'ALREADY_SEPARATED'],
             self::CONCEPTION_OUTSIDE_SERVICE => ['REGISTER_SERVICE'],
             default => [],

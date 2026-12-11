@@ -164,8 +164,14 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             ->where('id', $id)
             ->where('company_id', $companyId)
             ->first();
+        if ($model === null) {
+            return null;
+        }
 
-        return $model ? ServiceOrderMapper::toEntity($model) : null;
+        $entity = ServiceOrderMapper::toEntity($model);
+        $entity->withJoinedBullStays((new EloquentServiceOrderPlaceRepository())->joinedBullStaysOf($id, $companyId));
+
+        return $entity;
     }
 
     public function findActiveOrdersByCaravans(array $caravanIds, int $companyId): array

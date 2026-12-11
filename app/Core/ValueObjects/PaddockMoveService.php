@@ -11,12 +11,20 @@ namespace App\Core\ValueObjects;
  */
 final readonly class PaddockMoveService
 {
-    /** @param list<array{id: int, name: ?string}> $servedBatches the batches the order serves today */
+    /**
+     * @param list<array{id: int, name: ?string}> $servedBatches the batches the order serves today
+     * @param list<array{order_id: int, code: string, message: string, heifer_warnings: list<string>}> $joinings
+     *        other orders whose bulls are in the target paddock: if the bulls go, the services stay together (a juntada)
+     * @param list<array{order_id: int, code: string, own_bulls: list<array{id: int, tag: string}>, other_bulls: list<array{id: int, tag: string}>}> $separation
+     *        the orders the bulls share the paddock with now: if they go, the services split up and each keeps its own bulls by default
+     */
     public function __construct(
         public int $orderId,
         public string $code,
         public array $servedBatches,
         public bool $bullsGoByDefault,
+        public array $joinings = [],
+        public array $separation = [],
     ) {
     }
 
@@ -28,6 +36,8 @@ final readonly class PaddockMoveService
             'code' => $this->code,
             'served_batches' => $this->servedBatches,
             'bulls_go_by_default' => $this->bullsGoByDefault,
+            'joinings' => $this->joinings,
+            'separation' => $this->separation,
         ];
     }
 }
