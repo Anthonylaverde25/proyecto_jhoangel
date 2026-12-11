@@ -58,6 +58,8 @@ class TestScenariosSeeder extends Seeder
             // Servicio sobre lote operacional: un rodeo en servicio con ingresos y salidas, uno con
             // tacto cargado (3 vacías) y uno listo para "Iniciar servicio" con toros aptos libres.
             ServiceOnOperationalBatchTestSeeder::class,
+            // Revisión del lugar al mover toros: 8 vacas vacías en el Potrero Este.
+            PaddockMoveIntoServiceTestSeeder::class,
             // Entrega C1: Lote de prueba de castración con machos castrables y casos de borde.
             CastrationTestSeeder::class,
             // Vacas limpias ORD-V-01..12 para recorrer el ciclo de cría por órdenes con fechas pasadas.
