@@ -47,13 +47,16 @@ final class ServicePlaceReview
     /**
      * @param list<int> $servedBatchIds the first one is the batch the order starts from
      * @param list<int> $bullIds
+     * @param (\Closure(list<PlaceGroup>): list<PlaceGroup>)|null $shape narrows the groups to the ones a caller asks about
+     *        (a move reviews only the batches that meet the bulls)
      * @return array{snapshot: PlaceSnapshot, groups: list<PlaceGroup>}
      */
-    public function read(array $servedBatchIds, ServicePlaceChoice $choice, string $date, int $companyId, array $bullIds, ?int $orderId = null): array
+    public function read(array $servedBatchIds, ServicePlaceChoice $choice, string $date, int $companyId, array $bullIds, ?int $orderId = null, ?\Closure $shape = null): array
     {
         $snapshot = $this->snapshot($servedBatchIds, $choice, $date, $companyId, $bullIds, $orderId);
+        $groups = $this->policy->review($snapshot);
 
-        return ['snapshot' => $snapshot, 'groups' => $this->policy->review($snapshot)];
+        return ['snapshot' => $snapshot, 'groups' => $shape !== null ? $shape($groups) : $groups];
     }
 
     /**
@@ -63,10 +66,11 @@ final class ServicePlaceReview
      * @param list<int> $servedBatchIds
      * @param list<int> $bullIds
      * @param list<PlaceDecision> $decisions
+     * @param (\Closure(list<PlaceGroup>): list<PlaceGroup>)|null $shape as in read()
      *
      * @throws ServicePlaceException under place_decisions.{group key}
      */
-    public function settle(array $servedBatchIds, ServicePlaceChoice $choice, string $date, int $companyId, array $bullIds, array $decisions, ?int $orderId = null): ServicePlacePlan
+    public function settle(array $servedBatchIds, ServicePlaceChoice $choice, string $date, int $companyId, array $bullIds, array $decisions, ?int $orderId = null, ?\Closure $shape = null): ServicePlacePlan
     {
         $byGroup = [];
         foreach ($decisions as $decision) {
@@ -81,7 +85,7 @@ final class ServicePlaceReview
         }
         $served = array_values(array_unique([...$servedBatchIds, ...$included]));
 
-        $read = $this->read($served, $choice, $date, $companyId, $bullIds, $orderId);
+        $read = $this->read($served, $choice, $date, $companyId, $bullIds, $orderId, $shape);
         $snapshot = $read['snapshot'];
         $errors = $this->policy->unresolved($read['groups'], $decisions);
 
@@ -117,17 +121,23 @@ final class ServicePlaceReview
      *
      * @throws ServicePlaceException a destination batch that does not take a female
      */
-    public function carryOut(ServicePlacePlan $plan, string $date, int $companyId, ?int $userId): void
-    {
+    public function carryOut(
+        ServicePlacePlan $plan,
+        string $date,
+        int $companyId,
+        ?int $userId,
+        string $note = 'Apartada de los toros al iniciar el servicio.',
+        PaddockStaySource $source = PaddockStaySource::SERVICE_START,
+    ): void {
         foreach ($plan->setAside as $key => $move) {
             try {
-                $this->relocation->relocate($move['caravan_ids'], $companyId, $move['batch_id'], $date, 'Apartada de los toros al iniciar el servicio.', $userId);
+                $this->relocation->relocate($move['caravan_ids'], $companyId, $move['batch_id'], $date, $note, $userId);
             } catch (BatchDoesNotTakeCategoryException $e) {
                 throw ServicePlaceException::on("place_decisions.{$key}", $e->getMessage());
             }
         }
         foreach ($plan->moves as $move) {
-            ($this->moveBatch)($move['batch_id'], $move['paddock_id'], $date, $companyId, $userId, PaddockStaySource::SERVICE_START);
+            ($this->moveBatch)($move['batch_id'], $move['paddock_id'], $date, $companyId, $userId, $source);
         }
     }
 

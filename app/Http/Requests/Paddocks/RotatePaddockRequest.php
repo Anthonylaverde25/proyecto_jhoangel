@@ -9,6 +9,8 @@ use Illuminate\Foundation\Http\FormRequest;
 /** The paddock the batches go to, which of them go (all when absent) and on which day. */
 class RotatePaddockRequest extends FormRequest
 {
+    use ReadsMovePlaceReview;
+
     public function authorize(): bool
     {
         return true;
@@ -26,6 +28,7 @@ class RotatePaddockRequest extends FormRequest
             'dry_run' => ['sometimes', 'boolean'],
             // The bulls of a service order serving the batch stay where they are (P22).
             'bulls_stay' => ['sometimes', 'boolean'],
+            ...$this->placeReviewRules(),
         ];
     }
 

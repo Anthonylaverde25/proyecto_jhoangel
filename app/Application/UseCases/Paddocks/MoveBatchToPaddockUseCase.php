@@ -26,6 +26,7 @@ final class MoveBatchToPaddockUseCase
     ) {
     }
 
+    /** @param list<int> $reviewedBatchIds batches answered in the move's place review (PaddockMoveReview) */
     public function __invoke(
         int $batchId,
         ?int $paddockId,
@@ -35,12 +36,13 @@ final class MoveBatchToPaddockUseCase
         PaddockStaySource $source = PaddockStaySource::MANUAL,
         ?bool $bullsGo = null,
         bool $followService = true,
+        array $reviewedBatchIds = [],
     ): PaddockMovePreview {
-        return DB::transaction(function () use ($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, $followService) {
+        return DB::transaction(function () use ($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, $followService, $reviewedBatchIds) {
             $move = $this->planner->plan($batchId, $paddockId, $date, $companyId);
             $this->apply($move, $companyId, $userId, $source);
             if ($followService) {
-                $this->follower->afterMove([$batchId], $paddockId, $move->date, $companyId, $userId, $source, $bullsGo);
+                $this->follower->afterMove([$batchId], $paddockId, $move->date, $companyId, $userId, $source, $bullsGo, $reviewedBatchIds);
             }
 
             return $move;

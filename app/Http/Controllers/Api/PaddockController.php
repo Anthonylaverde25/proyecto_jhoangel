@@ -131,14 +131,19 @@ class PaddockController extends Controller
 
     public function previewMove(MoveBatchToPaddockRequest $request, int $id): JsonResponse
     {
-        $move = ($this->paddocks->previewMove)($id, $request->paddockId(), (string) $request->validated('date'), $this->activeCompanyId());
+        $date = (string) $request->validated('date');
+        $companyId = $this->activeCompanyId();
+        $move = ($this->paddocks->previewMove)($id, $request->paddockId(), $date, $companyId);
 
-        return response()->json((new PaddockMovePreviewResource($move))->toArray($request));
+        return response()->json([
+            ...(new PaddockMovePreviewResource($move))->toArray($request),
+            'place_review' => ($this->paddocks->reviewPlace)([$id], $request->paddockId(), $date, $companyId, $request->bullsGo(), $request->includedBatchIds()),
+        ]);
     }
 
     public function move(MoveBatchToPaddockRequest $request, int $id): JsonResponse
     {
-        $move = ($this->paddocks->move)($id, $request->paddockId(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request), $request->source(), $request->bullsGo());
+        $move = $this->writeMove($request, $id, $request->source());
 
         return response()->json((new PaddockMovePreviewResource($move))->toArray($request));
     }
@@ -148,28 +153,31 @@ class PaddockController extends Controller
     {
         $date = (string) $request->validated('date');
         $companyId = $this->activeCompanyId();
-        $moves = $request->dryRun()
-            ? [($this->paddocks->previewMove)($id, $request->paddockId(), $date, $companyId)]
-            : $this->journal->within(
-                $this->origins->resolve($request),
-                AiWriteAction::PADDOCK_MOVE,
-                fn (): array => [($this->paddocks->move)($id, $request->paddockId(), $date, $companyId, $this->userId($request), PaddockStaySource::AI, $request->bullsGo())],
-                AiWriteSubjects::paddockMoves(...),
-            );
+        if ($request->dryRun()) {
+            $review = ($this->paddocks->reviewPlace)([$id], $request->paddockId(), $date, $companyId, $request->bullsGo(), $request->includedBatchIds());
 
-        return $this->moves($request, $moves, $request->dryRun() ? 200 : 201);
+            return $this->moves($request, [($this->paddocks->previewMove)($id, $request->paddockId(), $date, $companyId)], 200, $review);
+        }
+        $moves = $this->journal->within(
+            $this->origins->resolve($request),
+            AiWriteAction::PADDOCK_MOVE,
+            fn (): array => [$this->writeMove($request, $id, PaddockStaySource::AI)],
+            AiWriteSubjects::paddockMoves(...),
+        );
+
+        return $this->moves($request, $moves, 201);
     }
 
     public function previewRotation(RotatePaddockRequest $request, int $id): JsonResponse
     {
         $moves = ($this->paddocks->previewRotation)($id, (int) $request->validated('to_paddock_id'), $request->batchIds(), (string) $request->validated('date'), $this->activeCompanyId());
 
-        return $this->moves($request, $moves);
+        return $this->moves($request, $moves, 200, $this->rotationReview($request, $moves));
     }
 
     public function rotate(RotatePaddockRequest $request, int $id): JsonResponse
     {
-        $moves = ($this->paddocks->rotate)($id, (int) $request->validated('to_paddock_id'), $request->batchIds(), (string) $request->validated('date'), $this->activeCompanyId(), $this->userId($request), PaddockStaySource::PADDOCK_ROTATION, $request->bullsGo());
+        $moves = $this->writeRotation($request, $id, PaddockStaySource::PADDOCK_ROTATION);
 
         return $this->moves($request, $moves);
     }
@@ -180,16 +188,19 @@ class PaddockController extends Controller
         $to = (int) $request->validated('to_paddock_id');
         $date = (string) $request->validated('date');
         $companyId = $this->activeCompanyId();
-        $moves = $request->dryRun()
-            ? ($this->paddocks->previewRotation)($id, $to, $request->batchIds(), $date, $companyId)
-            : $this->journal->within(
-                $this->origins->resolve($request),
-                AiWriteAction::PADDOCK_ROTATE,
-                fn (): array => ($this->paddocks->rotate)($id, $to, $request->batchIds(), $date, $companyId, $this->userId($request), PaddockStaySource::AI, $request->bullsGo()),
-                AiWriteSubjects::paddockMoves(...),
-            );
+        if ($request->dryRun()) {
+            $moves = ($this->paddocks->previewRotation)($id, $to, $request->batchIds(), $date, $companyId);
 
-        return $this->moves($request, $moves, $request->dryRun() ? 200 : 201);
+            return $this->moves($request, $moves, 200, $this->rotationReview($request, $moves));
+        }
+        $moves = $this->journal->within(
+            $this->origins->resolve($request),
+            AiWriteAction::PADDOCK_ROTATE,
+            fn (): array => $this->writeRotation($request, $id, PaddockStaySource::AI),
+            AiWriteSubjects::paddockMoves(...),
+        );
+
+        return $this->moves($request, $moves, 201);
     }
 
     /** @param list<BatchPaddockStayEntity> $stays */
@@ -199,9 +210,59 @@ class PaddockController extends Controller
     }
 
     /** @param list<PaddockMovePreview> $moves */
-    private function moves(Request $request, array $moves, int $status = 200): JsonResponse
+    /**
+     * @param list<PaddockMovePreview> $moves
+     * @param array<string, mixed>|null $placeReview sent with a preview only
+     */
+    private function moves(Request $request, array $moves, int $status = 200, ?array $placeReview = null): JsonResponse
     {
-        return response()->json(['moves' => array_map(fn (PaddockMovePreview $m) => (new PaddockMovePreviewResource($m))->toArray($request), $moves)], $status);
+        $body = ['moves' => array_map(fn (PaddockMovePreview $m) => (new PaddockMovePreviewResource($m))->toArray($request), $moves)];
+        if ($status === 200) {
+            $body['place_review'] = $placeReview;
+        }
+
+        return response()->json($body, $status);
+    }
+
+    /** A move with the answers of its place review when the client sends them (screen, AI); without, as before. */
+    private function writeMove(MoveBatchToPaddockRequest $request, int $batchId, PaddockStaySource $source): PaddockMovePreview
+    {
+        $date = (string) $request->validated('date');
+        $companyId = $this->activeCompanyId();
+        $userId = $this->userId($request);
+
+        return $request->answersPlaceReview()
+            ? ($this->paddocks->moveReviewed)($batchId, $request->paddockId(), $date, $companyId, $userId, $source, $request->bullsGo(), $request->placeDecisions())
+            : ($this->paddocks->move)($batchId, $request->paddockId(), $date, $companyId, $userId, $source, $request->bullsGo());
+    }
+
+    /** @return list<PaddockMovePreview> */
+    private function writeRotation(RotatePaddockRequest $request, int $fromPaddockId, PaddockStaySource $source): array
+    {
+        $to = (int) $request->validated('to_paddock_id');
+        $date = (string) $request->validated('date');
+        $companyId = $this->activeCompanyId();
+        $userId = $this->userId($request);
+
+        return $request->answersPlaceReview()
+            ? ($this->paddocks->rotateReviewed)($fromPaddockId, $to, $request->batchIds(), $date, $companyId, $userId, $source, $request->bullsGo(), $request->placeDecisions())
+            : ($this->paddocks->rotate)($fromPaddockId, $to, $request->batchIds(), $date, $companyId, $userId, $source, $request->bullsGo());
+    }
+
+    /**
+     * @param list<PaddockMovePreview> $moves
+     * @return array<string, mixed>|null
+     */
+    private function rotationReview(RotatePaddockRequest $request, array $moves): ?array
+    {
+        return ($this->paddocks->reviewPlace)(
+            array_map(static fn (PaddockMovePreview $m): int => $m->batch->id, $moves),
+            (int) $request->validated('to_paddock_id'),
+            (string) $request->validated('date'),
+            $this->activeCompanyId(),
+            $request->bullsGo(),
+            $request->includedBatchIds(),
+        );
     }
 
     private function userId(Request $request): ?int

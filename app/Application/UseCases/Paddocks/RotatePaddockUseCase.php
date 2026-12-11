@@ -25,6 +25,7 @@ final class RotatePaddockUseCase
 
     /**
      * @param list<int>|null $batchIds
+     * @param list<int> $reviewedBatchIds batches answered in the move's place review (PaddockMoveReview)
      * @return list<PaddockMovePreview>
      */
     public function __invoke(
@@ -36,8 +37,9 @@ final class RotatePaddockUseCase
         ?int $userId,
         PaddockStaySource $source = PaddockStaySource::PADDOCK_ROTATION,
         ?bool $bullsGo = null,
+        array $reviewedBatchIds = [],
     ): array {
-        return DB::transaction(function () use ($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId, $userId, $source, $bullsGo) {
+        return DB::transaction(function () use ($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId, $userId, $source, $bullsGo, $reviewedBatchIds) {
             $moves = ($this->preview)($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId);
             foreach ($moves as $move) {
                 $this->move->apply($move, $companyId, $userId, $source);
@@ -50,7 +52,8 @@ final class RotatePaddockUseCase
                     $companyId,
                     $userId,
                     $source,
-                    $bullsGo
+                    $bullsGo,
+                    $reviewedBatchIds
                 );
             }
 

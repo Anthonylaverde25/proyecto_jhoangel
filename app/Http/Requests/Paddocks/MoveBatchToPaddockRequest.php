@@ -11,6 +11,8 @@ use Illuminate\Validation\Rule;
 /** Where a batch goes and on which day; no paddock takes it out of every paddock. */
 class MoveBatchToPaddockRequest extends FormRequest
 {
+    use ReadsMovePlaceReview;
+
     public function authorize(): bool
     {
         return true;
@@ -26,6 +28,7 @@ class MoveBatchToPaddockRequest extends FormRequest
             'dry_run' => ['sometimes', 'boolean'],
             // The bulls of a service order serving the batch stay where they are (P22).
             'bulls_stay' => ['sometimes', 'boolean'],
+            ...$this->placeReviewRules(),
             // BATCH_REFILLED: the paddock chosen for an empty batch that received animals (P7).
             'source' => ['nullable', Rule::in([PaddockStaySource::MANUAL->value, PaddockStaySource::BATCH_REFILLED->value])],
         ];

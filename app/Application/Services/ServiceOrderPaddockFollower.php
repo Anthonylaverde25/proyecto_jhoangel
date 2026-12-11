@@ -45,10 +45,12 @@ final class ServiceOrderPaddockFollower
      *
      * @param list<int> $movedBatchIds
      * @param bool|null $bullsGo null: the bulls go when every served batch of their order moved
+     * @param list<int> $reviewedBatchIds batches the user already answered for in the move's place review:
+     *        they join without the «se sumó sin estar planificado» novedad
      *
      * @throws \DomainException when the bulls would land in a paddock with another order's bulls
      */
-    public function afterMove(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo = null): void
+    public function afterMove(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo = null, array $reviewedBatchIds = []): void
     {
         $followed = [];
         foreach ($this->ordersServing($movedBatchIds, $companyId) as $orderId) {
@@ -78,7 +80,7 @@ final class ServiceOrderPaddockFollower
         }
         $candidates = array_values(array_unique($candidates));
         foreach ($candidates as $batchId) {
-            $this->join($orderHere, $batchId, $candidates, $date, $companyId, $userId);
+            $this->join($orderHere, $batchId, $candidates, $date, $companyId, $userId, in_array($batchId, $reviewedBatchIds, true));
         }
     }
 
@@ -133,7 +135,7 @@ final class ServiceOrderPaddockFollower
     }
 
     /** @param list<int> $joining every batch that may join the order in this operation */
-    private function join(int $orderId, int $batchId, array $joining, string $date, int $companyId, ?int $userId): void
+    private function join(int $orderId, int $batchId, array $joining, string $date, int $companyId, ?int $userId, bool $reviewed = false): void
     {
         // Already served (by this order or another one): nothing joins twice (P13 is 2.6).
         if ($this->places->runningOrderServing($batchId, $companyId) !== null) {
@@ -159,8 +161,9 @@ final class ServiceOrderPaddockFollower
         $batchName = $this->paddocks->findBatch($batchId, $companyId)?->name ?? "#{$batchId}";
         $plans = $this->plannedOrders->absorb($batchId, $batchName, $order, $joining, $date, $companyId, $userId);
 
-        if ($femaleIds !== []) {
-            $this->reportJoined($order->getCode(), $orderId, $batchId, $date, $companyId, $userId, $plans);
+        // Answered in the move's place review: only a planned order that gave way is still told (H1).
+        if ($femaleIds !== [] && (!$reviewed || $plans !== [])) {
+            $this->reportJoined($order->getCode(), $orderId, $batchId, $date, $companyId, $userId, $plans, $reviewed);
         }
     }
 
@@ -170,7 +173,7 @@ final class ServiceOrderPaddockFollower
      * set aside.
      */
     /** @param list<array<string, mixed>> $plans the planned orders of the batch that gave way (H1) */
-    private function reportJoined(string $code, int $orderId, int $batchId, string $date, int $companyId, ?int $userId, array $plans = []): void
+    private function reportJoined(string $code, int $orderId, int $batchId, string $date, int $companyId, ?int $userId, array $plans = [], bool $reviewed = false): void
     {
         $batch = $this->placeBatches->read([$batchId], [$batchId], $companyId, $orderId)[0];
         $day = date('d/m/Y', (int) strtotime($date));
@@ -185,7 +188,7 @@ final class ServiceOrderPaddockFollower
             $userId
         );
 
-        $unfit = $this->policy->unfitFemales($batch);
+        $unfit = $reviewed ? [] : $this->policy->unfitFemales($batch);
         if ($unfit === []) {
             return;
         }
