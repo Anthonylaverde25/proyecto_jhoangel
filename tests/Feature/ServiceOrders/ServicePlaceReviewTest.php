@@ -7,6 +7,7 @@ namespace Tests\Feature\ServiceOrders;
 use App\Models\Activity;
 use App\Models\Batch;
 use App\Models\BatchPaddockStay;
+use App\Models\BatchType;
 use App\Models\Caravan;
 use App\Models\Paddock;
 use App\Models\ServiceOrder;
@@ -158,6 +159,22 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
 
         $this->assertStringContainsString('Vacías está en Potrero Sur', $refused->json('errors')["place_decisions.unfit:{$this->cows->id}"][0]);
         $this->assertSame($this->cows->id, (int) $this->immature->fresh()->batch_id);
+    }
+
+    public function test_females_cannot_be_set_aside_into_the_death_batch(): void
+    {
+        $deathType = BatchType::firstOrCreate(['code' => 'INTERNAL_DEATH'], ['name' => 'Muertes', 'is_active' => true]);
+        $deaths = Batch::create(['company_id' => $this->company->id, 'name' => 'Lote de Muertes', 'is_active' => true, 'batch_type_id' => $deathType->id]);
+        $bull = $this->bull('ANTHONY-TORO-TEST-004');
+
+        $refused = $this->start([$bull->id], [
+            ['group' => "unfit:{$this->cows->id}", 'action' => 'SET_ASIDE', 'destination_batch_id' => $deaths->id],
+            ['group' => "batch:{$this->neighbours->id}", 'action' => 'INCLUDE'],
+        ])->assertStatus(422);
+
+        $this->assertStringContainsString('Registrar muerte', $refused->json('message'));
+        $this->assertSame($this->cows->id, (int) $this->immature->fresh()->batch_id);
+        $this->assertSame(0, ServiceOrder::count());
     }
 
     public function test_a_rearing_batch_left_with_the_bulls_is_served_and_leaves_an_incident(): void
