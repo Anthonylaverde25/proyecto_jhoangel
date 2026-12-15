@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Requests\ServiceOrders;
 
 use App\Application\DTOs\ServiceOrders\CloseServiceOrderDTO;
+use App\Core\Enums\FemalesAfterService;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class CloseServiceOrderWithBullWithdrawalRequest extends FormRequest
 {
@@ -27,6 +29,8 @@ class CloseServiceOrderWithBullWithdrawalRequest extends FormRequest
             'bull_destinations'                        => 'nullable|array',
             'bull_destinations.*.male_caravan_id'      => 'required_with:bull_destinations|integer|exists:caravans,id',
             'bull_destinations.*.destination_batch_id' => 'required_with:bull_destinations|integer|exists:batches,id',
+            'females_after_service'                    => ['nullable', Rule::enum(FemalesAfterService::class)],
+            'females_paddock_id'                       => ['nullable', 'integer', 'min:1'],
         ];
     }
 
@@ -51,7 +55,9 @@ class CloseServiceOrderWithBullWithdrawalRequest extends FormRequest
             defaultDestinationBatchId: isset($validated['default_destination_batch_id']) ? (int) $validated['default_destination_batch_id'] : null,
             bullDestinations: $destinations,
             observations: $validated['observations'] ?? null,
-            completedByEmployeeId: isset($validated['completed_by_employee_id']) ? (int) $validated['completed_by_employee_id'] : null
+            completedByEmployeeId: isset($validated['completed_by_employee_id']) ? (int) $validated['completed_by_employee_id'] : null,
+            femalesAfterService: isset($validated['females_after_service']) ? FemalesAfterService::from((string) $validated['females_after_service']) : null,
+            femalesPaddockId: isset($validated['females_paddock_id']) ? (int) $validated['females_paddock_id'] : null
         );
     }
 }

@@ -45,6 +45,7 @@ class ServiceOrderMapper
                     'female_caravan_id' => (int) $female->id,
                     'exposed_from' => self::dateOrNull($female->pivot->exposed_from ?? null),
                     'exposed_until' => self::dateOrNull($female->pivot->exposed_until ?? null),
+                    'exposed_batch_id' => isset($female->pivot->exposed_batch_id) ? (int) $female->pivot->exposed_batch_id : null,
                     'exit_reason' => $female->pivot->exit_reason ?? null,
                     'joined_after_start' => (bool) ($female->pivot->joined_after_start ?? false),
                     'reproductive_status' => $female->pivot->reproductive_status ?? 'UNCHECKED',

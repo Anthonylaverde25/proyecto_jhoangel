@@ -27,6 +27,9 @@ use Illuminate\Support\Facades\DB;
  *    heifers are warned about; rotated back, the two services split up.
  *  - «Vacas de reserva» (VR-001..004 cows) in the Potrero Norte: moved to a paddock with two services,
  *    the user chooses which one it joins.
+ *  - «Vacas de la juntada» (VJ-001..005 cows) in the Potrero Sur: bulls let out there and rotated
+ *    to a paddock with another service; then «Toros» of that paddock takes one bull out or ends the
+ *    service, which asks whether the cows leave the paddock or stay with the other order's bulls.
  * Creates only what is missing: never touches a batch already operated.
  *     php artisan tenants:seed --class=PaddockMoveIntoServiceTestSeeder
  */
@@ -43,6 +46,7 @@ class PaddockMoveIntoServiceTestSeeder extends Seeder
         'Vacas del Sur' => ['Potrero Sur', 'VS', 0, 5, 1],
         'Vaquillonas del Sur' => ['Potrero Sur', 'VQ', 0, 6, 0, 'VAQUILLONA'],
         'Vacas de reserva' => ['Potrero Norte', 'VR', 0, 4, 0],
+        'Vacas de la juntada' => ['Potrero Sur', 'VJ', 0, 5, 0],
     ];
 
     public function run(): void

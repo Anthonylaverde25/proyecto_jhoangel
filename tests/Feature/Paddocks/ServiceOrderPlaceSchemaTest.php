@@ -10,6 +10,7 @@ use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Models\Batch;
 use App\Models\ServiceOrder;
+use Illuminate\Database\QueryException;
 
 /**
  * Etapa 2.1: the batches a service order serves, where its bulls are, and their guards.

@@ -6,6 +6,7 @@ namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\DTOs\ServiceOrders\RetireServiceBullDTO;
 use App\Application\Services\ServiceBullRetirement;
+use App\Application\Services\ServiceJoining;
 use App\Application\UseCases\Veterinary\RaiseSanitaryExposureAlertUseCase;
 use App\Core\Enums\BatchWeightCause;
 use App\Core\Enums\ServiceOrderMaleStatus;
@@ -25,7 +26,8 @@ final class RetireServiceBullUseCase
     public function __construct(
         private readonly ServiceBullRetirement $retirement,
         private readonly BatchWeightService $batchWeightService,
-        private readonly RaiseSanitaryExposureAlertUseCase $raiseExposureAlert
+        private readonly RaiseSanitaryExposureAlertUseCase $raiseExposureAlert,
+        private readonly ServiceJoining $joining
     ) {
     }
 
@@ -88,11 +90,18 @@ final class RetireServiceBullUseCase
         // An open exposure alert of this bull now knows when he left the females.
         ($this->raiseExposureAlert)((int) $bull->id, $dto->companyId);
 
+        // Females another order left with this bull part from him when he was the last one.
+        $this->joining->releaseStranded($dto->retirementDate, $dto->companyId, $dto->userId);
+
+        // In a juntada the order goes on with the other order's bulls: say so instead.
+        $warning = $remaining === 0
+            ? ($this->joining->withoutOwnBullsNotice((int) $serviceOrder->id, $dto->companyId)
+                ?? "La orden {$serviceOrder->code} quedó sin toros activos: agregue uno o ciérrela.")
+            : null;
+
         return [
             'remaining_active_bulls' => $remaining,
-            'warning' => $remaining === 0
-                ? "La orden {$serviceOrder->code} quedó sin toros activos: agregue uno o ciérrela."
-                : null,
+            'warning' => $warning,
         ];
     }
 }

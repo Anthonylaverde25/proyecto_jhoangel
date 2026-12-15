@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Application\Services;
 
 use App\Core\Entities\ServiceOrderEntity;
+use App\Core\Enums\FemalesAfterService;
 use App\Core\Enums\ServiceOrderIncidentType;
+use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\PaddockException;
 use App\Core\Interfaces\IPaddockRepository;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
@@ -160,12 +162,157 @@ final class ServiceJoining
             $partner = $this->orders->findById($side['order_id'], $companyId);
             $text = "Se separaron el {$day}: {$after?->getCode()} sale con " . $this->tagsOrNone($after)
                 . "; {$side['code']} queda con " . $this->tagsOrNone($partner) . '.';
-            foreach ([$orderId, $side['order_id']] as $id) {
-                $incidentId = $this->incidents->openForOrder($id, ServiceOrderIncidentType::SERVICES_JOINED);
+            foreach ([[$orderId, $side['order_id']], [$side['order_id'], $orderId]] as [$id, $partnerId]) {
+                $incidentId = $this->incidents->openForOrder($id, ServiceOrderIncidentType::SERVICES_JOINED, $partnerId);
                 if ($incidentId !== null) {
                     $this->incidents->resolve($incidentId, $text, $userId);
                 }
             }
+        }
+    }
+
+    /**
+     * The order lost its last bull while it shares a paddock: its service goes on with the other
+     * order's bulls. Null when it shares nothing.
+     */
+    public function withoutOwnBullsNotice(int $orderId, int $companyId): ?string
+    {
+        $sides = $this->separationPreview($orderId, $companyId);
+        $paddockId = $this->places->currentLocationOf($orderId, $companyId)?->paddockId;
+        if ($sides === [] || $paddockId === null) {
+            return null;
+        }
+        $order = $this->orders->findById($orderId, $companyId);
+        $paddock = $this->paddocks->findById($paddockId, $companyId)?->name ?? 'el potrero';
+        $with = implode(' y ', array_map(static function (array $side): string {
+            $tags = implode(', ', array_column($side['other_bulls'], 'tag'));
+
+            return ($tags !== '' ? "{$tags} de " : 'los toros de ') . $side['code'];
+        }, $sides));
+
+        return "{$order?->getCode()} quedó sin toros propios: sus vacas siguen en {$paddock} con {$with}, que cuentan como padres posibles. "
+            . 'El servicio sigue; podés sumarle un toro o terminarlo.';
+    }
+
+    /**
+     * What ending the order's service means where it shares a paddock: the paddock, the other orders
+     * there with their bulls, and the order's batches still in it. A choice about those females is
+     * needed only when there are both (requires_choice).
+     *
+     * @return array{paddock: array{id: int, name: ?string}|null, sides: list<array{order_id: int, code: string, own_bulls: list<array{id: int, tag: string}>, other_bulls: list<array{id: int, tag: string}>}>, batches: list<array{id: int, name: string}>, requires_choice: bool}
+     */
+    public function endPreview(int $orderId, int $companyId): array
+    {
+        $paddockId = $this->places->currentLocationOf($orderId, $companyId)?->paddockId;
+        $sides = $this->separationPreview($orderId, $companyId);
+        if ($paddockId === null || $sides === []) {
+            return ['paddock' => null, 'sides' => [], 'batches' => [], 'requires_choice' => false];
+        }
+
+        $names = [];
+        foreach ($this->places->runningBatchesOf($orderId, $companyId) as $row) {
+            $names[$row->batchId] = $row->batchName ?? "#{$row->batchId}";
+        }
+        $batches = [];
+        foreach ($this->places->batchesStillIn(array_keys($names), $paddockId, $companyId) as $batchId) {
+            $batches[] = ['id' => $batchId, 'name' => $names[$batchId]];
+        }
+
+        return [
+            'paddock' => ['id' => $paddockId, 'name' => $this->paddocks->findById($paddockId, $companyId)?->name],
+            'sides' => $sides,
+            'batches' => $batches,
+            'requires_choice' => $batches !== [],
+        ];
+    }
+
+    /**
+     * Call after the order's torada was withdrawn while it shared a paddock, with the endPreview taken
+     * before the withdrawal. MOVE_OUT: its batches left that day (the caller moved them). STAY_WITH_BULLS:
+     * they remain with the other order's bulls, who stay possible sires for their females until they
+     * part (EloquentServiceOrderPlaceRepository reads that from the incident raised here on both
+     * orders). The juntada's incidents are settled with what happened.
+     *
+     * @param array{paddock: array{id: int, name: ?string}|null, sides: list<array<string, mixed>>, batches: list<array{id: int, name: string}>, requires_choice: bool} $before
+     */
+    public function settleEnd(int $orderId, array $before, string $date, ?FemalesAfterService $choice, ?string $toPaddockName, int $companyId, ?int $userId): void
+    {
+        if ($before['sides'] === [] || $before['paddock'] === null) {
+            return;
+        }
+        $order = $this->orders->findById($orderId, $companyId);
+        $code = $order?->getCode() ?? "#{$orderId}";
+        $paddock = $before['paddock']['name'] ?? 'el potrero';
+        $paddockId = $before['paddock']['id'];
+        $day = date('d/m/Y', (int) strtotime($date));
+        $batchNames = implode(', ', array_column($before['batches'], 'name'));
+
+        foreach ($before['sides'] as $side) {
+            $partner = $this->orders->findById((int) $side['order_id'], $companyId);
+            $bulls = $partner !== null ? $this->tagsOrNone($partner) : 'sus toros';
+            $females = match (true) {
+                $before['batches'] === [] => 'sus lotes ya no estaban en el potrero',
+                $choice === FemalesAfterService::STAY_WITH_BULLS => "{$batchNames} siguen en {$paddock} con {$bulls} de {$side['code']}",
+                default => "{$batchNames} pasaron a " . ($toPaddockName ?? 'otro potrero'),
+            };
+            $text = "{$code} terminó su servicio el {$day}: {$females}.";
+
+            foreach ([[$orderId, (int) $side['order_id']], [(int) $side['order_id'], $orderId]] as [$id, $partnerId]) {
+                $incidentId = $this->incidents->openForOrder($id, ServiceOrderIncidentType::SERVICES_JOINED, $partnerId);
+                if ($incidentId !== null) {
+                    $this->incidents->resolve($incidentId, $text, $userId);
+                }
+            }
+
+            if ($choice !== FemalesAfterService::STAY_WITH_BULLS || $before['batches'] === [] || $partner === null) {
+                continue;
+            }
+            $heifers = $this->places->heifersIn(array_column($before['batches'], 'id'), $companyId);
+            $detail = "{$code} terminó su servicio el {$day} y {$batchNames} quedaron en {$paddock} con {$bulls} de {$side['code']}: "
+                . 'siguen expuestas a esos toros, que cuentan como padres posibles hasta que salgan del potrero o los toros se retiren.'
+                . ($heifers !== [] ? ' Hay vaquillonas: revisá que esos toros sean aptos para ellas.' : '');
+            $metadata = [
+                'left_order_id' => $orderId,
+                'left_order_code' => $code,
+                'other_order_id' => (int) $side['order_id'],
+                'other_order_code' => $side['code'],
+                'batch_ids' => array_column($before['batches'], 'id'),
+                'paddock_id' => $paddockId,
+                'date' => $date,
+            ];
+            foreach ([$orderId, (int) $side['order_id']] as $id) {
+                $this->incidents->raise($companyId, $id, null, ServiceOrderIncidentType::FEMALES_LEFT_WITH_BULLS, $detail, $metadata, $userId, $paddockId);
+            }
+        }
+    }
+
+    /**
+     * Females left with another order's bulls stop being exposed when they part: their batches left
+     * the paddock, or those bulls did (moved or withdrawn). Settles those incidents. Call after any
+     * move or withdrawal.
+     */
+    public function releaseStranded(string $date, int $companyId, ?int $userId): void
+    {
+        $day = date('d/m/Y', (int) strtotime($date));
+        foreach ($this->incidents->openOfType($companyId, ServiceOrderIncidentType::FEMALES_LEFT_WITH_BULLS) as $incident) {
+            $meta = $incident['metadata'];
+            $paddockId = (int) ($meta['paddock_id'] ?? $incident['paddock_id'] ?? 0);
+            $otherId = (int) ($meta['other_order_id'] ?? 0);
+            $batchIds = array_map('intval', (array) ($meta['batch_ids'] ?? []));
+
+            $batchesThere = $this->places->batchesStillIn($batchIds, $paddockId, $companyId) !== [];
+            $other = $this->orders->findById($otherId, $companyId);
+            $bullsThere = $other !== null
+                && $other->getStatus() === ServiceOrderStatus::APPROVED
+                && $other->getActiveMaleCaravanIds() !== []
+                && in_array($otherId, $this->places->ordersInPaddock($paddockId, $companyId), true);
+            if ($batchesThere && $bullsThere) {
+                continue;
+            }
+
+            $this->incidents->resolve($incident['id'], $batchesThere
+                ? "Los toros de {$meta['other_order_code']} dejaron de estar con esas hembras el {$day}."
+                : "Las hembras salieron del potrero el {$day}.", $userId);
         }
     }
 

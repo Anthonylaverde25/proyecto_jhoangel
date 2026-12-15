@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace App\Application\DTOs\ServiceOrders;
 
+use App\Core\Enums\FemalesAfterService;
+
 final readonly class CloseServiceOrderDTO
 {
     /**
      * @param array<int, int> $bullDestinations Map of male_caravan_id => destination_batch_id
+     * @param FemalesAfterService|null $femalesAfterService in a juntada, what happens with the order's females still there
+     * @param int|null $femalesPaddockId with MOVE_OUT, the paddock they go to
      */
     public function __construct(
         public int $serviceOrderId,
@@ -17,7 +21,9 @@ final readonly class CloseServiceOrderDTO
         public ?int $defaultDestinationBatchId = null,
         public array $bullDestinations = [],
         public ?string $observations = null,
-        public ?int $completedByEmployeeId = null
+        public ?int $completedByEmployeeId = null,
+        public ?FemalesAfterService $femalesAfterService = null,
+        public ?int $femalesPaddockId = null
     ) {
     }
 }

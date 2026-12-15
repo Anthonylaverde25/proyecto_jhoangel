@@ -56,6 +56,18 @@ final class ServiceOrderPaddockFollower
      */
     public function afterMove(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo = null, array $reviewedBatchIds = [], ?int $joinOrderId = null, ?array $bullIdsGoing = null): void
     {
+        $this->follow($movedBatchIds, $toPaddockId, $date, $companyId, $userId, $source, $bullsGo, $reviewedBatchIds, $joinOrderId, $bullIdsGoing);
+        // Females left with another order's bulls part from them when either side moves.
+        $this->joining->releaseStranded($date, $companyId, $userId);
+    }
+
+    /**
+     * @param list<int> $movedBatchIds
+     * @param list<int> $reviewedBatchIds
+     * @param list<int>|null $bullIdsGoing
+     */
+    private function follow(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo, array $reviewedBatchIds, ?int $joinOrderId, ?array $bullIdsGoing): void
+    {
         $followed = [];
         foreach ($this->ordersServing($movedBatchIds, $companyId) as $orderId) {
             if ($this->leave($orderId, $movedBatchIds, $toPaddockId, $date, $companyId, $userId, $source, $bullsGo, $bullIdsGoing)) {

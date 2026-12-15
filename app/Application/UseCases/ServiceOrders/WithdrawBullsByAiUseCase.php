@@ -6,7 +6,9 @@ namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\DTOs\ServiceOrders\CloseServiceOrderDTO;
 use App\Application\DTOs\ServiceOrders\WithdrawBullsByAiDTO;
+use App\Application\Services\ServiceJoining;
 use App\Core\Entities\ServiceOrderEntity;
+use App\Core\Enums\FemalesAfterService;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IBatchRepository;
@@ -34,6 +36,7 @@ final class WithdrawBullsByAiUseCase
         private readonly IServiceOrderRepository $orders,
         private readonly IBatchRepository $batches,
         private readonly CloseServiceOrderWithBullWithdrawalUseCase $withdraw,
+        private readonly ServiceJoining $joining,
     ) {
     }
 
@@ -86,6 +89,19 @@ final class WithdrawBullsByAiUseCase
             $plan[] = $row;
         }
 
+        // In a juntada its females may stay with the other order's bulls: the user decides.
+        $juntada = $this->joining->endPreview((int) $order->getId(), $dto->companyId);
+        if ($juntada['requires_choice']) {
+            $paddock = $juntada['paddock']['name'] ?? 'el potrero';
+            $others = implode(' y ', array_map(static fn (array $side): string => (implode(', ', array_column($side['other_bulls'], 'tag')) ?: 'los toros') . " de {$side['code']}", $juntada['sides']));
+            $batchNames = implode(', ', array_column($juntada['batches'], 'name'));
+            if ($dto->femalesAfterService === null) {
+                $problems[] = ['said' => $batchNames, 'kind' => 'FEMALES_IN_JUNTADA', 'message' => "{$batchNames} comparten {$paddock} con {$others}: ¿salen del potrero ese día (y a cuál) o se quedan con esos toros, que las siguen sirviendo?"];
+            } elseif ($dto->femalesAfterService === FemalesAfterService::MOVE_OUT && $dto->femalesPaddockId === null) {
+                $problems[] = ['said' => $batchNames, 'kind' => 'FEMALES_PADDOCK_REQUIRED', 'message' => "¿A qué potrero salen {$batchNames}?"];
+            }
+        }
+
         $answer = [
             'dry_run' => $dto->dryRun,
             'recorded' => false,
@@ -94,6 +110,12 @@ final class WithdrawBullsByAiUseCase
             'batch_name' => $order->getServedBatchesLabel(),
             'withdrawal_date' => $dto->withdrawalDate,
             'bulls' => $plan,
+            'juntada' => $juntada['requires_choice'] ? [
+                'paddock' => $juntada['paddock']['name'] ?? null,
+                'batches' => array_column($juntada['batches'], 'name'),
+                'other_orders' => array_map(static fn (array $side): array => ['code' => $side['code'], 'bulls' => array_column($side['other_bulls'], 'tag')], $juntada['sides']),
+                'females_after_service' => $dto->femalesAfterService?->value,
+            ] : null,
             'problems' => $problems,
         ];
         if ($problems !== []) {
@@ -108,7 +130,9 @@ final class WithdrawBullsByAiUseCase
                 userId: (int) ($dto->userId ?? 0),
                 withdrawalDate: $dto->withdrawalDate,
                 bullDestinations: array_column($plan, 'destination_batch_id', 'caravan_id'),
-                observations: $dto->observations
+                observations: $dto->observations,
+                femalesAfterService: $dto->femalesAfterService,
+                femalesPaddockId: $dto->femalesPaddockId
             ));
             $dto->dryRun ? DB::rollBack() : DB::commit();
         } catch (Throwable $e) {

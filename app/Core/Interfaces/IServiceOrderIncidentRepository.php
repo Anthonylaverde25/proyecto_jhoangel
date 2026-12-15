@@ -34,8 +34,8 @@ interface IServiceOrderIncidentRepository
     /** Ties an incident raised without an order to the order created from it. */
     public function attachToOrder(int $incidentId, int $serviceOrderId): void;
 
-    /** The open incident of that type on the order, if any. */
-    public function openForOrder(int $serviceOrderId, ServiceOrderIncidentType $type): ?int;
+    /** The open incident of that type on the order, if any; with $otherOrderId, the one about that other order (metadata other_order_id). */
+    public function openForOrder(int $serviceOrderId, ServiceOrderIncidentType $type, ?int $otherOrderId = null): ?int;
 
     /**
      * Open incidents raised without an order (crossings), newest first.
@@ -45,6 +45,13 @@ interface IServiceOrderIncidentRepository
     public function listWithoutOrder(int $companyId, ?int $paddockId, bool $openOnly): array;
 
     public function resolve(int $incidentId, string $resolution, ?int $userId): void;
+
+    /**
+     * Open incidents of a type, of any order (in one paddock when given), oldest first.
+     *
+     * @return list<array{id: int, service_order_id: ?int, paddock_id: ?int, metadata: array<string, mixed>}>
+     */
+    public function openOfType(int $companyId, ServiceOrderIncidentType $type, ?int $paddockId = null): array;
 
     /**
      * @return list<array<string, mixed>>

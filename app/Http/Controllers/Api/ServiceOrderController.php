@@ -358,8 +358,17 @@ class ServiceOrderController extends Controller
                 'reopened_female_ids' => $result['reopened_female_ids'],
             ]);
         } catch (ServiceOrderDomainException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json(['message' => $e->getMessage(), 'reason_code' => $e->getReasonCode()], 422);
         }
     }
-}
 
+    public function juntada(Request $request, int $id, \App\Application\Services\ServiceJoining $joining): JsonResponse
+    {
+        $companyId = (int) $request->header('X-Company-ID');
+        if ($this->getUseCase->__invoke($id, $companyId) === null) {
+            return response()->json(['message' => 'La orden de servicio no existe.'], 404);
+        }
+
+        return response()->json($joining->endPreview($id, $companyId));
+    }
+}

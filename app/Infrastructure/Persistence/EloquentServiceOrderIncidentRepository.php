@@ -58,15 +58,34 @@ class EloquentServiceOrderIncidentRepository implements IServiceOrderIncidentRep
         ];
     }
 
-    public function openForOrder(int $serviceOrderId, ServiceOrderIncidentType $type): ?int
+    public function openForOrder(int $serviceOrderId, ServiceOrderIncidentType $type, ?int $otherOrderId = null): ?int
     {
         $id = ServiceOrderIncident::withoutGlobalScopes()
             ->where('service_order_id', $serviceOrderId)
             ->where('type', $type->value)
             ->where('status', ServiceOrderIncidentStatus::OPEN->value)
+            ->when($otherOrderId !== null, static fn ($q) => $q->where('metadata->other_order_id', $otherOrderId))
             ->value('id');
 
         return $id !== null ? (int) $id : null;
+    }
+
+    public function openOfType(int $companyId, ServiceOrderIncidentType $type, ?int $paddockId = null): array
+    {
+        return ServiceOrderIncident::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->when($paddockId !== null, static fn ($q) => $q->where('paddock_id', $paddockId))
+            ->where('type', $type->value)
+            ->where('status', ServiceOrderIncidentStatus::OPEN->value)
+            ->orderBy('id')
+            ->get(['id', 'service_order_id', 'paddock_id', 'metadata'])
+            ->map(static fn (ServiceOrderIncident $i): array => [
+                'id' => (int) $i->id,
+                'service_order_id' => $i->service_order_id !== null ? (int) $i->service_order_id : null,
+                'paddock_id' => $i->paddock_id !== null ? (int) $i->paddock_id : null,
+                'metadata' => $i->metadata ?? [],
+            ])
+            ->all();
     }
 
     public function openInPaddock(int $companyId, int $paddockId, ServiceOrderIncidentType $type): ?int

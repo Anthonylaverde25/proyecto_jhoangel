@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\DTOs\ServiceOrders;
 
+use App\Core\Enums\FemalesAfterService;
+
 /**
  * "Sacamos los toros" from an AI client. The order comes from its id or from a bull's tag; each
  * bull goes to the batch the user named for him, else to the one named for all, else back to his
@@ -23,7 +25,9 @@ final readonly class WithdrawBullsByAiDTO
         public bool $dryRun,
         public ?int $defaultDestinationBatchId = null,
         public array $bullDestinations = [],
-        public ?string $observations = null
+        public ?string $observations = null,
+        public ?FemalesAfterService $femalesAfterService = null,
+        public ?int $femalesPaddockId = null
     ) {
     }
 }

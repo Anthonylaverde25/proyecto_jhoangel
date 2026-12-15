@@ -76,9 +76,10 @@ final class ServiceOrderEntity
 
     /**
      * Bulls of another order that were with this order's females while both services shared a
-     * paddock (a juntada), each stay clipped to the days they were together.
+     * paddock (a juntada), each stay clipped to the days they were together. A stay with batch_id
+     * is for that batch's females only: they stayed with those bulls after this order ended its service.
      *
-     * @var list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string}>
+     * @var list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string, batch_id?: int}>
      */
     private array $joinedBullStays = [];
 
@@ -87,13 +88,13 @@ final class ServiceOrderEntity
         return $this->maleDetails;
     }
 
-    /** @param list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string}> $stays */
+    /** @param list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string, batch_id?: int}> $stays */
     public function withJoinedBullStays(array $stays): void
     {
         $this->joinedBullStays = $stays;
     }
 
-    /** @return list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string}> */
+    /** @return list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string, batch_id?: int}> */
     public function getJoinedBullStays(): array
     {
         return $this->joinedBullStays;
@@ -148,10 +149,12 @@ final class ServiceOrderEntity
 
         $exposedFrom = null;
         $exposedUntil = null;
+        $exposedBatchId = null;
         foreach ($this->femaleExposures as $exposure) {
             if ((int) $exposure['female_caravan_id'] === $femaleId) {
                 $exposedFrom = $exposure['exposed_from'] ?? null;
                 $exposedUntil = $exposure['exposed_until'] ?? null;
+                $exposedBatchId = $exposure['exposed_batch_id'] ?? null;
                 break;
             }
         }
@@ -169,7 +172,13 @@ final class ServiceOrderEntity
         }
 
         foreach ($this->joinedBullStays as $stay) {
-            $joinedBeforeSheLeft = $exposedUntil === null || $stay['joined_at'] <= $exposedUntil;
+            // A stay for one batch (its females stayed with those bulls after the service ended): only
+            // hers, and her exit from the order does not end it.
+            $forBatch = $stay['batch_id'] ?? null;
+            if ($forBatch !== null && $forBatch !== $exposedBatchId) {
+                continue;
+            }
+            $joinedBeforeSheLeft = $forBatch !== null || $exposedUntil === null || $stay['joined_at'] <= $exposedUntil;
             $leftAfterSheJoined = $stay['retired_at'] === null || $exposedFrom === null || $stay['retired_at'] >= $exposedFrom;
             if ($joinedBeforeSheLeft && $leftAfterSheJoined) {
                 $candidates[] = (int) $stay['male_caravan_id'];
@@ -205,9 +214,23 @@ final class ServiceOrderEntity
         $from = substr($from, 0, 10);
         $herUntil = isset($exposure['exposed_until']) ? substr((string) $exposure['exposed_until'], 0, 10) : null;
 
+        // Another order's bulls also count: while the services were together, and after the order
+        // ended its service for the females of a batch that stayed with them (which extends her days).
+        $otherBulls = [];
+        foreach ($this->joinedBullStays as $stay) {
+            $forBatch = $stay['batch_id'] ?? null;
+            if ($forBatch !== null && $forBatch !== ($exposure['exposed_batch_id'] ?? null)) {
+                continue;
+            }
+            $otherBulls[] = ['joined_at' => $stay['joined_at'], 'retired_at' => $stay['retired_at']];
+            if ($forBatch !== null && $herUntil !== null) {
+                $herUntil = max($herUntil, $stay['retired_at'] ?? $onDate);
+            }
+        }
+
         $bullFrom = null;
         $bullUntil = null;
-        foreach ($this->maleDetails as $male) {
+        foreach ([...$this->maleDetails, ...$otherBulls] as $male) {
             $joined = isset($male['joined_at']) ? substr((string) $male['joined_at'], 0, 10) : $from;
             $retired = isset($male['retired_at']) ? substr((string) $male['retired_at'], 0, 10) : $onDate;
             if ($joined > ($herUntil ?? $onDate) || $retired < $from) {

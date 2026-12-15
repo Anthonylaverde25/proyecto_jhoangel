@@ -52,9 +52,10 @@ interface IServiceOrderPlaceRepository
 
     /**
      * The other orders' bulls that were with this order's females during a juntada, each stay clipped
-     * to the days they were together.
+     * to the days they were together. A stay with batch_id is for the females of that batch only: they
+     * stayed with those bulls after the order ended its service (FEMALES_LEFT_WITH_BULLS).
      *
-     * @return list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string}>
+     * @return list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string, batch_id?: int}>
      */
     public function joinedBullStaysOf(int $serviceOrderId, int $companyId): array;
 
@@ -78,4 +79,10 @@ interface IServiceOrderPlaceRepository
 
     /** @return list<int> the females in a batch today (dead or sold ones are in no live batch) */
     public function femaleIdsInBatch(int $batchId, int $companyId): array;
+
+    /**
+     * @param list<int> $batchIds
+     * @return list<int> those of the batches whose current stay is in the paddock
+     */
+    public function batchesStillIn(array $batchIds, int $paddockId, int $companyId): array;
 }

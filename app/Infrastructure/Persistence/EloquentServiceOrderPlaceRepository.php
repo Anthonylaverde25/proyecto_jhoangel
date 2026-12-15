@@ -204,7 +204,105 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
             }
         }
 
+        return [...$stays, ...$this->strandedBullStaysOf($serviceOrderId, $companyId)];
+    }
+
+    /**
+     * Females of this order that stayed with another order's bulls after it ended its service
+     * (FEMALES_LEFT_WITH_BULLS): those bulls, from that day until the batch left the paddock, for the
+     * females of that batch only.
+     *
+     * @return list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: ?string, service_order_id: int, code: string, batch_id: int}>
+     */
+    private function strandedBullStaysOf(int $serviceOrderId, int $companyId): array
+    {
+        $incidents = DB::table('service_order_incidents')
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $serviceOrderId)
+            ->where('type', 'FEMALES_LEFT_WITH_BULLS')
+            ->get(['paddock_id', 'metadata']);
+
+        $stays = [];
+        foreach ($incidents as $incident) {
+            $meta = json_decode((string) $incident->metadata, true) ?: [];
+            if ((int) ($meta['left_order_id'] ?? 0) !== $serviceOrderId || $incident->paddock_id === null) {
+                continue;
+            }
+            $paddockId = (int) $incident->paddock_id;
+            $otherId = (int) ($meta['other_order_id'] ?? 0);
+            $date = substr((string) ($meta['date'] ?? ''), 0, 10);
+
+            // The other order's bulls were there that day; they stop counting when they leave it.
+            $otherLocation = $this->rowCovering('service_order_locations', 'service_order_id', $otherId, $paddockId, $date, $companyId);
+            if ($otherLocation === null) {
+                continue;
+            }
+            $bulls = DB::table('service_order_males as m')
+                ->join('caravans as bull', 'bull.id', '=', 'm.male_caravan_id')
+                ->where('m.service_order_id', $otherId)
+                ->get(['m.male_caravan_id', 'bull.identification', 'm.joined_at', 'm.retired_at']);
+
+            foreach ((array) ($meta['batch_ids'] ?? []) as $batchId) {
+                $stay = $this->rowCovering('batch_paddock_stays', 'batch_id', (int) $batchId, $paddockId, $date, $companyId);
+                if ($stay === null) {
+                    continue;
+                }
+                foreach ($bulls as $bull) {
+                    $from = max($bull->joined_at !== null ? substr((string) $bull->joined_at, 0, 10) : $date, $date);
+                    $ends = array_filter([
+                        $bull->retired_at !== null ? substr((string) $bull->retired_at, 0, 10) : null,
+                        $otherLocation->left_on !== null ? substr((string) $otherLocation->left_on, 0, 10) : null,
+                        $stay->left_on !== null ? substr((string) $stay->left_on, 0, 10) : null,
+                    ]);
+                    $until = $ends !== [] ? min($ends) : null;
+                    if ($until !== null && $until <= $from) {
+                        continue;
+                    }
+                    $stays[] = [
+                        'male_caravan_id' => (int) $bull->male_caravan_id,
+                        'identification' => (string) $bull->identification,
+                        'joined_at' => $from,
+                        'retired_at' => $until,
+                        'service_order_id' => $otherId,
+                        'code' => (string) ($meta['other_order_code'] ?? ''),
+                        'batch_id' => (int) $batchId,
+                    ];
+                }
+            }
+        }
+
         return $stays;
+    }
+
+    /** The row of a place table (an order's location, a batch's stay) in the paddock on that day. */
+    private function rowCovering(string $table, string $ownerColumn, int $ownerId, int $paddockId, string $date, int $companyId): ?object
+    {
+        return DB::table($table)
+            ->where('company_id', $companyId)
+            ->where($ownerColumn, $ownerId)
+            ->where('paddock_id', $paddockId)
+            ->where('entered_on', '<=', $date)
+            ->where(static fn ($q) => $q->whereNull('left_on')->orWhere('left_on', '>', $date))
+            ->orderByDesc('entered_on')
+            ->first(['left_on']);
+    }
+
+    public function batchesStillIn(array $batchIds, int $paddockId, int $companyId): array
+    {
+        if ($batchIds === []) {
+            return [];
+        }
+
+        return DB::table('batch_paddock_stays')
+            ->where('company_id', $companyId)
+            ->whereIn('batch_id', $batchIds)
+            ->where('paddock_id', $paddockId)
+            ->whereNull('left_on')
+            ->pluck('batch_id')
+            ->map(static fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     public function openLocation(int $serviceOrderId, int $companyId, ?int $paddockId, string $enteredOn, PaddockStaySource $source, ?int $userId): int

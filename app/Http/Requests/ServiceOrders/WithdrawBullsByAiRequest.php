@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\ServiceOrders;
 
 use App\Application\DTOs\ServiceOrders\WithdrawBullsByAiDTO;
+use App\Core\Enums\FemalesAfterService;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -31,6 +32,8 @@ class WithdrawBullsByAiRequest extends FormRequest
             'bull_destinations.*.bull' => 'required|string|max:40',
             'bull_destinations.*.destination_batch_id' => 'required|integer|min:1',
             'observations' => 'nullable|string|max:1000',
+            'females_after_service' => 'nullable|in:MOVE_OUT,STAY_WITH_BULLS',
+            'females_paddock_id' => 'nullable|integer|min:1',
         ];
     }
 
@@ -56,7 +59,9 @@ class WithdrawBullsByAiRequest extends FormRequest
                 'bull' => trim((string) $row['bull']),
                 'batch_id' => (int) $row['destination_batch_id'],
             ], array_values((array) ($this->validated('bull_destinations') ?? []))),
-            observations: $this->validated('observations')
+            observations: $this->validated('observations'),
+            femalesAfterService: $this->validated('females_after_service') !== null ? FemalesAfterService::from((string) $this->validated('females_after_service')) : null,
+            femalesPaddockId: $int('females_paddock_id')
         );
     }
 }

@@ -170,6 +170,7 @@ class ServiceOrder extends Model
                 'assigned_male_caravan_id',
                 'exposed_from',
                 'exposed_until',
+                'exposed_batch_id',
                 'exit_reason',
                 'joined_after_start',
                 'reproductive_status',

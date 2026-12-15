@@ -87,6 +87,8 @@ Route::middleware('permission:breeding.services.write')->group(function (): void
     Route::post('/service-orders/{id}/replace-bull', [ServiceOrderController::class, 'replaceBull'])->whereNumber('id');
     Route::post('/service-orders/{id}/retire-bull', [ServiceOrderController::class, 'retireBull'])->whereNumber('id');
     Route::post('/service-orders/{id}/close-service', [ServiceOrderController::class, 'closeService'])->whereNumber('id');
+    // Before ending a service: the paddock it shares (a juntada) and its batches still there.
+    Route::get('/service-orders/{id}/juntada', [ServiceOrderController::class, 'juntada'])->whereNumber('id');
     // The same withdrawal from an AI client (assistant, MCP): checked first, each bull back to his origin unless said.
     Route::post('/service-orders/ai-withdraw-bulls', [ServiceOrderAiController::class, 'withdrawBulls']);
     // AI service orders (semen S-B): inseminations, end of service, repaso bulls.
