@@ -22,6 +22,12 @@ enum NotDiagnosedReason: string
         return [self::NOT_GATHERED, self::NOT_FOUND, self::OTHER];
     }
 
+    /** Her verdict was recorded in another order, and counts there. */
+    public function countsInOtherOrder(): bool
+    {
+        return $this === self::CHECKED_IN_OTHER_ORDER || $this === self::PREGNANT_BEFORE_SERVICE;
+    }
+
     public function label(): string
     {
         return match ($this) {

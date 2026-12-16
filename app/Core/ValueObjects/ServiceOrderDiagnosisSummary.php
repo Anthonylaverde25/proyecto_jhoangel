@@ -6,6 +6,7 @@ namespace App\Core\ValueObjects;
 
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\FemaleReproductiveVerdict;
+use App\Core\Enums\NotDiagnosedReason;
 use App\Core\Enums\ServiceEntryKind;
 use App\Core\Services\EmptyVerdictValidity;
 
@@ -44,7 +45,8 @@ final class ServiceOrderDiagnosisSummary
         private readonly int $ratedPregnant = 0,
         private readonly int $ratedEmpty = 0,
         /** @var array{total: int, pregnant: int, empty: int, pending: int, other: int}|null */
-        private readonly ?array $unplanned = null
+        private readonly ?array $unplanned = null,
+        private readonly int $inOtherOrder = 0
     ) {
     }
 
@@ -108,7 +110,7 @@ final class ServiceOrderDiagnosisSummary
     private static function tally(array $females, callable $emptyIsFinal, int $notInseminated, callable $confirmFromOf): self
     {
         $toConfirm = [];
-        $unchecked = $pregnant = $empty = $provisional = $notDiagnosed = $exited = 0;
+        $unchecked = $pregnant = $empty = $provisional = $notDiagnosed = $inOtherOrder = $exited = 0;
         $pending = [];
         $provisionalIds = [];
 
@@ -143,6 +145,7 @@ final class ServiceOrderDiagnosisSummary
                     break;
                 case FemaleReproductiveVerdict::NOT_DIAGNOSED:
                     $notDiagnosed++;
+                    $inOtherOrder += NotDiagnosedReason::tryFrom((string) ($female['not_diagnosed_reason'] ?? ''))?->countsInOtherOrder() ? 1 : 0;
                     break;
                 case FemaleReproductiveVerdict::EXITED:
                     $exited++;
@@ -177,7 +180,8 @@ final class ServiceOrderDiagnosisSummary
             $toConfirm,
             $pregnant - $unplanned['pregnant'],
             $empty - $unplanned['empty'],
-            $apart ? $unplanned : null
+            $apart ? $unplanned : null,
+            $inOtherOrder
         );
     }
 
@@ -269,6 +273,8 @@ final class ServiceOrderDiagnosisSummary
             'empty' => $this->empty,
             'provisional_empty' => $this->provisionalEmpty,
             'not_diagnosed' => $this->notDiagnosed,
+            // Of those, the ones whose verdict counts in another order.
+            'in_other_order' => $this->inOtherOrder,
             'exited' => $this->exited,
             'evaluated' => $this->evaluatedCount(),
             'pending' => $this->pendingCount(),

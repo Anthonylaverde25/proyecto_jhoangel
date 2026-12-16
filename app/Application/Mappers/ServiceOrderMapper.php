@@ -51,6 +51,7 @@ class ServiceOrderMapper
                     'entry_kind' => (string) ($female->pivot->entry_kind ?? 'CHOSEN'),
                     'reproductive_status' => $female->pivot->reproductive_status ?? 'UNCHECKED',
                     'diagnosed_at' => self::dateOrNull($female->pivot->diagnosed_at ?? null),
+                    'not_diagnosed_reason' => $female->pivot->not_diagnosed_reason ?? null,
                     'last_insemination_on' => $lastInsemination[(int) $female->id] ?? null,
                     'planned_semen_item_id' => isset($female->pivot->planned_semen_item_id) ? (int) $female->pivot->planned_semen_item_id : null,
                     'not_inseminated_reason' => $female->pivot->not_inseminated_reason ?? null,

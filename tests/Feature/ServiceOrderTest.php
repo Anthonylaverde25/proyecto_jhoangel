@@ -547,7 +547,7 @@ class ServiceOrderTest extends TestCase
 
         $response->assertStatus(422);
         $response->assertJsonFragment([
-            'message' => "El lote 'Lote Invernada Test' es de Invernada: sólo entran a servicio lotes de Cría o de Recría. Pasá las vaquillonas a Recría antes de elegirlo."
+            'message' => "El lote 'Lote Invernada Test' es de Invernada: sólo entran a servicio lotes de Cría o de Recría. Si son vaquillonas para servicio, pasalas antes a Recría."
         ]);
     }
 

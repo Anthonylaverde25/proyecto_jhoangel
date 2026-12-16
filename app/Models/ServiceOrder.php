@@ -191,6 +191,7 @@ class ServiceOrder extends Model
                 'entry_kind',
                 'reproductive_status',
                 'diagnosed_at',
+                'not_diagnosed_reason',
                 'planned_semen_item_id',
                 'not_inseminated_reason',
             ])

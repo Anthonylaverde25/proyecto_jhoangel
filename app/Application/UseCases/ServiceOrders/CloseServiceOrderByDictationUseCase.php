@@ -201,6 +201,7 @@ final class CloseServiceOrderByDictationUseCase
                     'empty' => $after['rated_empty'],
                     'unplanned' => $after['unplanned'],
                     'not_diagnosed' => $after['not_diagnosed'],
+                    'in_other_order' => $after['in_other_order'],
                     'exited' => $after['exited'],
                     'final_rate' => $closed->getFinalPregnancyRate() ?? $after['partial_rate'],
                 ],

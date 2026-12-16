@@ -87,7 +87,7 @@ final class StartPlannedServiceOrderUseCase
         $warnings = $dropped > 0 ? ["{$dropped} vientre(s) planificado(s) ya no están disponibles o tienen el tacto pendiente en otra orden, y quedaron afuera."] : [];
         $pending = $this->pendingTacto->of($started->getFemaleCaravanIds(), $companyId, $started->getId());
         if ($pending !== []) {
-            $warnings[] = "Quedaron expuestas con el tacto pendiente en otra orden: {$this->pendingTacto->describe($pending)}. Tactalas o apartalas.";
+            $warnings[] = "También esperan el tacto en otra orden: {$this->pendingTacto->describe($pending)}. Con un solo tacto alcanza: al cerrar te preguntamos cuándo se preñaron.";
         }
         $rest = $this->postpartumRest->warning(
             $this->postpartumRest->review($started->getFemaleCaravanIds(), $order->getServiceMethod(), $day, $order->getPlannedEndDate()),

@@ -143,7 +143,8 @@ class TactoInTwoOrdersTest extends ServiceFieldTestCase
 
         $answered = $said + ['conception_origins' => [['female_caravan_id' => $this->ids[0], 'origin' => 'BEFORE']]];
         $this->assertTrue($this->apiAs('POST', $url, $answered + ['dry_run' => true])->assertOk()->json('data.ready'));
-        $this->apiAs('POST', $url, $answered)->assertStatus(201)->assertJsonPath('data.closed', true);
+        $this->apiAs('POST', $url, $answered)->assertStatus(201)->assertJsonPath('data.closed', true)->assertJsonPath('data.after.in_other_order', 1);
+        $this->assertSame(1, $this->apiAs('GET', "/service-orders/{$this->second}/diagnosis")->assertOk()->json('by_batch.0.in_other_order'));
         $this->assertSame('PREGNANT_BEFORE_SERVICE', $this->femaleRow($this->second, $this->ids[0])->not_diagnosed_reason);
     }
 

@@ -46,7 +46,7 @@ final class ServiceStartPolicy
         if (!$batch->canBeChosenForService()) {
             throw ServiceOrderDomainException::domainError(
                 "El lote '{$batch->getName()}' es de " . ($batch->getActivityName() ?? 'otra actividad')
-                    . ': sólo entran a servicio lotes de Cría o de Recría. Pasá las vaquillonas a Recría antes de elegirlo.'
+                    . ': sólo entran a servicio lotes de Cría o de Recría. Si son vaquillonas para servicio, pasalas antes a Recría.'
             );
         }
 

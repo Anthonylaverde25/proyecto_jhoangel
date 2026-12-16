@@ -25,7 +25,7 @@ final class ServiceOrderEntity
      * @param int[] $maleCaravanIds
      * @param int[] $femaleCaravanIds
      * @param ServiceOrderHistoryEntity[] $history
-     * @param array<int, array{female_caravan_id: int, exposed_from: ?string, exposed_until: ?string, exit_reason: ?string, joined_after_start: bool, reproductive_status?: ?string, diagnosed_at?: ?string, last_insemination_on?: ?string, planned_semen_item_id?: ?int, not_inseminated_reason?: ?string}> $femaleExposures
+     * @param array<int, array{female_caravan_id: int, exposed_from: ?string, exposed_until: ?string, exit_reason: ?string, joined_after_start: bool, reproductive_status?: ?string, diagnosed_at?: ?string, not_diagnosed_reason?: ?string, last_insemination_on?: ?string, planned_semen_item_id?: ?int, not_inseminated_reason?: ?string}> $femaleExposures
      */
     public function __construct(
         private readonly ?int $id,
