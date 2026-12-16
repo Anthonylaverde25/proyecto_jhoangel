@@ -23,6 +23,8 @@ class UpdatePlannedServiceOrderRequest extends FormRequest
             'employee_id'        => ['sometimes', 'nullable', 'integer', 'min:1'],
             'male_caravan_ids'   => 'nullable|array',
             'male_caravan_ids.*' => 'integer',
+            // What the heifers are for now, when the review asks it.
+            ...PlaceDecisionRules::rules(),
         ];
     }
 }

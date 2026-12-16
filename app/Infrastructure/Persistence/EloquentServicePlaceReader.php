@@ -26,6 +26,7 @@ final class EloquentServicePlaceReader implements IServicePlaceReader
             ->whereNull('voided_at')
             ->groupBy('caravan_id')
             ->select('caravan_id', DB::raw('MAX(castrated_on) as castrated_on'));
+        $weights = DB::table('caravan_weights')->where('current', true)->groupBy('caravan_id')->select('caravan_id', DB::raw('MAX(weight) as weight'));
         $pregnant = DB::table('caravan_gestations as g')
             ->whereColumn('g.caravan_id', 'caravans.id')
             ->whereRaw('g.is_current = 1');
@@ -35,6 +36,8 @@ final class EloquentServicePlaceReader implements IServicePlaceReader
             ->where('caravans.company_id', $companyId)
             ->whereIn('caravans.batch_id', $batchIds)
             ->leftJoin('animal_categories as ac', 'ac.id', '=', 'caravans.category_id')
+            ->leftJoin('animal_subcategories as sc', 'sc.id', '=', 'caravans.subcategory_id')
+            ->leftJoinSub($weights, 'w', 'w.caravan_id', '=', 'caravans.id')
             ->leftJoin('caravan_lineage as l', 'l.caravan_id', '=', 'caravans.id')
             ->leftJoinSub($castrations, 'cx', 'cx.caravan_id', '=', 'caravans.id')
             ->orderBy('caravans.identification')
@@ -45,6 +48,11 @@ final class EloquentServicePlaceReader implements IServicePlaceReader
                 'caravans.sex',
                 'caravans.is_breeding_eligible',
                 'caravans.breeding_exclusion_reason',
+                'caravans.category_id',
+                'caravans.subcategory_id',
+                'caravans.entry_weight',
+                'w.weight as current_weight',
+                'sc.code as subcategory_code',
                 'ac.code as category_code',
                 'ac.name as category_name',
                 'ac.is_reproductive',
@@ -79,6 +87,11 @@ final class EloquentServicePlaceReader implements IServicePlaceReader
                     birthDate: $row->birth_date !== null ? substr((string) $row->birth_date, 0, 10) : null,
                     castratedOn: $row->castrated_on !== null ? substr((string) $row->castrated_on, 0, 10) : null,
                 ),
+                categoryId: $row->category_id !== null ? (int) $row->category_id : null,
+                categoryCode: $row->category_code !== null ? (string) $row->category_code : null,
+                subcategoryId: $row->subcategory_id !== null ? (int) $row->subcategory_id : null,
+                subcategoryCode: $row->subcategory_code !== null ? (string) $row->subcategory_code : null,
+                weight: ((float) ($row->current_weight ?? $row->entry_weight)) ?: null,
             );
         }
 

@@ -33,6 +33,9 @@ final readonly class PlaceBatch
         public bool $included = false,
         public bool $arriving = false,
         public ?string $cannotBeServedBecause = null,
+        public ?string $activityCode = null,
+        public ?int $batchTypeId = null,
+        public ?string $batchTypeCode = null,
     ) {
     }
 

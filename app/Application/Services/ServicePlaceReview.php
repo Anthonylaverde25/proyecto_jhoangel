@@ -45,6 +45,7 @@ final class ServicePlaceReview
         private readonly PlaceBatchReader $placeBatches,
         private readonly JoinableServices $services,
         private readonly PlannedServiceReview $plannedServices,
+        private readonly HeiferDestinationReview $heifers,
     ) {
     }
 
@@ -117,7 +118,19 @@ final class ServicePlaceReview
             }
         }
 
-        return ['snapshot' => $snapshot, 'groups' => $groups, 'plan' => $plan, 'missing' => $missing, 'given_up' => $givenUp];
+        // What the heifers of each batch that enters are for, here and where another one is moved to.
+        $heifers = $this->heifers->read(
+            [...($encounter === null ? $plan->servedBatchIds : array_values($entering)), ...array_keys($this->enteringElsewhere($groups, $byGroup, $companyId))],
+            $decisions,
+            $date,
+            $companyId,
+            $encounter === null ? $orderId : null,
+            leavingIds: array_merge([], ...array_values(array_column($plan->setAside, 'caravan_ids')))
+        );
+        $plan->heifers = $heifers['heifers'];
+        $groups = self::withHeifers($groups, $heifers['groups']);
+
+        return ['snapshot' => $snapshot, 'groups' => $groups, 'plan' => $plan, 'missing' => $missing + $heifers['missing'], 'given_up' => $givenUp];
     }
 
     /**
@@ -171,7 +184,7 @@ final class ServicePlaceReview
                 $companyId,
                 $userId,
                 $source,
-                answers: ServiceEntryAnswers::of($move['batch_id'], $move['entry'], $plan->planBullIds)
+                answers: ServiceEntryAnswers::of($move['batch_id'], $move['entry'], $plan->planBullIds, $plan->heifers)
             );
         }
     }
@@ -359,6 +372,28 @@ final class ServicePlaceReview
             if ($at !== null) {
                 array_splice($groups, $at, 0, $this->plannedServices->questions($row, $name));
             }
+        }
+
+        return array_values($groups);
+    }
+
+    /**
+     * Each batch's heifers right after its other questions.
+     *
+     * @param list<PlaceGroup> $groups
+     * @param list<PlaceGroup> $heifers
+     * @return list<PlaceGroup>
+     */
+    private static function withHeifers(array $groups, array $heifers): array
+    {
+        foreach ($heifers as $question) {
+            $at = count($groups);
+            foreach ($groups as $i => $group) {
+                if ($group->batchId === $question->batchId) {
+                    $at = $i + 1;
+                }
+            }
+            array_splice($groups, $at, 0, [$question]);
         }
 
         return array_values($groups);

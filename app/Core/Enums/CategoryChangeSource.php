@@ -19,6 +19,8 @@ enum CategoryChangeSource: string
     // Changed by a plain batch movement (closing a service, an empty at the chute, a quick
     // transfer): source_id is the caravan movement.
     case MOVEMENT = 'MOVEMENT';
+    // Heifers that became replacement when they went into service: source_id is the order.
+    case SERVICE_ORDER = 'SERVICE_ORDER';
 
     public function label(): string
     {
@@ -30,6 +32,7 @@ enum CategoryChangeSource: string
             self::TRANSFER_ORDER => 'Orden de transferencia',
             self::WEANING => 'Destete',
             self::MOVEMENT => 'Movimiento de lote',
+            self::SERVICE_ORDER => 'Orden de servicio',
         };
     }
 }

@@ -6,9 +6,11 @@ namespace App\Application\UseCases\ServiceOrders;
 
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\BatchWeightCause;
+use App\Core\Enums\HeiferDestination;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IServiceOrderInseminationRepository;
+use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\BatchWeightService;
 use Illuminate\Support\Facades\DB;
@@ -37,7 +39,8 @@ final class VoidServiceOrderUseCase
         private readonly IServiceOrderRepository $orders,
         private readonly IServiceOrderInseminationRepository $inseminations,
         private readonly BatchWeightService $batchWeightService,
-        private readonly \App\Application\Services\ServiceOrderPlacement $placement
+        private readonly \App\Application\Services\ServiceOrderPlacement $placement,
+        private readonly IServiceOrderPlaceRepository $places
     ) {
     }
 
@@ -102,6 +105,11 @@ final class VoidServiceOrderUseCase
                     'erased_movements' => count($stay['movement_ids']),
                 ], $stays),
             ]);
+
+            // What the user said of the heifers is about them, not about the order: it stays.
+            if (in_array(HeiferDestination::REPLACEMENT, $this->places->heiferDestinationsOf($orderId, $companyId), true)) {
+                $this->orders->addHistoryNote($orderId, $companyId, $userId, 'Las vaquillonas que pasaron a Reposición con esta orden siguen en Reposición.');
+            }
 
             // The bulls never left their batch: it counts them again; a registered order's undone
             // movements touched other batches too.

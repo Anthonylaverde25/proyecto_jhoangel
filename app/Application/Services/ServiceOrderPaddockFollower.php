@@ -42,6 +42,8 @@ final class ServiceOrderPaddockFollower
         private readonly UnplannedCrossingDetector $crossings,
         private readonly PlannedOrderAbsorber $plannedOrders,
         private readonly ServiceJoining $joining,
+        private readonly HeiferDestinationReview $heiferReview,
+        private readonly HeiferDestinationApplier $heiferDestination,
     ) {
     }
 
@@ -158,7 +160,7 @@ final class ServiceOrderPaddockFollower
      *
      * @param list<int> $joining every batch that may join the order in this operation
      *
-     * @throws ServicePlaceException under place_decisions.batch:{id}
+     * @throws ServicePlaceException under place_decisions.batch:{id} or heifers:{id}
      */
     private function join(int $orderId, int $batchId, array $joining, string $date, int $companyId, ?int $userId, ServiceEntryAnswers $answers): void
     {
@@ -183,6 +185,11 @@ final class ServiceOrderPaddockFollower
             "Ahí están los toros de {$order->getCode()}: elegí si {$batch->name} entra al servicio o queda con ellos sin planificar."
         );
 
+        $heifers = array_intersect_key($answers->heifers, [$batchId => true]);
+        if ($kind === ServiceEntryKind::CHOSEN && $heifers === []) {
+            $this->heiferReview->assertNothingToAsk($batch);
+        }
+
         $this->places->serveBatch($orderId, $companyId, $batchId, $date, true, $kind);
         $unfit = array_column($this->policy->unfitFemales($batch), 'id');
         foreach (array_column($exposable, 'id') as $femaleId) {
@@ -193,6 +200,7 @@ final class ServiceOrderPaddockFollower
         if ($kind === ServiceEntryKind::CHOSEN) {
             $entering = array_values(array_filter($joining, static fn (int $id): bool => $answers->kindOf($id) === ServiceEntryKind::CHOSEN));
             $this->plannedOrders->absorb($batchId, $batch->name, $order, $entering, $date, $companyId, $userId, $answers->planBullIds);
+            $this->heiferDestination->apply($orderId, $heifers, $date, $companyId, $userId);
             $this->reportUnfit($batch, $order->getCode(), $orderId, $date, $companyId, $userId, $answers);
         }
     }

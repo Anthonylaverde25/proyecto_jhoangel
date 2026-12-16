@@ -41,6 +41,9 @@ interface IBatchRepository
 
     public function delete(int $id): bool;
 
+    /** Only the system changes it, when what the batch holds is something else; nobody does it by hand. */
+    public function changeType(int $batchId, int $batchTypeId): void;
+
     /**
      * Records a point in the weight series of a batch.
      *

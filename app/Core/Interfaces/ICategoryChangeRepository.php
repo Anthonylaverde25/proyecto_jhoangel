@@ -36,6 +36,14 @@ interface ICategoryChangeRepository
     public function listByCaravan(int $caravanId): array;
 
     /**
+     * The ones of these caravans with a category change recorded after that day.
+     *
+     * @param list<int> $caravanIds
+     * @return list<int>
+     */
+    public function changedAfter(array $caravanIds, string $date): array;
+
+    /**
      * Returns the latest category change recorded for a caravan.
      */
     public function latestFor(int $caravanId): ?CategoryChangeEntity;

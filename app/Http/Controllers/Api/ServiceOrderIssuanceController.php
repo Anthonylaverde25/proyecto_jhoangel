@@ -94,6 +94,11 @@ class ServiceOrderIssuanceController extends Controller
             'served_batch_ids.*' => 'integer',
             'male_caravan_ids' => 'nullable|array',
             'male_caravan_ids.*' => 'integer',
+            // Kept for later: only what the heifers are for is asked now.
+            'planning' => 'sometimes|boolean',
+            'is_controlled_service' => 'sometimes|boolean',
+            'selected_female_caravan_ids' => 'nullable|array',
+            'selected_female_caravan_ids.*' => 'integer',
             // The answers given so far: one may open another question.
             ...PlaceDecisionRules::rules(),
         ]);
@@ -110,7 +115,8 @@ class ServiceOrderIssuanceController extends Controller
                 $startDate,
                 $place,
                 $decisions,
-                isset($validated['male_caravan_ids']) ? array_map('intval', $validated['male_caravan_ids']) : null
+                isset($validated['male_caravan_ids']) ? array_map('intval', $validated['male_caravan_ids']) : null,
+                $request->boolean('planning')
             ));
         }
 
@@ -123,7 +129,10 @@ class ServiceOrderIssuanceController extends Controller
             $place,
             array_map('intval', $validated['served_batch_ids'] ?? []),
             array_map('intval', $validated['male_caravan_ids'] ?? []),
-            placeDecisions: $decisions
+            placeDecisions: $decisions,
+            planning: $request->boolean('planning'),
+            controlled: $request->boolean('is_controlled_service'),
+            pickedIds: isset($validated['selected_female_caravan_ids']) ? array_map('intval', $validated['selected_female_caravan_ids']) : null
         ));
     }
 
@@ -166,7 +175,8 @@ class ServiceOrderIssuanceController extends Controller
             $validated['observations'] ?? null,
             array_map('intval', $validated['male_caravan_ids'] ?? []),
             $hasEmployeeId,
-            $hasEmployeeId && $validated['employee_id'] !== null ? (int) $validated['employee_id'] : null
+            $hasEmployeeId && $validated['employee_id'] !== null ? (int) $validated['employee_id'] : null,
+            PlaceDecisionRules::read($validated['place_decisions'] ?? [])
         );
 
         return response()->json(['order' => new ServiceOrderResource($result['order']), 'warnings' => $result['warnings']]);

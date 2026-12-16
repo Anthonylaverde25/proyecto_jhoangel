@@ -59,6 +59,17 @@ final class EloquentCategoryChangeRepository implements ICategoryChangeRepositor
             ->all();
     }
 
+    public function changedAfter(array $caravanIds, string $date): array
+    {
+        return $caravanIds === [] ? [] : CaravanCategoryChange::withoutGlobalScopes()
+            ->whereIn('caravan_id', $caravanIds)
+            ->whereDate('occurred_on', '>', $date)
+            ->distinct()
+            ->pluck('caravan_id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+    }
+
     public function latestFor(int $caravanId): ?CategoryChangeEntity
     {
         /** @var CaravanCategoryChange|null $row */

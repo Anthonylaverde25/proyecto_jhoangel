@@ -26,6 +26,10 @@ final readonly class PlaceGroup
     public const ENTRY_ELSEWHERE = 'ENTRY_ELSEWHERE';
     /** A bull of the planned service that the batch gives up by entering this one. */
     public const PLAN_BULL = 'PLAN_BULL';
+    /** Heifers that go to the service with another destination on record, or with none. */
+    public const HEIFERS = 'HEIFERS';
+    /** Heifers under the weight of a replacement one, or not weighed. */
+    public const HEIFER_WEIGHT = 'HEIFER_WEIGHT';
     public const SERVED = 'SERVED';
     public const BYSTANDERS = 'BYSTANDERS';
 
@@ -42,8 +46,13 @@ final readonly class PlaceGroup
     /** The planned bull stays out: the batch is left with the bulls already there. */
     public const BULL_STAYS = 'BULL_STAYS';
 
+    /** The heifers stay in the herd as future mothers. */
+    public const TO_REPLACEMENT = 'TO_REPLACEMENT';
+    /** They stay as they are: what they are for is decided after the tacto. */
+    public const DECIDE_LATER = 'DECIDE_LATER';
+
     /** Every answer a question may take. */
-    public const ACTIONS = [self::SET_ASIDE, self::ACCEPT, self::MOVE, self::INCLUDE, self::BULL_GOES, self::BULL_STAYS];
+    public const ACTIONS = [self::SET_ASIDE, self::ACCEPT, self::MOVE, self::INCLUDE, self::BULL_GOES, self::BULL_STAYS, self::TO_REPLACEMENT, self::DECIDE_LATER];
 
     /**
      * @param list<array{id: int, tag: string, reason?: string}> $caravans

@@ -6,6 +6,7 @@ namespace App\Infrastructure\Persistence;
 
 use App\Core\Entities\ServiceOrderBatchEntity;
 use App\Core\Entities\ServiceOrderLocationEntity;
+use App\Core\Enums\HeiferDestination;
 use App\Core\Enums\PaddockStaySource;
 use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceExposureExitReason;
@@ -68,6 +69,30 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
             'joined_after_start' => $joinedAfterStart,
             'entry_kind' => $entryKind->value,
         ])->id;
+    }
+
+    public function setHeiferDestination(int $serviceOrderId, int $batchId, int $companyId, HeiferDestination $destination): void
+    {
+        ServiceOrderBatch::query()
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $serviceOrderId)
+            ->where('batch_id', $batchId)
+            ->orderByDesc('id')
+            ->first()
+            ?->update(['heifer_destination' => $destination->value]);
+    }
+
+    public function heiferDestinationsOf(int $serviceOrderId, int $companyId): array
+    {
+        return ServiceOrderBatch::query()
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $serviceOrderId)
+            ->whereNotNull('heifer_destination')
+            ->orderBy('id')
+            ->toBase()
+            ->pluck('heifer_destination', 'batch_id')
+            ->map(static fn ($value): HeiferDestination => HeiferDestination::from((string) $value))
+            ->all();
     }
 
     public function stampExposedBatches(int $serviceOrderId, int $companyId): void

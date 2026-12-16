@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\ServiceOrders;
 
+use App\Application\Services\HeiferDestinationApplier;
+use App\Application\Services\HeiferDestinationReview;
 use App\Application\Services\PlannedBullsReview;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\ServiceOrderStatus;
@@ -11,6 +13,7 @@ use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IEmployeeRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\ServiceStartPolicy;
+use App\Core\ValueObjects\Place\PlaceDecision;
 
 /** "Editar" a planned order: it is an intention until someone starts it. */
 final class UpdatePlannedServiceOrderUseCase
@@ -19,12 +22,15 @@ final class UpdatePlannedServiceOrderUseCase
         private readonly IServiceOrderRepository $orders,
         private readonly ServiceStartPolicy $startPolicy,
         private readonly PlannedBullsReview $bullsReview,
-        private readonly IEmployeeRepository $employees
+        private readonly IEmployeeRepository $employees,
+        private readonly HeiferDestinationReview $heiferReview,
+        private readonly HeiferDestinationApplier $heiferDestination
     ) {
     }
 
     /**
      * @param int[] $maleIds
+     * @param list<PlaceDecision> $placeDecisions what the heifers are for now, when asked
      * @return array{order: ServiceOrderEntity, warnings: list<string>}
      *
      * @throws ServiceOrderDomainException
@@ -38,7 +44,8 @@ final class UpdatePlannedServiceOrderUseCase
         ?string $observations,
         array $maleIds,
         bool $hasEmployeeId = false,
-        ?int $employeeId = null
+        ?int $employeeId = null,
+        array $placeDecisions = []
     ): array {
         $order = $this->orders->findById($orderId, $companyId)
             ?? throw ServiceOrderDomainException::domainError('La orden de servicio no existe.');
@@ -61,6 +68,9 @@ final class UpdatePlannedServiceOrderUseCase
         }
         $warnings = $this->bullsReview->warnings($maleIds, $companyId);
 
+        $individually = $order->isControlledService() || $order->getServiceMethod()->picksFemalesIndividually();
+        $heifers = $this->heiferReview->settle($this->orders->servedBatchIdsOf($orderId), $placeDecisions, $day, $companyId, $orderId, true, $individually ? $order->getFemaleCaravanIds() : null);
+
         $attributes = [
             'planned_start_date' => $day,
             'planned_end_date'   => $endDate !== null ? substr($endDate, 0, 10) : null,
@@ -80,6 +90,7 @@ final class UpdatePlannedServiceOrderUseCase
             $maleIds,
             $userId
         );
+        $this->heiferDestination->keep($orderId, $heifers, $companyId, $userId);
 
         return [
             'order' => $this->orders->findById($orderId, $companyId)

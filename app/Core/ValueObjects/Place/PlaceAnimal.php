@@ -25,6 +25,12 @@ final readonly class PlaceAnimal
         public bool $pregnant,
         public ?bool $nursing,
         public ?SireFacts $sire = null,
+        public ?int $categoryId = null,
+        public ?string $categoryCode = null,
+        public ?int $subcategoryId = null,
+        public ?string $subcategoryCode = null,
+        /** Latest weight on record, in kg. */
+        public ?float $weight = null,
     ) {
     }
 }

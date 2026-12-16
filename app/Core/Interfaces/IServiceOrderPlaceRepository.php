@@ -6,6 +6,7 @@ namespace App\Core\Interfaces;
 
 use App\Core\Entities\ServiceOrderBatchEntity;
 use App\Core\Entities\ServiceOrderLocationEntity;
+use App\Core\Enums\HeiferDestination;
 use App\Core\Enums\PaddockStaySource;
 use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceExposureExitReason;
@@ -86,4 +87,10 @@ interface IServiceOrderPlaceRepository
      * @return list<int> those of the batches whose current stay is in the paddock
      */
     public function batchesStillIn(array $batchIds, int $paddockId, int $companyId): array;
+
+    /** What the user said the heifers of that batch are for, on its latest row in the order. */
+    public function setHeiferDestination(int $serviceOrderId, int $batchId, int $companyId, HeiferDestination $destination): void;
+
+    /** @return array<int, HeiferDestination> by batch; a batch nobody was asked about is not there */
+    public function heiferDestinationsOf(int $serviceOrderId, int $companyId): array;
 }

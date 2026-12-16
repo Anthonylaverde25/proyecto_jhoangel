@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\ServiceOrders;
 
+use App\Application\Services\HeiferDestinationReview;
 use App\Application\Services\PendingTactoFemales;
 use App\Application\Services\PostpartumRestReview;
 use App\Core\Enums\ReproductiveAptitudeStatus;
@@ -37,6 +38,9 @@ use App\Core\ValueObjects\ServicePlaceChoice;
  *
  * A natural service also gets the place review (P12): the groups standing where the bulls go out,
  * each with the options the start takes, the answers given so far and what each one leads to. A planned order adds what changed since it was planned (P8).
+ *
+ * Where the place is not asked about (planning ahead, AI, a controlled service) it only asks what
+ * the heifers with another destination are for now.
  */
 final class ReviewServiceStartUseCase
 {
@@ -53,7 +57,8 @@ final class ReviewServiceStartUseCase
         private readonly ServicePlaceReview $placeReview,
         private readonly IServicePlaceReader $placeReader,
         private readonly IPaddockRepository $paddocks,
-        private readonly ServiceOutcomeDescriber $describer
+        private readonly ServiceOutcomeDescriber $describer,
+        private readonly HeiferDestinationReview $heiferReview
     ) {
     }
 
@@ -67,7 +72,7 @@ final class ReviewServiceStartUseCase
      *
      * @throws ServiceOrderDomainException when the order is not a planned one of the company
      */
-    public function planned(int $orderId, int $companyId, string $startDate, ?ServicePlaceChoice $place = null, array $placeDecisions = [], ?array $maleIds = null): array
+    public function planned(int $orderId, int $companyId, string $startDate, ?ServicePlaceChoice $place = null, array $placeDecisions = [], ?array $maleIds = null, bool $planning = false): array
     {
         $order = $this->orders->findById($orderId, $companyId);
         if ($order === null || $order->getStatus() !== ServiceOrderStatus::PLANNED) {
@@ -77,7 +82,7 @@ final class ReviewServiceStartUseCase
         $plannedPaddockId = $this->placeReader->plannedPaddockOf($orderId, $companyId);
         $place ??= $plannedPaddockId !== null ? ServicePlaceChoice::paddock($plannedPaddockId) : ServicePlaceChoice::whereTheBatchIs();
 
-        $review = $this($batchIds[0], $companyId, $order->getServiceMethod(), $startDate, $order->getPlannedEndDate(), $place, array_slice($batchIds, 1), $maleIds ?? $order->getMaleCaravanIds(), $orderId, $placeDecisions);
+        $review = $this($batchIds[0], $companyId, $order->getServiceMethod(), $startDate, $order->getPlannedEndDate(), $place, array_slice($batchIds, 1), $maleIds ?? $order->getMaleCaravanIds(), $orderId, $placeDecisions, $planning, $order->isControlledService(), $order->isControlledService() || $order->getServiceMethod()->picksFemalesIndividually() ? $order->getFemaleCaravanIds() : null);
         $review['plan_differences'] = $this->planDifferences($order, $batchIds, $plannedPaddockId, $companyId);
 
         return $review;
@@ -87,6 +92,8 @@ final class ReviewServiceStartUseCase
      * @param list<int> $otherServedBatchIds
      * @param list<int> $maleIds the bulls chosen so far: never a conflict of their own place
      * @param list<PlaceDecision> $placeDecisions the answers given so far to the place review
+     * @param bool $planning the order is kept for later: its place is asked about on the day
+     * @param list<int>|null $pickedIds the females picked one by one, when they already are
      * @return array<string, mixed>
      *
      * @throws ServiceOrderDomainException when a batch does not exist
@@ -101,7 +108,10 @@ final class ReviewServiceStartUseCase
         array $otherServedBatchIds = [],
         array $maleIds = [],
         ?int $orderId = null,
-        array $placeDecisions = []
+        array $placeDecisions = [],
+        bool $planning = false,
+        bool $controlled = false,
+        ?array $pickedIds = null
     ): array {
         $batch = $this->batches->findById($batchId);
         if ($batch === null) {
@@ -113,7 +123,7 @@ final class ReviewServiceStartUseCase
         $natural = $method->needsBulls();
 
         $servedIds = array_values(array_unique([$batchId, ...$otherServedBatchIds]));
-        $read = $natural
+        $read = $natural && !$planning && !$controlled
             ? $this->placeReview->read($servedIds, $place ?? ServicePlaceChoice::whereTheBatchIs(), $startDate, $companyId, $maleIds, $placeDecisions, $orderId)
             : null;
 
@@ -192,6 +202,15 @@ final class ReviewServiceStartUseCase
             $placeReview = [
                 'paddock' => $read['snapshot']->paddockId === null ? null : ['id' => $read['snapshot']->paddockId, 'name' => $read['snapshot']->paddockName],
                 ...$this->describer->describe($read, $placeDecisions, count($maleIds), $companyId),
+            ];
+        }
+
+        if ($read === null) {
+            $heifers = $this->heiferReview->read($servedIds, $placeDecisions, $startDate, $companyId, $orderId, $planning, [], $pickedIds);
+            $placeReview = $heifers['groups'] === [] && $heifers['heifers'] === [] ? null : [
+                'paddock' => null,
+                ...HeiferDestinationReview::describe($heifers, $planning),
+                'exposure' => ['bulls' => count($maleIds), 'females' => count($pickedIds ?? $femaleIds)],
             ];
         }
 

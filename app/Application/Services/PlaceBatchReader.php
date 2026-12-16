@@ -67,6 +67,9 @@ final class PlaceBatchReader
                 included: in_array($batchId, $includedBatchIds, true) && !in_array($batchId, $servedBatchIds, true),
                 arriving: in_array($batchId, $arrivingBatchIds, true),
                 cannotBeServedBecause: $problem,
+                activityCode: $entity->getActivityCode(),
+                batchTypeId: $entity->getBatchTypeId(),
+                batchTypeCode: $entity->getBatchTypeCode(),
             );
         }
 

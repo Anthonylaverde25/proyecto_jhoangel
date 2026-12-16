@@ -197,6 +197,7 @@ class ServiceOrderMapper
                 'served_until' => $day($row->served_until),
                 'joined_after_start' => (bool) $row->joined_after_start,
                 'entry_kind' => (string) ($row->entry_kind ?? 'CHOSEN'),
+                'heifer_destination' => $row->heifer_destination,
                 'exit_reason' => $row->exit_reason instanceof \BackedEnum ? $row->exit_reason->value : $row->exit_reason,
             ])->values()->all());
         }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Services;
 
+use App\Core\Enums\HeiferDestination;
 use App\Core\Enums\ServiceEntryKind;
 
 /**
@@ -16,18 +17,23 @@ final readonly class ServiceEntryAnswers
      * @param array<int, ServiceEntryKind> $kinds by batch id
      * @param list<int> $acceptedFemaleIds unfit females of a chosen batch left with the bulls on purpose
      * @param list<int> $planBullIds bulls of the planned services given up that go with their batches
+     * @param array<int, array{destination: HeiferDestination, caravan_ids: list<int>, batch_name: string, type_changes: bool}> $heifers what they are for, by batch
      */
     public function __construct(
         private array $kinds = [],
         private array $acceptedFemaleIds = [],
         public array $planBullIds = [],
+        public array $heifers = [],
     ) {
     }
 
-    /** @param list<int> $planBullIds */
-    public static function of(int $batchId, ?ServiceEntryKind $kind, array $planBullIds = []): self
+    /**
+     * @param list<int> $planBullIds
+     * @param array<int, array{destination: HeiferDestination, caravan_ids: list<int>, batch_name: string, type_changes: bool}> $heifers
+     */
+    public static function of(int $batchId, ?ServiceEntryKind $kind, array $planBullIds = [], array $heifers = []): self
     {
-        return new self($kind === null ? [] : [$batchId => $kind], [], $planBullIds);
+        return new self($kind === null ? [] : [$batchId => $kind], [], $planBullIds, $heifers);
     }
 
     public function kindOf(int $batchId): ?ServiceEntryKind

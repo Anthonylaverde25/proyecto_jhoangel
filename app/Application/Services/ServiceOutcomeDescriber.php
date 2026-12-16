@@ -47,7 +47,7 @@ final class ServiceOutcomeDescriber
             'missing' => $read['missing'],
             'notices' => array_values(array_map(
                 static fn (PlaceGroup $g): string => $g->message,
-                array_filter($read['groups'], static fn (PlaceGroup $g): bool => $g->severity === PlaceGroup::INFO && in_array($g->kind, [PlaceGroup::OTHER_ORDER, PlaceGroup::BYSTANDERS, PlaceGroup::PLAN_BULL], true))
+                array_filter($read['groups'], static fn (PlaceGroup $g): bool => $g->severity === PlaceGroup::INFO && in_array($g->kind, [PlaceGroup::OTHER_ORDER, PlaceGroup::BYSTANDERS, PlaceGroup::PLAN_BULL, PlaceGroup::HEIFER_WEIGHT], true))
             )),
             'outcome' => $this->outcome($read['snapshot'], $read['groups'], $read['plan'], $companyId, $orderCode, $read['given_up']),
             'exposure' => ['bulls' => $bulls + $this->bullsJoining($read['given_up'], $read['plan'], $read['snapshot']), 'females' => $this->exposedFemales($read['snapshot'], $read['plan'])],
@@ -92,6 +92,9 @@ final class ServiceOutcomeDescriber
             } elseif (in_array($group->key, array_column($plan->accepted, 'group'), true)) {
                 $lines[] = ($count === 1 ? '1 no apta' : "{$count} no aptas") . " de {$name} " . ($count === 1 ? 'queda' : 'quedan') . ' con los toros.';
             }
+        }
+        foreach ($plan->heifers as $row) {
+            $lines[] = HeiferDestinationReview::sentence($row);
         }
         foreach ($givenUp as $row) {
             $lines[] = PlannedServiceReview::sentence($row, $this->batches->findById($row['batch_id'])?->getName() ?? 'El lote', $plan->planBullIds);

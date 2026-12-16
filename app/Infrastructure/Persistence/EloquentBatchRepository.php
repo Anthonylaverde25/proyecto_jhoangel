@@ -121,6 +121,11 @@ class EloquentBatchRepository implements IBatchRepository
         return BatchMapper::toEntity($model);
     }
 
+    public function changeType(int $batchId, int $batchTypeId): void
+    {
+        Batch::whereKey($batchId)->update(['batch_type_id' => $batchTypeId]);
+    }
+
     public function delete(int $id): bool
     {
         return (bool) Batch::destroy($id);

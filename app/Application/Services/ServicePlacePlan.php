@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Services;
 
+use App\Core\Enums\HeiferDestination;
 use App\Core\Enums\ServiceEntryKind;
 
 /**
@@ -26,6 +27,9 @@ final class ServicePlacePlan
 
     /** @var list<int> bulls of the planned services given up that the user sends with their batches */
     public array $planBullIds = [];
+
+    /** @var array<int, array{destination: HeiferDestination, caravan_ids: list<int>, batch_name: string, type_changes: bool}> what the heifers are for, by batch */
+    public array $heifers = [];
 
     /**
      * @param list<int> $servedBatchIds the batches to serve, the included ones too
@@ -52,7 +56,8 @@ final class ServicePlacePlan
         return new ServiceEntryAnswers(
             array_fill_keys($this->servedBatchIds, ServiceEntryKind::CHOSEN) + array_fill_keys($this->acceptedBatchIds, ServiceEntryKind::UNPLANNED),
             $this->acceptedFemaleIds(),
-            $this->planBullIds
+            $this->planBullIds,
+            $this->heifers
         );
     }
 

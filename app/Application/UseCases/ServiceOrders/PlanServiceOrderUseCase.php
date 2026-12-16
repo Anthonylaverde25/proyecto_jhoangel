@@ -7,6 +7,8 @@ namespace App\Application\UseCases\ServiceOrders;
 use App\Application\DTOs\ServiceOrders\IssueServiceOrdersDTO;
 use App\Application\DTOs\ServiceOrders\ServiceOrderLotDTO;
 use App\Application\Services\Insemination\PlannedSemenGuard;
+use App\Application\Services\HeiferDestinationApplier;
+use App\Application\Services\HeiferDestinationReview;
 use App\Application\Services\PendingTactoFemales;
 use App\Application\Services\PostpartumRestReview;
 use App\Application\Services\PlannedBullsReview;
@@ -36,7 +38,9 @@ final class PlanServiceOrderUseCase
         private readonly PlannedBullsReview $bullsReview,
         private readonly PendingTactoFemales $pendingTacto,
         private readonly PostpartumRestReview $postpartumRest,
-        private readonly IPaddockRepository $paddocks
+        private readonly IPaddockRepository $paddocks,
+        private readonly HeiferDestinationReview $heiferReview,
+        private readonly HeiferDestinationApplier $heiferDestination
     ) {
     }
 
@@ -88,6 +92,15 @@ final class PlanServiceOrderUseCase
         if ($restWarning !== null) {
             $warnings[] = $restWarning;
         }
+        // What the heifers are for now: kept with the plan and applied on the day it starts.
+        $heifers = $this->heiferReview->settle(
+            [$lot->batchId, ...$lot->otherServedBatchIds],
+            $lot->placeDecisions,
+            $dto->startDate,
+            $dto->companyId,
+            planning: true,
+            onlyIds: $individually ? array_map('intval', $femaleIds) : null
+        );
         $plannedSemen = $this->plannedSemenGuard->check($lot->plannedSemen, $femaleIds, $dto->companyId);
 
         $maleIds = $dto->serviceMethod->needsBulls() ? $lot->maleCaravanIds : [];
@@ -118,6 +131,8 @@ final class PlanServiceOrderUseCase
             $lot->otherServedBatchIds,
             "Servicio planificado sobre el lote '{$batch->getName()}' para el {$dto->startDate}"
         );
+
+        $this->heiferDestination->keep($orderId, $heifers, $dto->companyId, $dto->userId);
 
         $order = $this->orders->findById($orderId, $dto->companyId)
             ?? throw ServiceOrderDomainException::domainError('Error al recuperar la orden planificada.');

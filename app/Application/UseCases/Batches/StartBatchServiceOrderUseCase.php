@@ -22,6 +22,8 @@ use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\BullServiceFitnessPolicy;
 use App\Core\Services\ServiceOrderCodeGenerator;
 use App\Core\Services\ServiceStartPolicy;
+use App\Application\Services\HeiferDestinationApplier;
+use App\Application\Services\HeiferDestinationReview;
 use App\Application\Services\PlannedOrderAbsorber;
 use App\Application\Services\ServicePlaceReview;
 use App\Core\Exceptions\ServicePlaceException;
@@ -63,7 +65,9 @@ final class StartBatchServiceOrderUseCase
         private readonly IEmployeeRepository $employees,
         private readonly ServiceOrderPlacement $placement,
         private readonly ServicePlaceReview $placeReview,
-        private readonly PlannedOrderAbsorber $plannedOrders
+        private readonly PlannedOrderAbsorber $plannedOrders,
+        private readonly HeiferDestinationReview $heiferReview,
+        private readonly HeiferDestinationApplier $heiferDestination
     ) {
     }
 
@@ -186,6 +190,12 @@ final class StartBatchServiceOrderUseCase
             );
         }
 
+        // 2b. Heifers with another destination: what they are for now. Picked one by one, only theirs.
+        $heifers = $placePlan?->heifers ?? [];
+        if ($individually && $dto->parentServiceOrderId === null) {
+            $heifers = $this->heiferReview->settle($servedBatchIds, $dto->placeDecisions, $dto->plannedStartDate, $dto->companyId, $dto->plannedOrderId, onlyIds: array_map('intval', $femaleIds));
+        }
+
         $plannedSemen = $this->plannedSemenGuard->check($dto->plannedSemen, $femaleIds, $dto->companyId);
         $isInsemination = !$dto->serviceMethod->needsBulls();
 
@@ -238,7 +248,7 @@ final class StartBatchServiceOrderUseCase
             ->get();
 
         try {
-            $orderId = DB::transaction(function () use ($dto, $batch, $femaleCaravans, $maleCaravans, $sanitaryStatusByBull, $plannedSemen, $isInsemination, $maleCaravanIdsToStart, $servedBatchIds, $placePlan, $unplannedBatchIds, $unplannedFemaleIds): int {
+            $orderId = DB::transaction(function () use ($dto, $batch, $femaleCaravans, $maleCaravans, $sanitaryStatusByBull, $plannedSemen, $isInsemination, $maleCaravanIdsToStart, $servedBatchIds, $placePlan, $unplannedBatchIds, $unplannedFemaleIds, $heifers): int {
                 $attributes = [
                     'status'                => ServiceOrderStatus::APPROVED->value,
                     'service_type'          => $dto->serviceType,
@@ -328,6 +338,8 @@ final class StartBatchServiceOrderUseCase
                         ? "Servicio de IA iniciado sobre el lote '{$batch->getName()}'"
                         : "Servicio iniciado sobre el lote '{$batch->getName()}'",
                 ]);
+
+                $this->heiferDestination->apply((int) $order->id, $heifers, $dto->plannedStartDate, $dto->companyId, $dto->userId);
 
                 // H1: a batch that enters this service gives its own planned one up (that order is
                 // cancelled, or loses the batch); one left with the bulls without planning it keeps

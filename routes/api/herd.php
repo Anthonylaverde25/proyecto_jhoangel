@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\MalesAtRiskController;
 use App\Http\Controllers\Api\ObtainCact01OrderController;
 use App\Http\Controllers\Api\OperationalKpiController;
 use App\Http\Controllers\Api\PaddockController;
+use App\Http\Controllers\Api\PassHeifersToGrowingController;
 use App\Http\Controllers\Api\PaternityController;
 use App\Http\Controllers\Api\ProcessCact01Controller;
 use App\Http\Controllers\Api\ProcessIng01Controller;
@@ -185,6 +186,8 @@ Route::middleware('permission:herd.weighings.write,herd.orders.execute')->group(
 
 // ─── Traslados (herd.transfers) — transfer orders are in orders.php ──────────
 Route::post('/caravans/bulk-transfer', [CaravanController::class, 'bulkTransfer'])->middleware('permission:herd.transfers.write');
+// «Pasar a Recría»: heifers of a fattening batch that are going to a service.
+Route::post('/batches/{id}/pass-to-growing', PassHeifersToGrowingController::class)->whereNumber('id')->middleware('permission:herd.transfers.write');
 
 // Animals moved between batches and activities, one flat row each (assistant and MCP reads).
 Route::get('/activities/movements', ListActivityMovementsController::class)->middleware('permission:herd.transfers.view');
