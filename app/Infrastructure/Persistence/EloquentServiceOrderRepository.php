@@ -1312,6 +1312,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
                 'service_order_females.exposed_from',
                 'service_order_females.exposed_until',
                 'service_order_females.exit_reason',
+                'service_order_females.entry_kind',
                 'service_order_females.gestation_id',
                 'service_order_females.not_diagnosed_reason',
                 'service_order_females.not_diagnosed_notes',
@@ -1372,6 +1373,8 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
                 'exposed_from' => $row->exposed_from !== null ? substr((string) $row->exposed_from, 0, 10) : null,
                 'exposed_until' => $row->exposed_until !== null ? substr((string) $row->exposed_until, 0, 10) : null,
                 'exit_reason' => $row->exit_reason,
+                // Chosen for the service, or left with the bulls without planning it.
+                'entry_kind' => (string) ($row->entry_kind ?? ServiceEntryKind::CHOSEN->value),
                 'gestation_id' => $row->gestation_id !== null ? (int) $row->gestation_id : null,
                 'gestation_stage' => $row->gestation_stage,
                 'gestation_months' => $row->gestation_months !== null ? (float) $row->gestation_months : null,

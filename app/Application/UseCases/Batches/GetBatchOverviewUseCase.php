@@ -15,8 +15,9 @@ use App\Core\ValueObjects\BatchAlert;
 use App\Core\ValueObjects\BatchOverview;
 
 /**
- * The batch page summary: composition, reproductive state (Cría only) and the alerts that need
- * someone to act, each pointing at the document behind it. Null when the batch does not exist
+ * The batch page summary: composition, reproductive state (Cría, or any batch with pregnant females
+ * or that was ever in a service) and the alerts that need someone to act, each pointing at the
+ * document behind it. Null when the batch does not exist
  * for the active company.
  */
 final class GetBatchOverviewUseCase
@@ -49,8 +50,8 @@ final class GetBatchOverviewUseCase
         $overdue = $this->overview->overdueBirths($batchId, $companyId);
 
         $reproductive = null;
-        if ($batch->isCria()) {
-            $counts = $this->overview->pregnancyCounts($batchId);
+        $counts = $this->overview->pregnancyCounts($batchId);
+        if ($batch->isCria() || $counts['pregnant'] > 0 || $this->overview->wasEverInService($batchId)) {
             $reproductive = [
                 'females' => $counts['females'],
                 'pregnant' => $counts['pregnant'],
@@ -182,12 +183,13 @@ final class GetBatchOverviewUseCase
             return [];
         }
 
+        $since = $service['since'] !== null ? ' desde ' . (new \DateTimeImmutable($service['since']))->format('d/m/Y') : '';
         $state = $service['status'] === 'APPROVED' ? 'en curso' : 'en borrador';
 
         return [new BatchAlert(
             type: BatchAlert::ACTIVE_SERVICE,
             severity: BatchAlert::SEVERITY_INFO,
-            message: "Servicio {$state}" . ($service['planned_start_date'] !== null ? ' desde ' . (new \DateTimeImmutable($service['planned_start_date']))->format('d/m/Y') : ''),
+            message: $service['is_unplanned'] ? "Con toros{$since}, sin planificar" : "Servicio {$state}{$since}",
             linkKind: 'service_order',
             linkId: $service['id'],
             linkCode: $service['code'],

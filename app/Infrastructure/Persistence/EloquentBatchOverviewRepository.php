@@ -7,6 +7,7 @@ namespace App\Infrastructure\Persistence;
 use App\Core\Enums\AnimalSex;
 use App\Core\Enums\BirthOrderAnimalStatus;
 use App\Core\Enums\EntryOrderStatus;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceOrderMaleStatus;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Enums\TransferOrderStatus;
@@ -262,16 +263,37 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
 
     public function activeServiceOrder(int $batchId): ?array
     {
-        $order = ServiceOrder::servingBatch($batchId, openOnly: true)
-            ->whereIn('status', ['DRAFT', 'APPROVED'])
-            ->first(['id', 'code', 'status', 'planned_start_date']);
+        $order = ServiceOrder::query()
+            ->join('service_order_batches', 'service_order_batches.service_order_id', '=', 'service_orders.id')
+            ->where('service_order_batches.batch_id', $batchId)
+            ->whereNull('service_order_batches.served_until')
+            ->whereIn('service_orders.status', [ServiceOrderStatus::DRAFT->value, ServiceOrderStatus::APPROVED->value])
+            // Chosen for one and beside another: the service it was chosen for is the one to tell.
+            ->orderBy('service_order_batches.entry_kind')
+            ->first([
+                'service_orders.id', 'service_orders.code', 'service_orders.status', 'service_orders.planned_start_date',
+                'service_order_batches.served_from', 'service_order_batches.entry_kind',
+            ]);
 
         return $order === null ? null : [
             'id' => (int) $order->id,
             'code' => (string) $order->code,
             'status' => (string) $order->status,
-            'planned_start_date' => $order->planned_start_date?->format('Y-m-d'),
+            'since' => $order->served_from !== null
+                ? substr((string) $order->served_from, 0, 10)
+                : $order->planned_start_date?->format('Y-m-d'),
+            'is_unplanned' => (string) $order->entry_kind === ServiceEntryKind::UNPLANNED->value,
         ];
+    }
+
+    public function wasEverInService(int $batchId): bool
+    {
+        return DB::table('service_order_batches')
+            ->join('service_orders', 'service_orders.id', '=', 'service_order_batches.service_order_id')
+            ->where('service_order_batches.batch_id', $batchId)
+            ->whereNotNull('service_order_batches.served_from')
+            ->whereNotIn('service_orders.status', [ServiceOrderStatus::CANCELLED->value, ServiceOrderStatus::REJECTED->value])
+            ->exists();
     }
 
     public function castrationCandidateCount(int $batchId, int $companyId): int

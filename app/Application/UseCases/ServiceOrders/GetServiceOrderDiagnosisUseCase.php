@@ -9,6 +9,7 @@ use App\Application\Services\PostpartumRestOutcome;
 use App\Application\Services\OtherOrdersTacto;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\NotDiagnosedReason;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\ValueObjects\OtherServiceExposure;
 use App\Core\Enums\GestationStage;
 use App\Core\Exceptions\ServiceOrderDomainException;
@@ -236,39 +237,49 @@ final class GetServiceOrderDiagnosisUseCase
     }
 
     /**
-     * The tacto per batch the females were with the bulls in (P17): an order that served two
-     * batches reports the pregnancy rate of each, not one blended figure. The rate is pregnant over
-     * the females still counted (exited ones out); null while none is.
+     * The tacto per batch the females were with the bulls in (P17) and how they entered: an order that
+     * served two batches reports the pregnancy rate of each, not one blended figure. The rate is
+     * pregnant over pregnant + final empty, like the order's; null while nobody was diagnosed, and for an
+     * unplanned exposure partly checked in another order: what is left here is not a sample.
      *
      * @param list<array<string, mixed>> $females
-     * @return list<array{batch_id: ?int, batch_name: ?string, females: int, pregnant: int, empty: int, unchecked: int, exited: int, pregnancy_rate: ?float}>
+     * @return list<array{batch_id: ?int, batch_name: ?string, entry_kind: string, females: int, pregnant: int, empty: int, provisional_empty: int, unchecked: int, not_diagnosed: int, exited: int, pregnancy_rate: ?float}>
      */
     private static function byBatch(array $females): array
     {
+        $otherOrder = [NotDiagnosedReason::CHECKED_IN_OTHER_ORDER->value, NotDiagnosedReason::PREGNANT_BEFORE_SERVICE->value];
         $groups = [];
+        $elsewhere = [];
         foreach ($females as $female) {
-            $key = (string) ($female['exposed_batch_id'] ?? 'none');
+            $kind = (string) $female['entry_kind'];
+            $key = ($female['exposed_batch_id'] ?? 'none') . "|{$kind}";
             $groups[$key] ??= [
                 'batch_id' => $female['exposed_batch_id'] ?? null,
                 'batch_name' => $female['exposed_batch_name'] ?? null,
-                'females' => 0, 'pregnant' => 0, 'empty' => 0, 'unchecked' => 0, 'exited' => 0,
+                'entry_kind' => $kind,
+                'females' => 0, 'pregnant' => 0, 'empty' => 0, 'provisional_empty' => 0, 'unchecked' => 0, 'not_diagnosed' => 0, 'exited' => 0,
             ];
+            $elsewhere[$key] ??= false;
             $groups[$key]['females']++;
             $status = (string) $female['reproductive_status'];
             match ($status) {
                 'PREGNANT' => $groups[$key]['pregnant']++,
                 'EMPTY' => $groups[$key]['empty']++,
                 'EXITED' => $groups[$key]['exited']++,
+                'NOT_DIAGNOSED' => $groups[$key]['not_diagnosed']++,
                 default => $groups[$key]['unchecked']++,
             };
+            $groups[$key]['provisional_empty'] += ($female['is_provisional_empty'] ?? false) ? 1 : 0;
+            $elsewhere[$key] = $elsewhere[$key] || ($status === 'NOT_DIAGNOSED' && in_array($female['not_diagnosed_reason'], $otherOrder, true));
         }
 
-        return array_values(array_map(static function (array $group): array {
-            $counted = $group['females'] - $group['exited'];
-            $group['pregnancy_rate'] = $counted > 0 ? round(100 * $group['pregnant'] / $counted, 1) : null;
+        return array_values(array_map(static function (array $group, bool $checkedElsewhere): array {
+            $diagnosed = $group['pregnant'] + $group['empty'] - $group['provisional_empty'];
+            $isSample = $group['entry_kind'] !== ServiceEntryKind::UNPLANNED->value || !$checkedElsewhere;
+            $group['pregnancy_rate'] = $diagnosed > 0 && $isSample ? round(100 * $group['pregnant'] / $diagnosed, 1) : null;
 
             return $group;
-        }, $groups));
+        }, $groups, $elsewhere));
     }
 
     /**

@@ -415,10 +415,14 @@ final class CloseServiceOrderDiagnosisUseCase
         $rate = $order->getFinalPregnancyRate();
         $reason = sprintf(
             'Orden cerrada con su diagnóstico: %d preñadas, %d vacías%s.',
-            $summary->getPregnant(),
-            $summary->getEmpty(),
+            $summary->getRatedPregnant(),
+            $summary->getRatedEmpty(),
             $rate !== null ? sprintf(' (preñez %s%%)', number_format($rate, 1, ',', '.')) : ''
         );
+        $unplanned = $summary->getUnplanned();
+        if ($unplanned !== null) {
+            $reason .= sprintf(' Exposición no planificada: %d preñadas de %d.', $unplanned['pregnant'], $unplanned['total']);
+        }
 
         if ($activeBullIds !== [] && $bullAction !== null) {
             $reason .= ' Toros: ' . mb_strtolower($bullAction->label()) . '.';

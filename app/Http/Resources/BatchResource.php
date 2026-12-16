@@ -101,6 +101,9 @@ class BatchResource extends JsonResource
             'is_in_service'   => $activeService !== null && $activeService['status'] === 'APPROVED',
             'active_service_order' => $activeService,
             'serviceable_females_count' => $this->resource->getServiceableFemalesCount(),
+            // Females with the bulls today: chosen for the service, and exposed without planning it.
+            'service_females_count' => $this->resource->getServiceFemalesCount(),
+            'unplanned_females_count' => $this->resource->getUnplannedFemalesCount(),
             'unclosed_service_order' => $this->unclosedService(),
             'current_paddock' => $this->resource->getCurrentPaddock(),
             'entry_order'   => $this->entryOrder,

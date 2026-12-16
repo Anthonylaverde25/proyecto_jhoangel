@@ -16,7 +16,8 @@ use App\Core\ValueObjects\ServiceOrderDiagnosisSummary;
  *
  * Only cows are compared: a heifer has no rest to complete and her pregnancy rate is not a cow's,
  * so heifers are counted apart. The calving taken is the one before the service started, never one
- * the service itself produced.
+ * the service itself produced. Females left with the bulls without planning it stay out: nobody
+ * decided their rest.
  */
 final class PostpartumRestOutcome
 {
@@ -41,7 +42,7 @@ final class PostpartumRestOutcome
 
         $start = $order->getActualStartDate() ?? $order->getPlannedStartDate();
         $restDays = $this->review->restDays();
-        $femaleIds = array_map(static fn (array $exposure): int => (int) $exposure['female_caravan_id'], $order->getFemaleExposures());
+        $femaleIds = $order->getRatedFemaleIds();
         $calvings = $this->calvings->calvingsBefore($femaleIds, $start, $orderId);
 
         $rested = [];

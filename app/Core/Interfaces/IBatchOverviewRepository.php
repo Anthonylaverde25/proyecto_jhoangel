@@ -66,11 +66,15 @@ interface IBatchOverviewRepository
     public function pendingOrders(int $batchId, int $companyId): array;
 
     /**
-     * The service running on the batch (DRAFT or APPROVED), if any.
+     * The service running on the batch (DRAFT or APPROVED), if any: since when the batch is in it and
+     * whether it was chosen for it.
      *
-     * @return array{id: int, code: string, status: string, planned_start_date: ?string}|null
+     * @return array{id: int, code: string, status: string, since: ?string, is_unplanned: bool}|null
      */
     public function activeServiceOrder(int $batchId): ?array;
+
+    /** The batch was ever with the bulls (or under AI) in an order that was not undone, chosen or not. */
+    public function wasEverInService(int $batchId): bool;
 
     /**
      * Total number of castration candidates in the batch (living male calves without active castration and toritos).

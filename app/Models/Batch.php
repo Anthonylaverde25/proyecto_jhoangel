@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Models\Traits\BelongsToCompany;
 use Illuminate\Database\Eloquent\Builder;
@@ -180,6 +181,31 @@ class Batch extends Model
             'serviceable_females_count' => Caravan::query()->inPossession()->serviceableFemales()
                 ->whereColumn('caravans.batch_id', $this->getTable() . '.id')
                 ->selectRaw('COUNT(*)'),
+        ]);
+    }
+
+    /**
+     * Females with the bulls (or under an AI service) today, told by how they entered. Adds
+     * `service_females_count` (chosen for the service) and `unplanned_females_count`.
+     */
+    public function scopeWithFemalesInService(Builder $query): Builder
+    {
+        if ($query->getQuery()->columns === null) {
+            $query->select($this->getTable() . '.*');
+        }
+
+        $exposed = fn (ServiceEntryKind $kind) => ServiceOrderFemale::query()
+            ->join('service_orders', 'service_orders.id', '=', 'service_order_females.service_order_id')
+            ->where('service_orders.status', ServiceOrderStatus::APPROVED->value)
+            ->whereColumn('service_order_females.exposed_batch_id', $this->getTable() . '.id')
+            ->whereNotNull('service_order_females.exposed_from')
+            ->whereNull('service_order_females.exposed_until')
+            ->where('service_order_females.entry_kind', $kind->value)
+            ->selectRaw('COUNT(DISTINCT service_order_females.female_caravan_id)');
+
+        return $query->addSelect([
+            'service_females_count' => $exposed(ServiceEntryKind::CHOSEN),
+            'unplanned_females_count' => $exposed(ServiceEntryKind::UNPLANNED),
         ]);
     }
 

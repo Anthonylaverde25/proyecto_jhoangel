@@ -270,6 +270,26 @@ final class ServiceOrderEntity
     }
 
     /**
+     * The females the results of the order are read over: the ones that entered by decision, or all
+     * of them when nobody was chosen.
+     *
+     * @return list<int>
+     */
+    public function getRatedFemaleIds(): array
+    {
+        $ids = static fn (array $exposures): array => array_values(array_map(
+            static fn (array $exposure): int => (int) $exposure['female_caravan_id'],
+            $exposures
+        ));
+        $chosen = array_filter(
+            $this->femaleExposures,
+            static fn (array $exposure): bool => ($exposure['entry_kind'] ?? null) !== ServiceEntryKind::UNPLANNED->value
+        );
+
+        return $ids($chosen !== [] ? $chosen : $this->femaleExposures);
+    }
+
+    /**
      * The same tally as getDiagnosisSummary(), over some of the order's females only.
      *
      * @param int[] $femaleIds

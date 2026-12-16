@@ -444,6 +444,26 @@ final class BatchEntity
         return $this->serviceableFemalesCount;
     }
 
+    private int $serviceFemalesCount = 0;
+    private int $unplannedFemalesCount = 0;
+
+    /** Females exposed today: chosen for the running service, and with bulls without planning it. */
+    public function setFemalesInService(int $chosen, int $unplanned): void
+    {
+        $this->serviceFemalesCount = $chosen;
+        $this->unplannedFemalesCount = $unplanned;
+    }
+
+    public function getServiceFemalesCount(): int
+    {
+        return $this->serviceFemalesCount;
+    }
+
+    public function getUnplannedFemalesCount(): int
+    {
+        return $this->unplannedFemalesCount;
+    }
+
     public function getRenspa(): ?string
     {
         return $this->renspa;

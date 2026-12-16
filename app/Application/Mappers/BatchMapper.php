@@ -126,6 +126,8 @@ class BatchMapper
         }
 
         $entity->setServiceableFemalesCount((int) ($model->serviceable_females_count ?? 0));
+        // Read with Batch::withFemalesInService().
+        $entity->setFemalesInService((int) ($model->service_females_count ?? 0), (int) ($model->unplanned_females_count ?? 0));
 
         return $entity;
     }

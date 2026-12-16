@@ -22,7 +22,7 @@ class EloquentBatchRepository implements IBatchRepository
 
     public function findAll(?string $batchType = null, ?string $scope = null, ?string $paddock = null): array
     {
-        $query = Batch::with($this->relations)->withPendingIdentification()->withNursingCalves()->withBullsOnService()->withServiceableFemales();
+        $query = Batch::with($this->relations)->withPendingIdentification()->withNursingCalves()->withBullsOnService()->withServiceableFemales()->withFemalesInService();
 
         // "none" = in no paddock; an id = in that paddock today.
         if ($paddock === 'none') {
@@ -52,7 +52,7 @@ class EloquentBatchRepository implements IBatchRepository
 
     public function findById(int $id): ?BatchEntity
     {
-        $model = Batch::with($this->relations)->withPendingIdentification()->withNursingCalves()->withBullsOnService()->withServiceableFemales()->find($id);
+        $model = Batch::with($this->relations)->withPendingIdentification()->withNursingCalves()->withBullsOnService()->withServiceableFemales()->withFemalesInService()->find($id);
         return $model ? BatchMapper::toEntity($model) : null;
     }
 
@@ -99,7 +99,7 @@ class EloquentBatchRepository implements IBatchRepository
 
     public function findByFarmId(int $farmId, ?string $batchType = null): array
     {
-        $query = Batch::with($this->relations)->withPendingIdentification()->withNursingCalves()->withBullsOnService()->withServiceableFemales()->where('farm_id', $farmId);
+        $query = Batch::with($this->relations)->withPendingIdentification()->withNursingCalves()->withBullsOnService()->withServiceableFemales()->withFemalesInService()->where('farm_id', $farmId);
 
         if ($batchType !== null) {
             $query->whereHas('batchType', function ($q) use ($batchType) {

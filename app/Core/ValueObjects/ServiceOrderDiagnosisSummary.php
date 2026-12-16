@@ -6,6 +6,7 @@ namespace App\Core\ValueObjects;
 
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\FemaleReproductiveVerdict;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Services\EmptyVerdictValidity;
 
 /**
@@ -16,6 +17,10 @@ use App\Core\Services\EmptyVerdictValidity;
  * pending and stays out of the rate. An empty to confirm is final but was scanned before an early
  * pregnancy is detectable (her last day with the bull + 45): it counts as empty and is suggested
  * for a re-check, without holding the closing.
+ *
+ * The totals cover every female, because all of them need a result to close. The rate only covers
+ * the ones that entered by decision: the females left with the bulls without planning it are told
+ * apart, and make the rate only when nobody in the order was chosen.
  */
 final class ServiceOrderDiagnosisSummary
 {
@@ -35,7 +40,11 @@ final class ServiceOrderDiagnosisSummary
         private readonly array $provisionalEmptyFemaleIds,
         private readonly int $notInseminated = 0,
         /** @var array<int, string> female id => day from which she can be scanned again */
-        private readonly array $emptiesToConfirm = []
+        private readonly array $emptiesToConfirm = [],
+        private readonly int $ratedPregnant = 0,
+        private readonly int $ratedEmpty = 0,
+        /** @var array{total: int, pregnant: int, empty: int, pending: int, other: int}|null */
+        private readonly ?array $unplanned = null
     ) {
     }
 
@@ -103,8 +112,15 @@ final class ServiceOrderDiagnosisSummary
         $pending = [];
         $provisionalIds = [];
 
+        $isUnplanned = static fn (array $female): bool => ($female['entry_kind'] ?? null) === ServiceEntryKind::UNPLANNED->value;
+        $unplannedTotal = count(array_filter($females, $isUnplanned));
+        // Nobody chosen: the whole order is an unplanned exposure and its rate is the only one there is.
+        $apart = $unplannedTotal > 0 && $unplannedTotal < count($females);
+        $unplanned = ['total' => $unplannedTotal, 'pregnant' => 0, 'empty' => 0, 'pending' => 0, 'other' => 0];
+
         foreach ($females as $female) {
             $id = (int) $female['female_caravan_id'];
+            $before = [$pregnant, $empty, count($pending)];
             $verdict = FemaleReproductiveVerdict::tryFrom((string) ($female['reproductive_status'] ?? ''))
                 ?? FemaleReproductiveVerdict::UNCHECKED;
 
@@ -135,9 +151,34 @@ final class ServiceOrderDiagnosisSummary
                     $unchecked++;
                     $pending[] = $id;
             }
+
+            if ($apart && $isUnplanned($female)) {
+                $figure = match (true) {
+                    $pregnant > $before[0] => 'pregnant',
+                    $empty > $before[1] => 'empty',
+                    count($pending) > $before[2] => 'pending',
+                    default => 'other',
+                };
+                $unplanned[$figure]++;
+            }
         }
 
-        return new self(count($females), $unchecked, $pregnant, $empty, $provisional, $notDiagnosed, $exited, $pending, $provisionalIds, $notInseminated, $toConfirm);
+        return new self(
+            count($females),
+            $unchecked,
+            $pregnant,
+            $empty,
+            $provisional,
+            $notDiagnosed,
+            $exited,
+            $pending,
+            $provisionalIds,
+            $notInseminated,
+            $toConfirm,
+            $pregnant - $unplanned['pregnant'],
+            $empty - $unplanned['empty'],
+            $apart ? $unplanned : null
+        );
     }
 
     /** Females of an AI order never inseminated (no repaso): not scanned, not counted. */
@@ -180,16 +221,40 @@ final class ServiceOrderDiagnosisSummary
     }
 
     /**
-     * Pregnant over pregnant + final empty, in percent. Null while nobody has a final verdict.
+     * Pregnant over pregnant + final empty of the females that entered by decision, in percent. Null
+     * while none of them has a final verdict.
      */
     public function pregnancyRate(): ?float
     {
-        $denominator = $this->pregnant + $this->empty;
+        $denominator = $this->ratedPregnant + $this->ratedEmpty;
         if ($denominator === 0) {
             return null;
         }
 
-        return round($this->pregnant * 100 / $denominator, 2);
+        return round($this->ratedPregnant * 100 / $denominator, 2);
+    }
+
+    /** Pregnant females of the rate. */
+    public function getRatedPregnant(): int
+    {
+        return $this->ratedPregnant;
+    }
+
+    /** Final empties of the rate. */
+    public function getRatedEmpty(): int
+    {
+        return $this->ratedEmpty;
+    }
+
+    /**
+     * The females left with the bulls without planning it, when the order also has chosen ones.
+     * `other` had no diagnosis here: it was checked in another order, not gathered, or it left.
+     *
+     * @return array{total: int, pregnant: int, empty: int, pending: int, other: int}|null
+     */
+    public function getUnplanned(): ?array
+    {
+        return $this->unplanned;
     }
 
     /**
@@ -210,6 +275,10 @@ final class ServiceOrderDiagnosisSummary
             'pending_female_ids' => $this->pendingFemaleIds,
             'provisional_empty_female_ids' => $this->provisionalEmptyFemaleIds,
             'partial_rate' => $this->pregnancyRate(),
+            // What the rate is made of, and the exposure nobody planned, out of it.
+            'rated_pregnant' => $this->ratedPregnant,
+            'rated_empty' => $this->ratedEmpty,
+            'unplanned' => $this->unplanned,
             // Final empties scanned too early: suggested for a re-check, never holding the closing.
             'empty_to_confirm' => count($this->emptiesToConfirm),
             'empty_to_confirm_female_ids' => array_keys($this->emptiesToConfirm),
