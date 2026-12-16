@@ -362,13 +362,32 @@ class ServiceOrderController extends Controller
         }
     }
 
-    public function juntada(Request $request, int $id, \App\Application\Services\ServiceJoining $joining): JsonResponse
+    public function juntada(Request $request, int $id, \App\Application\Services\ServiceJoining $joining, \App\Application\UseCases\Paddocks\ReviewPaddockMovePlaceUseCase $reviewPlace): JsonResponse
     {
         $companyId = (int) $request->header('X-Company-ID');
         if ($this->getUseCase->__invoke($id, $companyId) === null) {
             return response()->json(['message' => 'La orden de servicio no existe.'], 404);
         }
 
-        return response()->json($joining->endPreview($id, $companyId));
+        $validated = $request->validate([
+            // The paddock its females would go to: with bulls there, how they stay with them.
+            'paddock_id' => 'nullable|integer',
+            'date' => 'nullable|date',
+            ...\App\Http\Requests\ServiceOrders\PlaceDecisionRules::rules(),
+        ]);
+        $juntada = $joining->endPreview($id, $companyId);
+
+        return response()->json($juntada + [
+            'place_review' => isset($validated['paddock_id']) && $juntada['requires_choice']
+                ? $reviewPlace(
+                    array_column($juntada['batches'], 'id'),
+                    (int) $validated['paddock_id'],
+                    substr((string) ($validated['date'] ?? now()->toDateString()), 0, 10),
+                    $companyId,
+                    false,
+                    \App\Http\Requests\ServiceOrders\PlaceDecisionRules::read($validated['place_decisions'] ?? [])
+                )
+                : null,
+        ]);
     }
 }

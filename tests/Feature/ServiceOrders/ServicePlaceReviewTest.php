@@ -77,8 +77,11 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
         $groups = collect($review->json('place.groups'))->keyBy('key');
         $this->assertSame(['SET_ASIDE', 'ACCEPT'], $groups["unfit:{$this->cows->id}"]['options']);
         $this->assertSame('Q-031', $groups["unfit:{$this->cows->id}"]['caravans'][0]['tag']);
-        $this->assertSame('INCLUDE', $groups["batch:{$this->neighbours->id}"]['default']);
-        $this->assertSame('MOVE', $groups["batch:{$this->fattening->id}"]['default']);
+        // Nothing is suggested for another batch: only the user knows what it is doing there.
+        $this->assertSame(['INCLUDE', 'MOVE', 'ACCEPT'], $groups["batch:{$this->neighbours->id}"]['options']);
+        $this->assertNull($groups["batch:{$this->neighbours->id}"]['default']);
+        $this->assertSame(['MOVE', 'ACCEPT'], $groups["batch:{$this->fattening->id}"]['options']);
+        $this->assertStringContainsString('es de Invernada', $groups["batch:{$this->fattening->id}"]['note']);
         $this->assertTrue($review->json('can_start'));
     }
 
@@ -179,7 +182,7 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
         $this->assertSame(0, ServiceOrder::count());
     }
 
-    public function test_a_fattening_batch_left_with_the_bulls_is_served_and_leaves_an_incident(): void
+    public function test_a_fattening_batch_left_with_the_bulls_is_kept_in_the_order_as_unplanned(): void
     {
         $this->stay($this->fattening, $this->south);
         $heifer = $this->female('R-001', $this->fattening);
@@ -194,7 +197,10 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
         $this->assertTrue(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $this->fattening->id)->exists());
         $this->assertSame($this->fattening->id, (int) ServiceOrderFemale::where('service_order_id', $orderId)->where('female_caravan_id', $heifer->id)->value('exposed_batch_id'));
         $this->assertTrue(ServiceOrderFemale::where('service_order_id', $orderId)->where('female_caravan_id', $this->immature->id)->exists());
-        $this->assertSame(2, ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'UNWANTED_EXPOSURE')->count());
+        $this->assertSame('UNPLANNED', ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $this->fattening->id)->value('entry_kind'));
+        // The order already says the batch was not planned: only the unfit female of the chosen one is noted.
+        $note = ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'UNWANTED_EXPOSURE')->sole();
+        $this->assertStringContainsString('Q-031', $note->detail);
         $this->assertFalse(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $this->neighbours->id)->exists());
     }
 
@@ -224,7 +230,7 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
         $exposed = ServiceOrderFemale::where('service_order_id', $orderId)->pluck('female_caravan_id');
         $this->assertContains($calf->id, $exposed);
         $this->assertNotContains($atFoot->id, $exposed);
-        $this->assertSame(1, ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'UNWANTED_EXPOSURE')->count());
+        $this->assertSame(0, ServiceOrderIncident::where('service_order_id', $orderId)->count());
 
         $this->apiAs('POST', "/caravans/{$calf->id}/gestation-diagnosis", [
             'service_order_id' => $orderId,

@@ -18,6 +18,12 @@ final readonly class PlaceDecision
     ) {
     }
 
+    /** The batch a question «{prefix}:{batch id}» is about, when this answers one. */
+    public function batchIn(string $prefix): ?int
+    {
+        return preg_match('/^' . preg_quote($prefix, '/') . ':(\d+)$/', $this->group, $m) === 1 ? (int) $m[1] : null;
+    }
+
     /** @param array<string, mixed> $row */
     public static function fromArray(array $row): self
     {

@@ -140,7 +140,15 @@ final class StartBatchServiceOrderUseCase
         $serviceable = [];
         $excluded = [];
         foreach ($servedBatchIds as $servedId) {
-            array_push($serviceable, ...$this->caravanRepository->findServiceableFemaleIdsInBatch($servedId, $individually));
+            $inBatch = $this->caravanRepository->findServiceableFemaleIdsInBatch($servedId, $individually);
+            // Chosen for the service with nobody to serve: a slip. One with no animals yet waits for
+            // them, and whoever enters it later joins the service.
+            if ($inBatch === [] && count($servedBatchIds) > 1 && $dto->parentServiceOrderId === null && in_array($servedId, $dto->servedBatchIds(), true)
+                && $this->caravanRepository->countByBatch($servedId) > 0) {
+                $name = $this->batchRepository->findById($servedId)?->getName() ?? "#{$servedId}";
+                throw ServiceOrderDomainException::domainError("El lote '{$name}' no tiene vientres vacíos para servir.");
+            }
+            array_push($serviceable, ...$inBatch);
             array_push($excluded, ...$this->caravanRepository->findBreedingExcludedFemaleIdsInBatch($servedId));
         }
         $femaleIds = $this->startPolicy->resolveExposedFemales($individually, $serviceable, $dto->selectedFemaleCaravanIds, $excluded);
@@ -317,11 +325,12 @@ final class StartBatchServiceOrderUseCase
                         : "Servicio iniciado sobre el lote '{$batch->getName()}'",
                 ]);
 
-                // H1: a served batch with its own planned service gives way to this one (the planned
-                // order is cancelled, or loses the batch). The bulls are the ones picked here.
+                // H1: a batch that enters this service gives its own planned one up (that order is
+                // cancelled, or loses the batch); one left with the bulls without planning it keeps
+                // its plan. The bulls are the ones picked here.
                 if (!$dto->picksFemalesIndividually()) {
                     $running = $this->serviceOrderRepository->findById((int) $order->id, $dto->companyId);
-                    $joining = array_values(array_unique([...$servedBatchIds, ...($placePlan?->acceptedBatchIds ?? [])]));
+                    $joining = array_values(array_diff($servedBatchIds, $unplannedBatchIds));
                     foreach ($running !== null ? $joining : [] as $servedId) {
                         $name = $this->batchRepository->findById($servedId)?->getName() ?? "#{$servedId}";
                         $this->plannedOrders->absorb($servedId, $name, $running, $joining, $dto->plannedStartDate, $dto->companyId, $dto->userId, false);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\Paddocks;
 
+use App\Application\Services\ServiceEntryAnswers;
 use App\Application\Services\ServiceOrderPaddockFollower;
 use App\Core\Enums\PaddockStayExitSource;
 use App\Core\Enums\PaddockStaySource;
@@ -27,7 +28,10 @@ final class MoveBatchToPaddockUseCase
     ) {
     }
 
-    /** @param list<int> $reviewedBatchIds batches answered in the move's place review (PaddockMoveReview) */
+    /**
+     * The move alone, for callers that already reviewed the place. A batch with females that ends up
+     * with bulls and no answer is refused.
+     */
     public function __invoke(
         int $batchId,
         ?int $paddockId,
@@ -37,18 +41,18 @@ final class MoveBatchToPaddockUseCase
         PaddockStaySource $source = PaddockStaySource::MANUAL,
         ?bool $bullsGo = null,
         bool $followService = true,
-        array $reviewedBatchIds = [],
+        ServiceEntryAnswers $answers = new ServiceEntryAnswers(),
         ?int $joinOrderId = null,
         ?array $bullIdsGoing = null,
     ): PaddockMovePreview {
-        return DB::transaction(function () use ($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, $followService, $reviewedBatchIds, $joinOrderId, $bullIdsGoing) {
+        return DB::transaction(function () use ($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, $followService, $answers, $joinOrderId, $bullIdsGoing) {
             $move = $this->planner->plan($batchId, $paddockId, $date, $companyId, [], $joinOrderId);
             if ($followService) {
                 self::requireJoinChoice([$move]);
             }
             $this->apply($move, $companyId, $userId, $source);
             if ($followService) {
-                $this->follower->afterMove([$batchId], $paddockId, $move->date, $companyId, $userId, $source, $bullsGo, $reviewedBatchIds, $joinOrderId, $bullIdsGoing);
+                $this->follower->afterMove([$batchId], $paddockId, $move->date, $companyId, $userId, $source, $bullsGo, $answers, $joinOrderId, $bullIdsGoing);
             }
 
             return $move;

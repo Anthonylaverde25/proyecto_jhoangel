@@ -69,13 +69,18 @@ class ServiceMovePlaceReviewTest extends VeterinaryTestCase
 
         $this->assertSame('Potrero Norte', $review['paddock']['name']);
         $this->assertSame(["batch:{$this->neighbours->id}"], array_column($review['groups'], 'key'));
-        $this->assertSame(['INCLUDE', 'MOVE'], $review['groups'][0]['options']);
-        $this->assertSame('INCLUDE', $review['groups'][0]['default']);
+        $this->assertSame(['INCLUDE', 'MOVE', 'ACCEPT'], $review['groups'][0]['options']);
+        $this->assertNull($review['groups'][0]['default']);
+        $this->assertSame(["batch:{$this->neighbours->id}"], array_keys($review['missing']));
 
-        // Once added, its own unfit female is asked about, as at the start of a service.
-        $added = $this->rotatePreview(['include_batch_ids' => [$this->neighbours->id]])->assertOk()->json('place_review.groups');
-        $this->assertSame(["unfit:{$this->neighbours->id}"], array_column($added, 'key'));
-        $this->assertSame(['SET_ASIDE', 'ACCEPT'], $added[0]['options']);
+        // Once it enters, its own unfit female is asked about next to the answer already given.
+        $added = $this->rotatePreview(['place_decisions' => [['group' => "batch:{$this->neighbours->id}", 'action' => 'INCLUDE']]])->assertOk()->json('place_review');
+        $this->assertSame(["batch:{$this->neighbours->id}", "unfit:{$this->neighbours->id}"], array_column($added['groups'], 'key'));
+        $this->assertSame('INCLUDE', $added['groups'][0]['answer']);
+        $this->assertSame(['SET_ASIDE', 'ACCEPT'], $added['groups'][1]['options']);
+        $this->assertSame(["unfit:{$this->neighbours->id}"], array_keys($added['missing']));
+        $this->assertSame("Recría entra al servicio {$review['order']['code']} desde el 07/12.", $added['outcome'][0]);
+        $this->assertSame(['bulls' => 1, 'females' => 10], $added['exposure']);
     }
 
     public function test_nothing_is_asked_when_the_bulls_stay_or_nobody_is_there(): void
@@ -129,18 +134,23 @@ class ServiceMovePlaceReviewTest extends VeterinaryTestCase
         $this->assertSame(0, ServiceOrderFemale::where('service_order_id', $orderId)->where('exposed_batch_id', $this->neighbours->id)->count());
     }
 
-    public function test_a_batch_entering_where_the_bulls_are_is_asked_only_about_its_unfit_females(): void
+    public function test_a_batch_entering_where_the_bulls_are_is_asked_about_itself_and_its_unfit_females(): void
     {
         $orderId = $this->startOnBoth();
 
         $preview = $this->apiAs('POST', "/batches/{$this->neighbours->id}/paddock-move/preview", ['paddock_id' => $this->south->id, 'date' => self::MOVE])
             ->assertOk();
-        $this->assertSame(["unfit:{$this->neighbours->id}"], array_column($preview->json('place_review.groups'), 'key'));
+        $this->assertSame(["batch:{$this->neighbours->id}"], array_column($preview->json('place_review.groups'), 'key'));
+        // It is the one being moved: sending it to another paddock is not an answer.
+        $this->assertSame(['INCLUDE', 'ACCEPT'], $preview->json('place_review.groups.0.options'));
 
         $this->apiAs('POST', "/batches/{$this->neighbours->id}/paddock-move", [
             'paddock_id' => $this->south->id,
             'date' => self::MOVE,
-            'place_decisions' => [['group' => "unfit:{$this->neighbours->id}", 'action' => 'ACCEPT', 'reason' => 'Se separa en la manga']],
+            'place_decisions' => [
+                ['group' => "batch:{$this->neighbours->id}", 'action' => 'INCLUDE'],
+                ['group' => "unfit:{$this->neighbours->id}", 'action' => 'ACCEPT', 'reason' => 'Se separa en la manga'],
+            ],
         ])->assertOk();
 
         $this->assertTrue(ServiceOrderFemale::where('service_order_id', $orderId)->where('female_caravan_id', $this->young->id)->exists());
@@ -153,15 +163,14 @@ class ServiceMovePlaceReviewTest extends VeterinaryTestCase
         $this->assertSame(0, ServiceOrderIncident::where('service_order_id', $orderId)->whereIn('type', ['BATCH_JOINED_SERVICE', 'UNFIT_JOINED_SERVICE'])->count());
     }
 
-    public function test_a_move_without_the_review_still_joins_and_reports_as_before(): void
+    public function test_a_move_that_never_mentions_the_review_is_refused_too(): void
     {
         $orderId = $this->startOnBoth();
 
-        $this->apiAs('POST', "/paddocks/{$this->south->id}/rotate", ['to_paddock_id' => $this->north->id, 'date' => self::MOVE])->assertOk();
+        $this->apiAs('POST', "/paddocks/{$this->south->id}/rotate", ['to_paddock_id' => $this->north->id, 'date' => self::MOVE])
+            ->assertStatus(422)->assertJsonValidationErrors("place_decisions.batch:{$this->neighbours->id}");
 
-        $this->assertTrue(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $this->neighbours->id)->exists());
-        $this->assertSame(1, ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'BATCH_JOINED_SERVICE')->count());
-        $this->assertSame(1, ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'UNFIT_JOINED_SERVICE')->count());
+        $this->assertFalse(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $this->neighbours->id)->exists());
     }
 
     /** @param array<string, mixed> $extra */

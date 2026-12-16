@@ -33,7 +33,7 @@ final class ServiceExposureSynchronizer
     ) {
     }
 
-    public function onMovement(int $caravanId, ?int $fromBatchId, ?int $toBatchId, string $movementDate, string $movementType): void
+    public function onMovement(int $caravanId, ?int $fromBatchId, ?int $toBatchId, string $movementDate, string $movementType, ?ServiceEntryKind $entryKind = null): void
     {
         if ($fromBatchId === $toBatchId) {
             return;
@@ -93,8 +93,8 @@ final class ServiceExposureSynchronizer
             return;
         }
 
-        // She enters the service the way her new batch did: chosen, or left with the bulls.
-        $this->serviceOrderRepository->openFemaleExposure($joinedService['id'], $companyId, $caravanId, $date, true, $toBatchId, ServiceEntryKind::from($joinedService['entry_kind']));
+        // Unless told otherwise she enters the service the way her new batch did.
+        $this->serviceOrderRepository->openFemaleExposure($joinedService['id'], $companyId, $caravanId, $date, true, $toBatchId, $entryKind ?? ServiceEntryKind::from($joinedService['entry_kind']));
         $this->reportPendingTacto($caravanId, $joinedService['id'], $companyId, $date);
     }
 

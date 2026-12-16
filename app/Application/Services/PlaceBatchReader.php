@@ -34,9 +34,11 @@ final class PlaceBatchReader
      * @param list<int> $batchIds
      * @param list<int> $servedBatchIds
      * @param int|null $orderId the order being reviewed: its own batches never count as another order's
+     * @param list<int> $includedBatchIds other batches the user said enter the service
+     * @param list<int> $arrivingBatchIds batches that come to the place with a move
      * @return list<PlaceBatch>
      */
-    public function read(array $batchIds, array $servedBatchIds, int $companyId, ?int $orderId = null): array
+    public function read(array $batchIds, array $servedBatchIds, int $companyId, ?int $orderId = null, array $includedBatchIds = [], array $arrivingBatchIds = []): array
     {
         $animals = $this->reader->animalsOf($batchIds, $companyId);
         $serviceAge = $this->serviceAges->forCompany($companyId);
@@ -45,11 +47,11 @@ final class PlaceBatchReader
             $entity = $this->batches->findById($batchId)
                 ?? throw ServiceOrderDomainException::domainError("El lote con ID {$batchId} no existe.");
 
-            $canBeServed = true;
+            $problem = null;
             try {
                 $this->startPolicy->assertBatchCanStartService($entity, $this->orders->findUnclosedOrderOnBatch($batchId, $orderId));
-            } catch (ServiceOrderDomainException) {
-                $canBeServed = false;
+            } catch (ServiceOrderDomainException $e) {
+                $problem = $e->getMessage();
             }
 
             $result[] = new PlaceBatch(
@@ -58,10 +60,13 @@ final class PlaceBatchReader
                 served: in_array($batchId, $servedBatchIds, true),
                 quarantine: $this->paddocks->findBatch($batchId, $companyId)?->isQuarantine() ?? false,
                 breedingBatch: $entity->canBeChosenForService(),
-                canBeServed: $canBeServed,
+                canBeServed: $problem === null,
                 activityName: $entity->getActivityName(),
                 animals: $animals[$batchId] ?? [],
                 maleServiceAgeMonths: $serviceAge->months,
+                included: in_array($batchId, $includedBatchIds, true) && !in_array($batchId, $servedBatchIds, true),
+                arriving: in_array($batchId, $arrivingBatchIds, true),
+                cannotBeServedBecause: $problem,
             );
         }
 

@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\Paddocks;
 
+use App\Application\Services\JoinableServices;
+use App\Application\Services\PlaceBatchReader;
 use App\Application\Services\PlannedOrderAbsorber;
 use App\Application\Services\ServiceJoining;
 use App\Application\Services\ServiceOrderPaddockFollower;
-use App\Core\Enums\ServiceOrderStatus;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use App\Core\Exceptions\PaddockException;
 use App\Core\Interfaces\IPaddockRepository;
@@ -16,6 +17,7 @@ use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Entities\ServiceOrderBatchEntity;
 use App\Core\ValueObjects\PaddockMoveService;
 use App\Core\Services\PaddockMovePolicy;
+use App\Core\Services\PaddockOccupancyPolicy;
 use App\Core\ValueObjects\PaddockBatch;
 use App\Core\ValueObjects\PaddockMovePreview;
 
@@ -32,6 +34,9 @@ final class PaddockMovePlanner
         private readonly IServiceOrderRepository $orders,
         private readonly PlannedOrderAbsorber $plannedOrders,
         private readonly ServiceJoining $joining,
+        private readonly JoinableServices $services,
+        private readonly PlaceBatchReader $placeBatches,
+        private readonly PaddockOccupancyPolicy $occupancy,
     ) {
     }
 
@@ -75,8 +80,9 @@ final class PaddockMovePlanner
     }
 
     /**
-     * Entering where another order's bulls are, the batch joins that service (the same conditions
-     * ServiceOrderPaddockFollower::join applies on write), and its planned order gives way (H1).
+     * Entering where another order's bulls are, the batch ends up with them (the same conditions
+     * ServiceOrderPaddockFollower::join applies on write): the place review asks how. If it enters
+     * the service, its planned order gives way (H1).
      * With several orders' bulls there (a juntada) and none of them arriving with the batch, the
      * user chooses which one it joins: until then the preview offers the options.
      *
@@ -101,12 +107,10 @@ final class PaddockMovePlanner
             }
         }
 
-        $open = [];
-        foreach ($here as $orderId) {
-            $order = $this->orders->findById($orderId, $companyId);
-            if ($order !== null && $order->getStatus() === ServiceOrderStatus::APPROVED && !$order->isControlledService() && !$order->isInsemination()) {
-                $open[$orderId] = $order;
-            }
+        $open = $this->services->in($paddockId, $companyId);
+        $arriving = $this->placeBatches->read([$batchId], [$batchId], $companyId)[0];
+        if ($open === [] || ($this->occupancy->exposableFemales($arriving) === [] && !$arriving->waitsForFemales())) {
+            return $preview; // nobody there for the bulls: it shares the paddock and joins nothing
         }
         $orderId = ServiceOrderPaddockFollower::orderToJoin(array_keys($open), [], $joinOrderId);
         if ($orderId === null && count($open) > 1) {
@@ -115,7 +119,7 @@ final class PaddockMovePlanner
 
             return $preview->withJoin(
                 ['order_id' => null, 'code' => null, 'options' => $options, 'planned_orders' => []],
-                'Ahí están los toros de ' . implode(' y ', $codes) . ": elegí a qué servicio se suma {$preview->batch->name}."
+                'Ahí están los toros de ' . implode(' y ', $codes) . ": elegí con cuál queda {$preview->batch->name}."
             );
         }
         $order = $orderId !== null ? ($open[$orderId] ?? null) : null;
@@ -124,9 +128,7 @@ final class PaddockMovePlanner
         }
 
         $plans = $this->plannedOrders->preview($batchId, $order, $moving, $date, $companyId);
-        $day = date('d/m/Y', (int) strtotime($date));
-        $warning = "Ahí están los toros de {$order->getCode()}: {$preview->batch->name} se suma a ese servicio desde el {$day}."
-            . ($plans === [] ? '' : ' ' . PlannedOrderAbsorber::describe($plans, $preview->batch->name, true));
+        $warning = "Ahí están los toros de {$order->getCode()}.";
         $options = count($open) > 1
             ? array_map(static fn ($o): array => ['order_id' => (int) $o->getId(), 'code' => $o->getCode()], array_values($open))
             : [];

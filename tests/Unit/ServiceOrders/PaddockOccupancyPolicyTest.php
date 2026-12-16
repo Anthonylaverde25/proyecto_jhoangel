@@ -70,7 +70,7 @@ class PaddockOccupancyPolicyTest extends TestCase
         $this->assertSame([], $this->policy->unresolved($groups, [new PlaceDecision($unfit->key, PlaceGroup::ACCEPT)]));
     }
 
-    public function test_another_breeding_batch_may_be_included_moved_or_left_for_another_place(): void
+    public function test_another_breeding_batch_enters_is_moved_or_is_left_with_the_bulls_and_nothing_is_suggested(): void
     {
         $groups = $this->review(
             $this->served('Vientres 1', [$this->cow()]),
@@ -78,26 +78,24 @@ class PaddockOccupancyPolicyTest extends TestCase
         );
 
         $other = $this->group($groups, PlaceGroup::OTHER_BATCH);
-        $this->assertSame([PlaceGroup::INCLUDE, PlaceGroup::MOVE, PlaceGroup::CHANGE_PLACE], $other->options);
-        $this->assertSame(PlaceGroup::INCLUDE, $other->default);
-        $this->assertSame(
-            'Para hacer el servicio en otro lugar, cambiá el lugar antes de iniciar.',
-            $this->policy->unresolved($groups, [new PlaceDecision($other->key, PlaceGroup::CHANGE_PLACE)])[$other->key]
-        );
-        $this->assertArrayHasKey($other->key, $this->policy->unresolved($groups, [new PlaceDecision($other->key, PlaceGroup::ACCEPT)]));
+        $this->assertSame([PlaceGroup::INCLUDE, PlaceGroup::MOVE, PlaceGroup::ACCEPT], $other->options);
+        $this->assertNull($other->default);
+        $this->assertArrayHasKey($other->key, $this->policy->unresolved($groups, []));
+        $this->assertArrayHasKey($other->key, $this->policy->unresolved($groups, [new PlaceDecision($other->key, PlaceGroup::SET_ASIDE)]));
+        $this->assertSame([], $this->policy->unresolved($groups, [new PlaceDecision($other->key, PlaceGroup::ACCEPT)]));
     }
 
-    public function test_a_rearing_batch_in_the_paddock_is_moved_or_accepted_never_included(): void
+    public function test_a_fattening_batch_in_the_paddock_is_moved_or_left_with_the_bulls_never_included(): void
     {
         $groups = $this->review(
             $this->served('Vientres 1', [$this->cow()]),
-            $this->other('Vaquillonas de Recría', [$this->cow(), $this->cow()], breeding: false, activity: 'Recría'),
+            $this->other('Vaquillonas 5', [$this->cow(), $this->cow()], breeding: false, activity: 'Invernada'),
         );
 
         $other = $this->group($groups, PlaceGroup::OTHER_BATCH);
-        $this->assertSame([PlaceGroup::MOVE, PlaceGroup::CHANGE_PLACE, PlaceGroup::ACCEPT], $other->options);
-        $this->assertSame(PlaceGroup::MOVE, $other->default);
-        $this->assertSame(['Lote de Recría', 'Lote de Recría'], array_column($other->caravans, 'reason'));
+        $this->assertSame([PlaceGroup::MOVE, PlaceGroup::ACCEPT], $other->options);
+        $this->assertNotNull($other->note);
+        $this->assertSame(['Lote de Invernada', 'Lote de Invernada'], array_column($other->caravans, 'reason'));
     }
 
     public function test_calves_with_no_mother_on_record_are_asked_about_and_never_taken_as_at_foot(): void
@@ -110,7 +108,7 @@ class PaddockOccupancyPolicyTest extends TestCase
         $this->assertSame([PlaceGroup::SERVED, PlaceGroup::OTHER_BATCH], $this->kinds($groups));
         $this->assertSame(1, $groups[0]->counts['calves_at_foot']);
         $this->assertSame(PlaceGroup::DECIDE, $groups[1]->severity);
-        $this->assertSame(PlaceGroup::MOVE, $groups[1]->default);
+        $this->assertNull($groups[1]->default);
         $this->assertSame(['Ternera sin madre registrada', 'Ternera sin madre registrada'], array_column($groups[1]->caravans, 'reason'));
         $this->assertSame(0, $groups[1]->counts['calves_at_foot']);
         $this->assertCount(2, $this->policy->exposableFemales($this->other('Recría', [$this->calf(nursing: null), $this->calf(nursing: false), $this->calf()])));

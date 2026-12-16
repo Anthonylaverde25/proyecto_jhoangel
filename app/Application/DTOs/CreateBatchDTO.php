@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\DTOs;
 
+use App\Core\ValueObjects\Place\PlaceDecision;
+
 /**
  * `isConfined` is the only tri-state field here: true = penned, false = pasture and
  * null = nobody declared it. The paths where a person fills a form demand the answer
@@ -29,6 +31,8 @@ final readonly class CreateBatchDTO
         public ?int $userId = null,
         /** With several services in the paddock (a juntada), the one the batch joins. */
         public ?int $joinOrderId = null,
+        /** @var list<PlaceDecision> how it stays with the bulls of the paddock, under the group «batch:new» */
+        public array $placeDecisions = [],
     ) {
     }
 
@@ -50,6 +54,10 @@ final readonly class CreateBatchDTO
             isset($data['paddock_date']) ? (string) $data['paddock_date'] : null,
             isset($data['user_id']) ? (int) $data['user_id'] : null,
             isset($data['join_order_id']) ? (int) $data['join_order_id'] : null,
+            array_values(array_map(
+                static fn (array $row): PlaceDecision => PlaceDecision::fromArray($row),
+                array_filter((array) ($data['place_decisions'] ?? []), 'is_array')
+            )),
         );
     }
 }

@@ -9,8 +9,10 @@ use App\Core\ValueObjects\MaleServiceAge;
 /**
  * A batch in the place of a service: one of the batches to serve or another one standing there.
  *
- * $breedingBatch: own and of the Cría activity, so its empty females are the ones a service is for.
- * $canBeServed: it could be served by this order today (Cría, own and without an unclosed order).
+ * $breedingBatch: own and of Cría or Recría, so its empty females are the ones a service is for.
+ * $canBeServed: it could be served by this order today (Cría or Recría, own and without an unclosed
+ * order); $cannotBeServedBecause says why not.
+ * $included: the user already said it enters the service; $arriving: it comes to the place with a move.
  * $maleServiceAgeMonths: from what age the company takes an entire male as able to serve.
  */
 final readonly class PlaceBatch
@@ -28,6 +30,15 @@ final readonly class PlaceBatch
         public ?string $activityName,
         public array $animals,
         public int $maleServiceAgeMonths = MaleServiceAge::DEFAULT_MONTHS,
+        public bool $included = false,
+        public bool $arriving = false,
+        public ?string $cannotBeServedBecause = null,
     ) {
+    }
+
+    /** No animals yet, and of an activity that holds the females a service is for. */
+    public function waitsForFemales(): bool
+    {
+        return $this->animals === [] && $this->breedingBatch;
     }
 }

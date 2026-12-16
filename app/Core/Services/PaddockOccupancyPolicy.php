@@ -147,8 +147,6 @@ final class PaddockOccupancyPolicy
             $decision = $byGroup[$group->key] ?? null;
             if ($decision === null) {
                 $errors[$group->key] = "Elegí qué hacer: {$group->message}";
-            } elseif ($decision->action === PlaceGroup::CHANGE_PLACE) {
-                $errors[$group->key] = 'Para hacer el servicio en otro lugar, cambiá el lugar antes de iniciar.';
             } elseif (!in_array($decision->action, $group->options, true)) {
                 $errors[$group->key] = "Esa opción no corresponde: {$group->message}";
             }
@@ -210,7 +208,11 @@ final class PaddockOccupancyPolicy
             );
         }
 
-        if ($batch->served) {
+        if (!$batch->served && ($apt !== [] || $unfit !== [] || $batch->waitsForFemales())) {
+            $groups[] = $this->otherBatch($batch, $apt, $unfit, $counts);
+        }
+
+        if ($batch->served || $batch->included) {
             if ($unfit !== []) {
                 $groups[] = new PlaceGroup(
                     "unfit:{$batch->id}",
@@ -241,43 +243,14 @@ final class PaddockOccupancyPolicy
             return $groups;
         }
 
-        if ($apt !== [] && $batch->canBeServed) {
-            $groups[] = new PlaceGroup(
-                "batch:{$batch->id}",
-                PlaceGroup::OTHER_BATCH,
-                PlaceGroup::DECIDE,
-                $batch->id,
-                $batch->name,
-                "Otro lote en {$place->placeName()} — {$batch->name}: " . $this->females(count($apt), 'vientre vacío', 'vientres vacíos')
-                    . ($unfit !== [] ? ' y ' . $this->females(count($unfit), 'no apta', 'no aptas') : '') . '.',
-                [...$apt, ...$unfit],
-                [PlaceGroup::INCLUDE, PlaceGroup::MOVE, PlaceGroup::CHANGE_PLACE],
-                PlaceGroup::INCLUDE,
-                $counts
-            );
-        } elseif ($apt !== [] || $unfit !== []) {
-            // Females that would be exposed without being the ones the service is for.
-            $exposed = [...array_map(static fn (array $f): array => $f + ['reason' => 'Su lote no puede entrar a este servicio'], $apt), ...$unfit];
-            $groups[] = new PlaceGroup(
-                "batch:{$batch->id}",
-                PlaceGroup::OTHER_BATCH,
-                PlaceGroup::DECIDE,
-                $batch->id,
-                $batch->name,
-                "Otro lote en {$place->placeName()} — {$batch->name}: " . $this->females(count($exposed), 'hembra no apta', 'hembras no aptas') . '.',
-                $exposed,
-                [PlaceGroup::MOVE, PlaceGroup::CHANGE_PLACE, PlaceGroup::ACCEPT],
-                PlaceGroup::MOVE,
-                $counts
-            );
-        } elseif ($pregnant + $calves + $otherMales > 0) {
+        if ($apt === [] && $unfit === [] && $pregnant + $calves + $otherMales > 0) {
             $groups[] = new PlaceGroup(
                 "bystanders:{$batch->id}",
                 PlaceGroup::BYSTANDERS,
                 PlaceGroup::INFO,
                 $batch->id,
                 $batch->name,
-                "{$batch->name} comparte {$place->placeName()} sin riesgo: preñadas, crías al pie o machos sin edad de servir.",
+                "{$batch->name} también está en {$place->placeName()}: " . ($pregnant + $calves === 0 ? 'no tiene hembras.' : 'no tiene hembras que puedan quedar preñadas.'),
                 [],
                 [],
                 null,
@@ -286,6 +259,49 @@ final class PaddockOccupancyPolicy
         }
 
         return $groups;
+    }
+
+    /**
+     * Another batch that would be with the bulls: it enters the service, goes to another paddock or is
+     * left with them without planning it. Nothing is suggested: only the user knows which one it was.
+     *
+     * @param list<array{id: int, tag: string}> $apt
+     * @param list<array{id: int, tag: string, reason: string}> $unfit
+     * @param array<string, int> $counts
+     */
+    private function otherBatch(PlaceBatch $batch, array $apt, array $unfit, array $counts): PlaceGroup
+    {
+        $options = [PlaceGroup::ACCEPT];
+        if (!$batch->arriving) {
+            array_unshift($options, PlaceGroup::MOVE);
+        }
+        // A batch with only unfit females has nobody to serve.
+        $canEnter = $batch->canBeServed && ($apt !== [] || $batch->waitsForFemales());
+        if ($canEnter) {
+            array_unshift($options, PlaceGroup::INCLUDE);
+        }
+
+        $parts = array_filter([
+            $batch->name,
+            $batch->activityName,
+            $apt !== [] ? $this->females(count($apt), 'vacía', 'vacías') : null,
+            $unfit !== [] ? $this->females(count($unfit), 'no apta', 'no aptas') : null,
+            $apt === [] && $unfit === [] ? 'sin animales todavía' : null,
+        ]);
+
+        return new PlaceGroup(
+            "batch:{$batch->id}",
+            PlaceGroup::OTHER_BATCH,
+            PlaceGroup::DECIDE,
+            $batch->id,
+            $batch->name,
+            implode(' · ', $parts),
+            [...$apt, ...$unfit],
+            $options,
+            null,
+            $counts,
+            $canEnter ? null : ($batch->cannotBeServedBecause ?? 'No tiene vaquillonas ni vacas para servir.')
+        );
     }
 
     /**

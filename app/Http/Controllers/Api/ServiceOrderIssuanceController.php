@@ -9,12 +9,12 @@ use App\Application\DTOs\ServiceOrders\IssueServiceOrdersDTO;
 use App\Application\DTOs\ServiceOrders\RegisterServiceOrdersDTO;
 use App\Application\UseCases\ServiceOrders\ServiceOrderIssuanceUseCases;
 use App\Core\Enums\ServiceMethod;
-use App\Core\ValueObjects\Place\PlaceDecision;
 use App\Core\ValueObjects\ServicePlaceChoice;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Http\Controllers\Api\Concerns\ResolvesActiveCompany;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\ServiceOrders\IssueServiceOrdersRequest;
+use App\Http\Requests\ServiceOrders\PlaceDecisionRules;
 use App\Http\Requests\ServiceOrders\RegisterServiceOrdersRequest;
 use App\Http\Requests\ServiceOrders\UpdatePlannedServiceOrderRequest;
 use App\Http\Resources\ServiceOrderResource;
@@ -74,7 +74,9 @@ class ServiceOrderIssuanceController extends Controller
     }
 
     /**
-     * What would stop a service from starting on a batch on a day, and what only needs attention.
+     * What would stop a service from starting on a batch on a day, what only needs attention and the
+     * questions of its place with the answers given so far. GET and POST are the same read: the
+     * answers travel in a body, and MCP clients can only GET.
      */
     public function startReview(Request $request): JsonResponse
     {
@@ -92,14 +94,24 @@ class ServiceOrderIssuanceController extends Controller
             'served_batch_ids.*' => 'integer',
             'male_caravan_ids' => 'nullable|array',
             'male_caravan_ids.*' => 'integer',
+            // The answers given so far: one may open another question.
+            ...PlaceDecisionRules::rules(),
         ]);
+        $decisions = PlaceDecisionRules::read($validated['place_decisions'] ?? []);
         $startDate = substr((string) $validated['start_date'], 0, 10);
         $place = $request->has('paddock_id') || $request->has('unregistered_place')
             ? ServicePlaceChoice::fromInput($validated['paddock_id'] ?? null, $validated['unregistered_place'] ?? false)
             : null;
 
         if (isset($validated['service_order_id'])) {
-            return response()->json($this->useCases->startReview->planned((int) $validated['service_order_id'], $this->activeCompanyId(), $startDate, $place));
+            return response()->json($this->useCases->startReview->planned(
+                (int) $validated['service_order_id'],
+                $this->activeCompanyId(),
+                $startDate,
+                $place,
+                $decisions,
+                isset($validated['male_caravan_ids']) ? array_map('intval', $validated['male_caravan_ids']) : null
+            ));
         }
 
         return response()->json(($this->useCases->startReview)(
@@ -110,7 +122,8 @@ class ServiceOrderIssuanceController extends Controller
             isset($validated['end_date']) ? substr((string) $validated['end_date'], 0, 10) : null,
             $place,
             array_map('intval', $validated['served_batch_ids'] ?? []),
-            array_map('intval', $validated['male_caravan_ids'] ?? [])
+            array_map('intval', $validated['male_caravan_ids'] ?? []),
+            placeDecisions: $decisions
         ));
     }
 
@@ -123,12 +136,7 @@ class ServiceOrderIssuanceController extends Controller
             'unregistered_place' => 'sometimes|boolean',
             'male_caravan_ids' => 'sometimes|array',
             'male_caravan_ids.*' => 'integer',
-            'place_decisions' => 'nullable|array',
-            'place_decisions.*.group' => 'required|string|max:40',
-            'place_decisions.*.action' => 'required|string|in:SET_ASIDE,ACCEPT,MOVE,INCLUDE,CHANGE_PLACE',
-            'place_decisions.*.destination_batch_id' => 'nullable|integer|min:1',
-            'place_decisions.*.destination_paddock_id' => 'nullable|integer|min:1',
-            'place_decisions.*.reason' => 'nullable|string|max:255',
+            ...PlaceDecisionRules::rules(),
         ]);
         $result = ($this->useCases->startPlanned)(
             $id,
@@ -139,7 +147,7 @@ class ServiceOrderIssuanceController extends Controller
                 ? ServicePlaceChoice::fromInput($validated['paddock_id'] ?? null, $validated['unregistered_place'] ?? false)
                 : null,
             array_key_exists('male_caravan_ids', $validated) ? array_map('intval', $validated['male_caravan_ids']) : null,
-            array_map(PlaceDecision::fromArray(...), $validated['place_decisions'] ?? [])
+            PlaceDecisionRules::read($validated['place_decisions'] ?? [])
         );
 
         return response()->json(['order' => new ServiceOrderResource($result['order']), 'warnings' => $result['warnings']]);

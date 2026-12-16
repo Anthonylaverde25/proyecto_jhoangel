@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\UseCases\Paddocks;
 
 use App\Application\Services\PaddockMoveReview;
+use App\Application\Services\ServiceEntryAnswers;
 use App\Core\Enums\PaddockStaySource;
 use App\Core\ValueObjects\PaddockMovePreview;
 use App\Core\ValueObjects\Place\PlaceDecision;
@@ -53,7 +54,7 @@ final class BringBatchesToPaddockUseCase
                 $moves = ($this->preview)($toPaddockId, $moving, $date, $companyId, $joinOrderId);
             }
 
-            ($this->moveGroup)($moves, $toPaddockId, $companyId, $userId, $source, $bullsGo, $settled['newcomer_ids'] ?? [], $joinOrderId, $bullIdsGoing);
+            ($this->moveGroup)($moves, $toPaddockId, $companyId, $userId, $source, $bullsGo, $settled !== null ? $settled['plan']->entries() : new ServiceEntryAnswers(), $joinOrderId, $bullIdsGoing);
 
             if ($settled !== null) {
                 $this->review->recordAccepted($settled['plan'], $settled['order_id'], $companyId, $userId);

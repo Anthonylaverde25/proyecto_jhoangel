@@ -6,6 +6,7 @@ namespace App\Application\Services;
 
 use App\Application\UseCases\Paddocks\MoveBatchToPaddockUseCase;
 use App\Core\Enums\PaddockStaySource;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceOrderIncidentType;
 use App\Core\Exceptions\BatchDoesNotTakeCategoryException;
 use App\Core\Exceptions\ServiceOrderDomainException;
@@ -16,6 +17,7 @@ use App\Core\Interfaces\IServiceOrderIncidentRepository;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Services\PaddockOccupancyPolicy;
+use App\Core\ValueObjects\Place\PlaceBatch;
 use App\Core\ValueObjects\Place\PlaceDecision;
 use App\Core\ValueObjects\Place\PlaceGroup;
 use App\Core\ValueObjects\Place\PlaceSnapshot;
@@ -41,22 +43,66 @@ final class ServicePlaceReview
         private readonly CaravanBatchRelocation $relocation,
         private readonly MoveBatchToPaddockUseCase $moveBatch,
         private readonly PlaceBatchReader $placeBatches,
+        private readonly JoinableServices $services,
     ) {
     }
 
     /**
+     * What stands where the bulls go out, the questions it opens and what each answer given so far
+     * leads to. An answer may open another question (the unfit females of a batch that enters, the
+     * bulls of the paddock another one is moved to), so every call reads the place again.
+     *
      * @param list<int> $servedBatchIds the first one is the batch the order starts from
      * @param list<int> $bullIds
-     * @param (\Closure(list<PlaceGroup>): list<PlaceGroup>)|null $shape narrows the groups to the ones a caller asks about
-     *        (a move reviews only the batches that meet the bulls)
-     * @return array{snapshot: PlaceSnapshot, groups: list<PlaceGroup>}
+     * @param list<PlaceDecision> $decisions the answers given so far
+     * @param PlaceEncounter|null $encounter a move: only the batches that meet the bulls are asked about
+     * @return array{snapshot: PlaceSnapshot, groups: list<PlaceGroup>, plan: ServicePlacePlan, missing: array<string, string>}
      */
-    public function read(array $servedBatchIds, ServicePlaceChoice $choice, string $date, int $companyId, array $bullIds, ?int $orderId = null, ?\Closure $shape = null): array
+    public function read(array $servedBatchIds, ServicePlaceChoice $choice, string $date, int $companyId, array $bullIds, array $decisions = [], ?int $orderId = null, ?PlaceEncounter $encounter = null): array
     {
-        $snapshot = $this->snapshot($servedBatchIds, $choice, $date, $companyId, $bullIds, $orderId);
-        $groups = $this->policy->review($snapshot);
+        $byGroup = [];
+        $included = [];
+        foreach ($decisions as $decision) {
+            $byGroup[$decision->group] = $decision;
+            if ($decision->action === PlaceGroup::INCLUDE && ($batchId = $decision->batchIn('batch')) !== null) {
+                $included[] = $batchId;
+            }
+        }
 
-        return ['snapshot' => $snapshot, 'groups' => $shape !== null ? $shape($groups) : $groups];
+        $snapshot = $this->snapshot($servedBatchIds, $choice, $date, $companyId, $bullIds, $orderId, $included, $encounter?->arrivingBatchIds ?? []);
+        $groups = $this->policy->review($snapshot);
+        if ($encounter !== null) {
+            $groups = array_values(array_filter(
+                $groups,
+                static fn (PlaceGroup $g): bool => $g->severity === PlaceGroup::DECIDE && in_array($g->batchId, $encounter->newcomerBatchIds, true)
+            ));
+        }
+        $groups = $this->withEntriesElsewhere($groups, $byGroup, $snapshot, $companyId);
+
+        // A batch that enters becomes one of the service's: its own unfit females are reviewed as such.
+        $entering = array_map(static fn (PlaceBatch $b): int => $b->id, array_filter($snapshot->batches, static fn (PlaceBatch $b): bool => $b->included));
+        $plan = new ServicePlacePlan(array_values(array_unique([...$servedBatchIds, ...$entering])), $snapshot->paddockId);
+
+        $missing = $this->policy->unresolved($groups, $decisions);
+        foreach ($groups as $group) {
+            $decision = $byGroup[$group->key] ?? null;
+            if ($decision === null || isset($missing[$group->key]) || $group->severity !== PlaceGroup::DECIDE) {
+                continue;
+            }
+            $problem = $group->kind === PlaceGroup::ENTRY_ELSEWHERE
+                ? $plan->enterElsewhere((int) $group->batchId, $decision->action === PlaceGroup::INCLUDE ? ServiceEntryKind::CHOSEN : ServiceEntryKind::UNPLANNED)
+                : match ($decision->action) {
+                    PlaceGroup::SET_ASIDE => $this->setAside($group, $decision, $plan, $snapshot, $companyId),
+                    PlaceGroup::MOVE => $this->move($group, $decision, $plan, $snapshot, $companyId),
+                    PlaceGroup::ACCEPT => $this->accept($group, $decision, $plan),
+                    default => null,
+                };
+            if ($problem !== null) {
+                $missing[$group->key] = $problem;
+            }
+        }
+
+        return ['snapshot' => $snapshot, 'groups' => $groups, 'plan' => $plan, 'missing' => $missing];
     }
 
     /**
@@ -66,54 +112,20 @@ final class ServicePlaceReview
      * @param list<int> $servedBatchIds
      * @param list<int> $bullIds
      * @param list<PlaceDecision> $decisions
-     * @param (\Closure(list<PlaceGroup>): list<PlaceGroup>)|null $shape as in read()
      *
      * @throws ServicePlaceException under place_decisions.{group key}
      */
-    public function settle(array $servedBatchIds, ServicePlaceChoice $choice, string $date, int $companyId, array $bullIds, array $decisions, ?int $orderId = null, ?\Closure $shape = null): ServicePlacePlan
+    public function settle(array $servedBatchIds, ServicePlaceChoice $choice, string $date, int $companyId, array $bullIds, array $decisions, ?int $orderId = null, ?PlaceEncounter $encounter = null): ServicePlacePlan
     {
-        $byGroup = [];
-        foreach ($decisions as $decision) {
-            $byGroup[$decision->group] = $decision;
-        }
-        // A batch included becomes a served batch: its own unfit females are reviewed as such.
-        $included = [];
-        foreach ($decisions as $decision) {
-            if ($decision->action === PlaceGroup::INCLUDE && preg_match('/^batch:(\d+)$/', $decision->group, $m) === 1) {
-                $included[] = (int) $m[1];
-            }
-        }
-        $served = array_values(array_unique([...$servedBatchIds, ...$included]));
-
-        $read = $this->read($served, $choice, $date, $companyId, $bullIds, $orderId, $shape);
-        $snapshot = $read['snapshot'];
-        $errors = $this->policy->unresolved($read['groups'], $decisions);
-
-        $plan = new ServicePlacePlan($served, $snapshot->paddockId);
-        foreach ($read['groups'] as $group) {
-            $decision = $byGroup[$group->key] ?? null;
-            if ($decision === null || isset($errors[$group->key]) || $group->severity !== PlaceGroup::DECIDE) {
-                continue;
-            }
-            $problem = match ($decision->action) {
-                PlaceGroup::SET_ASIDE => $this->setAside($group, $decision, $plan, $snapshot, $companyId),
-                PlaceGroup::MOVE => $this->move($group, $decision, $plan, $snapshot, $companyId),
-                PlaceGroup::ACCEPT => $this->accept($group, $decision, $plan),
-                default => null,
-            };
-            if ($problem !== null) {
-                $errors[$group->key] = $problem;
-            }
-        }
-
-        if ($errors !== []) {
+        $read = $this->read($servedBatchIds, $choice, $date, $companyId, $bullIds, $decisions, $orderId, $encounter);
+        if ($read['missing'] !== []) {
             throw ServicePlaceException::many(array_combine(
-                array_map(static fn (string $key): string => "place_decisions.{$key}", array_keys($errors)),
-                array_map(static fn (string $message): array => [$message], array_values($errors))
+                array_map(static fn (string $key): string => "place_decisions.{$key}", array_keys($read['missing'])),
+                array_map(static fn (string $message): array => [$message], array_values($read['missing']))
             ));
         }
 
-        return $plan;
+        return $read['plan'];
     }
 
     /**
@@ -137,12 +149,21 @@ final class ServicePlaceReview
             }
         }
         foreach ($plan->moves as $move) {
-            ($this->moveBatch)($move['batch_id'], $move['paddock_id'], $date, $companyId, $userId, $source);
+            ($this->moveBatch)(
+                $move['batch_id'],
+                $move['paddock_id'],
+                $date,
+                $companyId,
+                $userId,
+                $source,
+                answers: ServiceEntryAnswers::of($move['batch_id'], $move['entry'])
+            );
         }
     }
 
     /**
-     * Leaves a note on the order of every group left with the bulls on purpose.
+     * Leaves a note on the order of the unfit females of a chosen batch left with the bulls on
+     * purpose. A whole batch left without planning it needs none: the order says it by itself.
      */
     public function recordAccepted(ServicePlacePlan $plan, int $orderId, int $companyId, ?int $userId): void
     {
@@ -151,6 +172,9 @@ final class ServicePlaceReview
         $where = $paddock !== null ? " en {$paddock->name}" : '';
 
         foreach ($plan->accepted as $accepted) {
+            if (in_array($accepted['batch_id'], $plan->acceptedBatchIds, true)) {
+                continue;
+            }
             $tags = implode(', ', array_column($accepted['caravans'], 'tag'));
             $this->incidents->raise(
                 $companyId,
@@ -202,11 +226,15 @@ final class ServicePlaceReview
         if ($decision->destinationPaddockId === $place->paddockId) {
             return "{$group->batchName} ya está en {$place->placeName()}: elegí otro potrero.";
         }
-        if ($this->paddocks->findById($decision->destinationPaddockId, $companyId)?->isActive !== true) {
+        $paddock = $this->paddocks->findById($decision->destinationPaddockId, $companyId);
+        if ($paddock?->isActive !== true) {
             return 'El potrero elegido no existe o está archivado.';
         }
+        if (count($this->services->in($decision->destinationPaddockId, $companyId)) > 1) {
+            return "En {$paddock->name} hay más de un servicio junto: elegí otro potrero.";
+        }
 
-        $plan->moves[] = ['batch_id' => (int) $group->batchId, 'paddock_id' => $decision->destinationPaddockId];
+        $plan->moves[(int) $group->batchId] = ['batch_id' => (int) $group->batchId, 'paddock_id' => $decision->destinationPaddockId, 'entry' => null];
 
         return null;
     }
@@ -229,15 +257,60 @@ final class ServicePlaceReview
     }
 
     /**
+     * «Los muevo» to a paddock where another service runs: the batch leaves these bulls and meets
+     * those, so the same question is asked again for that paddock, right after its own.
+     *
+     * @param list<PlaceGroup> $groups
+     * @param array<string, PlaceDecision> $byGroup
+     * @return list<PlaceGroup>
+     */
+    private function withEntriesElsewhere(array $groups, array $byGroup, PlaceSnapshot $place, int $companyId): array
+    {
+        $result = [];
+        foreach ($groups as $group) {
+            $result[] = $group;
+            $decision = $byGroup[$group->key] ?? null;
+            if ($group->kind !== PlaceGroup::OTHER_BATCH
+                || $decision?->action !== PlaceGroup::MOVE
+                || $decision->destinationPaddockId === null
+                || $decision->destinationPaddockId === $place->paddockId) {
+                continue;
+            }
+            $services = array_values($this->services->in($decision->destinationPaddockId, $companyId));
+            if (count($services) !== 1) {
+                continue;
+            }
+            $paddock = $this->paddocks->findById($decision->destinationPaddockId, $companyId);
+            $result[] = new PlaceGroup(
+                "entry:{$group->batchId}",
+                PlaceGroup::ENTRY_ELSEWHERE,
+                PlaceGroup::DECIDE,
+                $group->batchId,
+                $group->batchName,
+                "En {$paddock?->name} están los toros de {$services[0]->getCode()}: {$group->batchName} va a quedar con ellos.",
+                $group->caravans,
+                array_values(array_diff($group->options, [PlaceGroup::MOVE])),
+                null,
+                $group->counts,
+                $group->note
+            );
+        }
+
+        return $result;
+    }
+
+    /**
      * @param list<int> $servedBatchIds
      * @param list<int> $bullIds
+     * @param list<int> $includedBatchIds other batches the user said enter the service
+     * @param list<int> $arrivingBatchIds batches that come to the place with a move
      */
-    private function snapshot(array $servedBatchIds, ServicePlaceChoice $choice, string $date, int $companyId, array $bullIds, ?int $orderId): PlaceSnapshot
+    private function snapshot(array $servedBatchIds, ServicePlaceChoice $choice, string $date, int $companyId, array $bullIds, ?int $orderId, array $includedBatchIds, array $arrivingBatchIds): PlaceSnapshot
     {
-        $paddockId = $this->paddockOf($choice, $servedBatchIds[0], $companyId);
+        $paddockId = $this->paddockOf($choice, $servedBatchIds[0] ?? null, $companyId);
         $paddock = $paddockId !== null ? $this->paddocks->findById($paddockId, $companyId) : null;
 
-        $batchIds = $servedBatchIds;
+        $batchIds = array_values(array_unique([...$servedBatchIds, ...$arrivingBatchIds]));
         if ($paddockId !== null) {
             foreach ($this->paddocks->batchesIn($paddockId, $companyId) as $occupant) {
                 // Batches served by another order stay in it (a juntada): this review does not ask about them.
@@ -256,12 +329,12 @@ final class ServicePlaceReview
             $otherOrderCode = $this->orders->findById($other, $companyId)?->getCode() ?? "#{$other}";
         }
 
-        $batches = $this->placeBatches->read($batchIds, $servedBatchIds, $companyId, $orderId);
+        $batches = $this->placeBatches->read($batchIds, $servedBatchIds, $companyId, $orderId, $includedBatchIds, $arrivingBatchIds);
 
         return new PlaceSnapshot($paddockId, $paddock?->name, $otherOrderCode, $date, $batches, array_values(array_map('intval', $bullIds)));
     }
 
-    private function paddockOf(ServicePlaceChoice $choice, int $mainBatchId, int $companyId): ?int
+    private function paddockOf(ServicePlaceChoice $choice, ?int $mainBatchId, int $companyId): ?int
     {
         if ($choice->unregistered) {
             return null;
@@ -274,6 +347,6 @@ final class ServicePlaceReview
             return $choice->paddockId;
         }
 
-        return $this->paddocks->openStayOf($mainBatchId, $companyId)?->paddockId;
+        return $mainBatchId === null ? null : $this->paddocks->openStayOf($mainBatchId, $companyId)?->paddockId;
     }
 }

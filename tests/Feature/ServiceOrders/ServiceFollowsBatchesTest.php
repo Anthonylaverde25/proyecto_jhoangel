@@ -79,7 +79,7 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         $this->assertSame(3, ServiceOrderFemale::where('service_order_id', $orderId)->where('exit_reason', 'LEFT_PADDOCK')->count());
 
         // The last served batch leaves: the bulls go with it.
-        $this->moveTo($this->cows, $this->north)->assertOk();
+        $this->moveTo($this->cows, $this->north, [$this->heifers])->assertOk();
         $this->assertSame($this->north->id, (int) $this->openLocation($orderId)->paddock_id);
         // The heifers are in the paddock the bulls arrived to: they are served again from that day.
         $this->assertTrue(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $this->heifers->id)->whereNull('served_until')->where('joined_after_start', true)->exists());
@@ -104,7 +104,7 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         $this->stay($late, $this->north);
         $cow = $this->female('L-001', $late);
 
-        $this->moveTo($late, $this->south)->assertOk();
+        $this->moveTo($late, $this->south, [$late])->assertOk();
 
         $row = ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $late->id)->sole();
         $this->assertTrue((bool) $row->joined_after_start);
@@ -200,7 +200,7 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         $this->apiAs('POST', "/batches/{$late->id}/paddock-move", ['paddock_id' => $this->north->id, 'date' => self::LATER])
             ->assertStatus(422)->assertJsonValidationErrors('join_order_id');
 
-        $this->apiAs('POST', "/batches/{$late->id}/paddock-move", ['paddock_id' => $this->north->id, 'date' => self::LATER, 'join_order_id' => $otherId])
+        $this->apiAs('POST', "/batches/{$late->id}/paddock-move", ['paddock_id' => $this->north->id, 'date' => self::LATER, 'join_order_id' => $otherId, 'place_decisions' => $this->entering([$late])])
             ->assertOk();
         $this->assertTrue(ServiceOrderBatch::where('service_order_id', $otherId)->where('batch_id', $late->id)->whereNull('served_until')->exists());
         $this->assertFalse(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $late->id)->exists());
@@ -210,7 +210,7 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
     {
         $orderId = $this->startOnBoth();
 
-        $batchId = (int) $this->createIn($this->south)->assertCreated()->assertJsonPath('current_paddock.name', 'Potrero Sur')->json('id');
+        $batchId = (int) $this->createIn($this->south, ['place_decisions' => [['group' => 'batch:new', 'action' => 'INCLUDE']]])->assertCreated()->assertJsonPath('current_paddock.name', 'Potrero Sur')->json('id');
 
         $this->assertTrue(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $batchId)->whereNull('served_until')->exists());
         $this->assertSame(0, \App\Models\ServiceOrderIncident::where('service_order_id', $orderId)->count(), 'An empty batch exposes nobody: nothing to report.');
@@ -228,7 +228,7 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         $this->createIn($this->north)->assertStatus(422)->assertJsonValidationErrors('join_order_id');
         $this->assertSame($before, Batch::count(), 'Without an answer the batch is not created either.');
 
-        $batchId = (int) $this->createIn($this->north, ['join_order_id' => $otherId])->assertCreated()->json('id');
+        $batchId = (int) $this->createIn($this->north, ['join_order_id' => $otherId, 'place_decisions' => [['group' => 'batch:new', 'action' => 'INCLUDE']]])->assertCreated()->json('id');
         $this->assertTrue(ServiceOrderBatch::where('service_order_id', $otherId)->where('batch_id', $batchId)->exists());
         $this->assertFalse(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $batchId)->exists());
     }
@@ -240,7 +240,7 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         $this->female('L-001', $late);
         $this->female('L-002', $later);
 
-        $this->bring($this->south, [$late, $later], self::MOVE)->assertOk()->assertJsonCount(2, 'moves');
+        $this->bring($this->south, [$late, $later], self::MOVE, ['place_decisions' => $this->entering([$late, $later])])->assertOk()->assertJsonCount(2, 'moves');
 
         $this->assertSame(2, ServiceOrderBatch::where('service_order_id', $orderId)->whereIn('batch_id', [$late->id, $later->id])->where('joined_after_start', true)->whereNull('served_until')->count());
         $this->assertSame(8, ServiceOrderFemale::where('service_order_id', $orderId)->whereNull('exposed_until')->count());
@@ -255,7 +255,7 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         $this->bring($this->north, [$late], self::LATER)->assertStatus(422)->assertJsonValidationErrors('join_order_id');
         $this->assertFalse(BatchPaddockStay::where('batch_id', $late->id)->exists());
 
-        $this->bring($this->north, [$late], self::LATER, ['join_order_id' => $otherId])->assertOk();
+        $this->bring($this->north, [$late], self::LATER, ['join_order_id' => $otherId, 'place_decisions' => $this->entering([$late])])->assertOk();
         $this->assertTrue(ServiceOrderBatch::where('service_order_id', $otherId)->where('batch_id', $late->id)->whereNull('served_until')->exists());
         $this->assertFalse(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $late->id)->exists());
     }
@@ -443,9 +443,19 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         ])->assertStatus(201)->json('id');
     }
 
-    private function moveTo(Batch $batch, Paddock $paddock)
+    /** @param list<Batch> $entering batches the user says enter the service */
+    private function moveTo(Batch $batch, Paddock $paddock, array $entering = [])
     {
-        return $this->apiAs('POST', "/batches/{$batch->id}/paddock-move", ['paddock_id' => $paddock->id, 'date' => self::MOVE]);
+        return $this->apiAs('POST', "/batches/{$batch->id}/paddock-move", ['paddock_id' => $paddock->id, 'date' => self::MOVE, 'place_decisions' => $this->entering($entering)]);
+    }
+
+    /**
+     * @param list<Batch> $batches
+     * @return list<array<string, mixed>>
+     */
+    private function entering(array $batches): array
+    {
+        return array_map(static fn (Batch $b): array => ['group' => "batch:{$b->id}", 'action' => 'INCLUDE'], $batches);
     }
 
     private function openLocation(int $orderId): ?ServiceOrderLocation

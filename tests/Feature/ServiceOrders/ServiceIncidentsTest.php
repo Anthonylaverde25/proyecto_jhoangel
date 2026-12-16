@@ -54,7 +54,7 @@ class ServiceIncidentsTest extends VeterinaryTestCase
         }
     }
 
-    public function test_a_batch_that_joins_the_bulls_is_reported_and_its_unfit_females_are_set_aside(): void
+    public function test_a_batch_moved_where_other_bulls_are_takes_its_unfit_females_with_it_and_they_can_be_set_aside(): void
     {
         $orderId = $this->startOnCows();
         $late = $this->batch('Vientres 3');
@@ -63,10 +63,23 @@ class ServiceIncidentsTest extends VeterinaryTestCase
         $immature = $this->female('Q-031', $late);
         $immature->update(['is_breeding_eligible' => false, 'breeding_exclusion_reason' => 'IMMATURE']);
 
-        $this->moveTo($late, $this->south)->assertOk();
+        // Another service goes out where Vientres 3 is, and the user moves it to the south, where these
+        // bulls are: it enters this service, with an unfit female nobody asked about.
+        BatchPaddockStay::where('batch_id', $this->empties->id)->delete();
+        $other = $this->batch('Vientres 4');
+        $this->stay($other, $this->north);
+        $this->female('M-001', $other);
+        $this->apiAs('POST', "/batches/{$other->id}/start-service", [
+            'male_caravan_ids' => [$this->bull('ANTHONY-TORO-TEST-005')->id],
+            'planned_start_date' => self::MOVE,
+            'service_type' => 'single',
+            'place_decisions' => [
+                ['group' => "batch:{$late->id}", 'action' => 'MOVE', 'destination_paddock_id' => $this->south->id],
+                ['group' => "entry:{$late->id}", 'action' => 'INCLUDE'],
+            ],
+        ])->assertStatus(201);
 
-        $joined = ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'BATCH_JOINED_SERVICE')->sole();
-        $this->assertSame('Vientres 3 se sumó al servicio ' . $this->code($orderId) . ' el 07/12/2026 sin estar planificado.', $joined->detail);
+        $this->assertSame(0, ServiceOrderIncident::where('type', 'BATCH_JOINED_SERVICE')->count());
         $unfit = ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'UNFIT_JOINED_SERVICE')->sole();
         $this->assertSame([$immature->id], $unfit->metadata['caravan_ids']);
         // It already happened: she is exposed until someone sets her aside.
@@ -268,17 +281,15 @@ class ServiceIncidentsTest extends VeterinaryTestCase
         $this->assertSame($orderId, (int) $joins['order_id']);
         $this->assertSame('CANCEL', $joins['planned_orders'][0]['action']);
         $this->assertSame([$plannedBull->id], array_column($joins['planned_orders'][0]['bulls'], 'id'));
-        $this->assertStringContainsString('se suma a ese servicio', implode(' ', $preview->json('warnings') ?? $preview->json('data.warnings')));
+        $this->assertStringContainsString('Ahí están los toros de', implode(' ', $preview->json('warnings') ?? $preview->json('data.warnings')));
 
-        $this->moveTo($second, $this->south)->assertOk();
+        $this->moveTo($second, $this->south, [$second])->assertOk();
 
         $this->assertSame('CANCELLED', ServiceOrder::whereKey($plannedId)->value('status'));
         $active = ServiceOrderMale::where('service_order_id', $orderId)->where('status', 'ACTIVE')->pluck('male_caravan_id')->map(fn ($id) => (int) $id)->all();
         $this->assertContains($plannedBull->id, $active);
         $this->assertSame(self::MOVE, substr((string) ServiceOrderMale::where('service_order_id', $orderId)->where('male_caravan_id', $plannedBull->id)->value('joined_at'), 0, 10));
         $this->assertSame($this->torada->id, (int) $plannedBull->fresh()->batch_id);
-        $joined = ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'BATCH_JOINED_SERVICE')->sole();
-        $this->assertStringContainsString("La planificada {$this->code($plannedId)} se canceló", $joined->detail);
     }
 
     public function test_a_planned_service_with_other_batches_only_loses_the_batch_that_joined(): void
@@ -293,7 +304,7 @@ class ServiceIncidentsTest extends VeterinaryTestCase
         $plannedBull = $this->bull('ANTHONY-TORO-TEST-005');
         $plannedId = $this->plan($second, $plannedBull, [$third]);
 
-        $this->moveTo($second, $this->south)->assertOk();
+        $this->moveTo($second, $this->south, [$second])->assertOk();
 
         $this->assertSame('PLANNED', ServiceOrder::whereKey($plannedId)->value('status'));
         $this->assertSame([$third->id], ServiceOrderBatch::where('service_order_id', $plannedId)->pluck('batch_id')->map(fn ($id) => (int) $id)->all());
@@ -341,13 +352,17 @@ class ServiceIncidentsTest extends VeterinaryTestCase
         $late = $this->batch('Vientres 3');
         $this->stay($late, $this->north);
         $this->female('L-001', $late);
-        $this->moveTo($late, $this->south)->assertOk();
+        $this->moveTo($late, $this->south, [$late])->assertOk();
+        ServiceOrderIncident::create([
+            'company_id' => $this->company->id, 'service_order_id' => $orderId, 'type' => 'SERVICES_JOINED',
+            'detail' => 'x', 'metadata' => [], 'status' => 'OPEN',
+        ]);
 
         $place = $this->apiAs('GET', "/service-orders/{$orderId}/place")->assertOk();
         $place->assertJsonPath('locations.0.place', 'Potrero Sur')
             ->assertJsonPath('locations.0.entered_on', self::START)
             ->assertJsonPath('locations.0.left_on', null);
-        $joined = collect($place->json('incidents'))->firstWhere('type', 'BATCH_JOINED_SERVICE');
+        $joined = collect($place->json('incidents'))->firstWhere('type', 'SERVICES_JOINED');
         $this->assertSame(['VIEW_ORDER'], $joined['actions']);
 
         // The bull stays in its Torada, marked with the order and where it serves (P19).
@@ -373,9 +388,14 @@ class ServiceIncidentsTest extends VeterinaryTestCase
         return $this->apiAs('POST', "/service-orders/{$orderId}/incidents/{$incidentId}/set-aside", ['destination_batch_id' => $to->id, 'date' => '2026-12-08']);
     }
 
-    private function moveTo(Batch $batch, Paddock $paddock)
+    /** @param list<Batch> $entering batches the user says enter the service */
+    private function moveTo(Batch $batch, Paddock $paddock, array $entering = [])
     {
-        return $this->apiAs('POST', "/batches/{$batch->id}/paddock-move", ['paddock_id' => $paddock->id, 'date' => self::MOVE]);
+        return $this->apiAs('POST', "/batches/{$batch->id}/paddock-move", [
+            'paddock_id' => $paddock->id,
+            'date' => self::MOVE,
+            'place_decisions' => array_map(static fn (Batch $b): array => ['group' => "batch:{$b->id}", 'action' => 'INCLUDE'], $entering),
+        ]);
     }
 
     private function code(int $orderId): string

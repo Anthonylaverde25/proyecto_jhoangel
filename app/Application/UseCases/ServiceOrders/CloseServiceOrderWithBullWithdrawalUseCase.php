@@ -7,10 +7,13 @@ namespace App\Application\UseCases\ServiceOrders;
 use App\Application\DTOs\ServiceOrders\CloseServiceOrderDTO;
 use App\Application\Services\OrderCompletionResolver;
 use App\Application\Services\ServiceBullWithdrawal;
+use App\Application\Services\PaddockMoveReview;
+use App\Application\Services\ServiceEntryAnswers;
 use App\Application\Services\ServiceJoining;
 use App\Application\UseCases\Paddocks\MoveBatchToPaddockUseCase;
 use App\Core\Enums\FemalesAfterService;
 use App\Core\Entities\ServiceOrderEntity;
+use App\Core\Enums\PaddockStaySource;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\ServiceOrderDomainException;
@@ -36,7 +39,8 @@ final class CloseServiceOrderWithBullWithdrawalUseCase
         private readonly OrderCompletionResolver $completionResolver,
         private readonly ServiceJoining $joining,
         private readonly MoveBatchToPaddockUseCase $moveBatch,
-        private readonly IPaddockRepository $paddocks
+        private readonly IPaddockRepository $paddocks,
+        private readonly PaddockMoveReview $moveReview
     ) {
     }
 
@@ -92,10 +96,25 @@ final class CloseServiceOrderWithBullWithdrawalUseCase
 
             $reopened = $this->serviceOrderRepository->reopenProvisionalEmpties((int) $order->getId());
 
-            // Out of service, its batches move like any batch (into a service there, they join it).
+            // Out of service, its batches move like any batch: where other bulls are, the user says how they stay with them.
             if ($juntada['requires_choice'] && $dto->femalesAfterService === FemalesAfterService::MOVE_OUT) {
-                foreach ($juntada['batches'] as $batch) {
-                    ($this->moveBatch)($batch['id'], $toPaddock['id'], $dto->withdrawalDate, $dto->companyId, $dto->userId);
+                $movingOut = array_map(static fn (array $batch): int => $batch['id'], $juntada['batches']);
+                $settled = $this->moveReview->settle($movingOut, $toPaddock['id'], $dto->withdrawalDate, $dto->companyId, false, $dto->placeDecisions);
+                if ($settled !== null) {
+                    $this->moveReview->carryOut($settled['plan'], $dto->withdrawalDate, $dto->companyId, $dto->userId, PaddockStaySource::MANUAL);
+                }
+                foreach ($movingOut as $batchId) {
+                    ($this->moveBatch)(
+                        $batchId,
+                        $toPaddock['id'],
+                        $dto->withdrawalDate,
+                        $dto->companyId,
+                        $dto->userId,
+                        answers: $settled !== null ? $settled['plan']->entries() : new ServiceEntryAnswers()
+                    );
+                }
+                if ($settled !== null) {
+                    $this->moveReview->recordAccepted($settled['plan'], $settled['order_id'], $dto->companyId, $dto->userId);
                 }
             }
             $this->joining->settleEnd((int) $order->getId(), $juntada, $dto->withdrawalDate, $dto->femalesAfterService, $toPaddock['name'] ?? null, $dto->companyId, $dto->userId);

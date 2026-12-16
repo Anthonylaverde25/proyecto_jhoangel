@@ -6,11 +6,13 @@ namespace App\Application\Services;
 
 use App\Core\Enums\PaddockStaySource;
 use App\Core\Enums\ServiceExposureExitReason;
-use App\Core\Enums\ServiceOrderStatus;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceOrderIncidentType;
+use App\Core\Exceptions\ServicePlaceException;
 use App\Core\Interfaces\IPaddockRepository;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
 use App\Core\Services\PaddockOccupancyPolicy;
+use App\Core\ValueObjects\Place\PlaceBatch;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 
@@ -48,25 +50,23 @@ final class ServiceOrderPaddockFollower
      *
      * @param list<int> $movedBatchIds
      * @param bool|null $bullsGo null: the bulls go when every served batch of their order moved
-     * @param list<int> $reviewedBatchIds batches the user already answered for in the move's place review:
-     *        they join without the «se sumó sin estar planificado» novedad
+     * @param ServiceEntryAnswers $answers what the user said of each batch that meets the bulls
      *
      * @param int|null $joinOrderId with several orders' bulls in the paddock, the one a batch without bulls joins
      * @param list<int>|null $bullIdsGoing two services splitting up: the bulls that go with the batches (null: each keeps its own)
      */
-    public function afterMove(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo = null, array $reviewedBatchIds = [], ?int $joinOrderId = null, ?array $bullIdsGoing = null): void
+    public function afterMove(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo = null, ServiceEntryAnswers $answers = new ServiceEntryAnswers(), ?int $joinOrderId = null, ?array $bullIdsGoing = null): void
     {
-        $this->follow($movedBatchIds, $toPaddockId, $date, $companyId, $userId, $source, $bullsGo, $reviewedBatchIds, $joinOrderId, $bullIdsGoing);
+        $this->follow($movedBatchIds, $toPaddockId, $date, $companyId, $userId, $source, $bullsGo, $answers, $joinOrderId, $bullIdsGoing);
         // Females left with another order's bulls part from them when either side moves.
         $this->joining->releaseStranded($date, $companyId, $userId);
     }
 
     /**
      * @param list<int> $movedBatchIds
-     * @param list<int> $reviewedBatchIds
      * @param list<int>|null $bullIdsGoing
      */
-    private function follow(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo, array $reviewedBatchIds, ?int $joinOrderId, ?array $bullIdsGoing): void
+    private function follow(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo, ServiceEntryAnswers $answers, ?int $joinOrderId, ?array $bullIdsGoing): void
     {
         $followed = [];
         foreach ($this->ordersServing($movedBatchIds, $companyId) as $orderId) {
@@ -99,7 +99,7 @@ final class ServiceOrderPaddockFollower
         }
         $candidates = array_values(array_unique($candidates));
         foreach ($candidates as $batchId) {
-            $this->join($orderHere, $batchId, $candidates, $date, $companyId, $userId, in_array($batchId, $reviewedBatchIds, true));
+            $this->join($orderHere, $batchId, $candidates, $date, $companyId, $userId, $answers);
         }
     }
 
@@ -151,8 +151,16 @@ final class ServiceOrderPaddockFollower
         $this->orders->closeExposuresOfBatch($orderId, $batchId, $date, ServiceExposureExitReason::LEFT_PADDOCK);
     }
 
-    /** @param list<int> $joining every batch that may join the order in this operation */
-    private function join(int $orderId, int $batchId, array $joining, string $date, int $companyId, ?int $userId, bool $reviewed = false): void
+    /**
+     * A batch that meets the bulls: the order keeps it as chosen or as left with them without
+     * planning it, whichever the user said. Nobody else decides it, so without an answer the whole
+     * move is refused.
+     *
+     * @param list<int> $joining every batch that may join the order in this operation
+     *
+     * @throws ServicePlaceException under place_decisions.batch:{id}
+     */
+    private function join(int $orderId, int $batchId, array $joining, string $date, int $companyId, ?int $userId, ServiceEntryAnswers $answers): void
     {
         // Already served (by this order or another one): nothing joins twice (P13 is 2.6).
         if ($this->places->runningOrderServing($batchId, $companyId) !== null) {
@@ -160,55 +168,45 @@ final class ServiceOrderPaddockFollower
         }
 
         $order = $this->orders->findById($orderId, $companyId);
-        if ($order === null
-            || $order->getStatus() !== ServiceOrderStatus::APPROVED
-            || $order->isControlledService()
-            // An AI order picks its females one by one: a newcomer is not inseminated by being there (IA2).
-            || $order->isInsemination()) {
+        if ($order === null || !JoinableServices::takesBatches($order)) {
             return;
         }
 
-        $this->places->serveBatch($orderId, $companyId, $batchId, $date, true);
-        $femaleIds = $this->places->femaleIdsInBatch($batchId, $companyId);
-        foreach ($femaleIds as $femaleId) {
-            $this->synchronizer->onMovement($femaleId, null, $batchId, $date, 'TRANSFER');
+        $batch = $this->placeBatches->read([$batchId], [$batchId], $companyId, $orderId)[0];
+        $exposable = $this->policy->exposableFemales($batch);
+        if ($exposable === [] && !$batch->waitsForFemales()) {
+            return; // steers, or every female pregnant: the bulls have nobody to serve there
         }
 
-        // H1: a planned service of the batch gives way to the one it joined.
-        $batchName = $this->paddocks->findBatch($batchId, $companyId)?->name ?? "#{$batchId}";
-        $plans = $this->plannedOrders->absorb($batchId, $batchName, $order, $joining, $date, $companyId, $userId);
+        $kind = $answers->kindOf($batchId) ?? throw ServicePlaceException::on(
+            "place_decisions.batch:{$batchId}",
+            "Ahí están los toros de {$order->getCode()}: elegí si {$batch->name} entra al servicio o queda con ellos sin planificar."
+        );
 
-        // Answered in the move's place review: only a planned order that gave way is still told (H1).
-        if ($femaleIds !== [] && (!$reviewed || $plans !== [])) {
-            $this->reportJoined($order->getCode(), $orderId, $batchId, $date, $companyId, $userId, $plans, $reviewed);
+        $this->places->serveBatch($orderId, $companyId, $batchId, $date, true, $kind);
+        $unfit = array_column($this->policy->unfitFemales($batch), 'id');
+        foreach (array_column($exposable, 'id') as $femaleId) {
+            $this->synchronizer->onMovement($femaleId, null, $batchId, $date, 'TRANSFER', in_array($femaleId, $unfit, true) ? ServiceEntryKind::UNPLANNED : $kind);
+        }
+
+        // Only a batch that enters the service gives its own planned one up (H1).
+        if ($kind === ServiceEntryKind::CHOSEN) {
+            $this->plannedOrders->absorb($batchId, $batch->name, $order, $joining, $date, $companyId, $userId);
+            $this->reportUnfit($batch, $order->getCode(), $orderId, $date, $companyId, $userId, $answers);
         }
     }
 
     /**
-     * P6: the batch joined without being planned. P12 after the start: if it brought females that
-     * should not be with the bulls, they stay exposed (it already happened) and are reported to be
-     * set aside.
+     * P12 after the start: unfit females nobody was asked about came with a batch that entered the
+     * service. They are exposed (it already happened) and reported to be set aside.
      */
-    /** @param list<array<string, mixed>> $plans the planned orders of the batch that gave way (H1) */
-    private function reportJoined(string $code, int $orderId, int $batchId, string $date, int $companyId, ?int $userId, array $plans = [], bool $reviewed = false): void
+    private function reportUnfit(PlaceBatch $batch, string $code, int $orderId, string $date, int $companyId, ?int $userId, ServiceEntryAnswers $answers): void
     {
-        $batch = $this->placeBatches->read([$batchId], [$batchId], $companyId, $orderId)[0];
-        $day = date('d/m/Y', (int) strtotime($date));
-
-        $this->incidents->raise(
-            $companyId,
-            $orderId,
-            null,
-            ServiceOrderIncidentType::BATCH_JOINED_SERVICE,
-            "{$batch->name} se sumó al servicio {$code} el {$day}" . ($plans === [] ? ' sin estar planificado.' : '. ' . PlannedOrderAbsorber::describe($plans, $batch->name)),
-            ['batch_id' => $batchId, 'date' => $date],
-            $userId
-        );
-
-        $unfit = $reviewed ? [] : $this->policy->unfitFemales($batch);
+        $unfit = array_values(array_filter($this->policy->unfitFemales($batch), static fn (array $f): bool => !$answers->accepts($f['id'])));
         if ($unfit === []) {
             return;
         }
+        $day = date('d/m/Y', (int) strtotime($date));
         $tags = implode(', ', array_map(static fn (array $f): string => "{$f['tag']} ({$f['reason']})", $unfit));
         $this->incidents->raise(
             $companyId,
@@ -216,7 +214,7 @@ final class ServiceOrderPaddockFollower
             null,
             ServiceOrderIncidentType::UNFIT_JOINED_SERVICE,
             "Con {$batch->name} llegaron al servicio {$code} el {$day} hembras que no deberían estar con los toros: {$tags}.",
-            ['batch_id' => $batchId, 'date' => $date, 'caravan_ids' => array_column($unfit, 'id'), 'caravans' => $unfit],
+            ['batch_id' => $batch->id, 'date' => $date, 'caravan_ids' => array_column($unfit, 'id'), 'caravans' => $unfit],
             $userId
         );
     }

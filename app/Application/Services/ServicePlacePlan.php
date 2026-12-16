@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Application\Services;
 
+use App\Core\Enums\ServiceEntryKind;
+
 /**
  * What the place review settled for a start: the batches served (with the ones included), where the
  * unfit females go, which batches move out and what was left with the bulls on purpose.
@@ -13,7 +15,7 @@ final class ServicePlacePlan
     /** @var array<string, array{caravan_ids: list<int>, batch_id: int}> group key => females set aside */
     public array $setAside = [];
 
-    /** @var list<array{batch_id: int, paddock_id: int}> */
+    /** @var array<int, array{batch_id: int, paddock_id: int, entry: ?ServiceEntryKind}> by batch; entry: how it stands with the bulls of that paddock */
     public array $moves = [];
 
     /** @var list<array{group: string, batch_id: ?int, caravans: list<array{id: int, tag: string}>, reason: ?string}> */
@@ -29,6 +31,25 @@ final class ServicePlacePlan
         public readonly array $servedBatchIds,
         public readonly ?int $paddockId,
     ) {
+    }
+
+    /** How a batch moved out stands with the bulls of the paddock it goes to. */
+    public function enterElsewhere(int $batchId, ServiceEntryKind $kind): ?string
+    {
+        if (isset($this->moves[$batchId])) {
+            $this->moves[$batchId]['entry'] = $kind;
+        }
+
+        return null;
+    }
+
+    /** What was answered for each batch that meets the bulls in this place. */
+    public function entries(): ServiceEntryAnswers
+    {
+        return new ServiceEntryAnswers(
+            array_fill_keys($this->servedBatchIds, ServiceEntryKind::CHOSEN) + array_fill_keys($this->acceptedBatchIds, ServiceEntryKind::UNPLANNED),
+            $this->acceptedFemaleIds()
+        );
     }
 
     /** @return list<int> females left with the bulls on purpose, exposed though not the service's own */

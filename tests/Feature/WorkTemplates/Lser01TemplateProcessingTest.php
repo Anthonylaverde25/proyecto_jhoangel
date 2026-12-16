@@ -201,12 +201,7 @@ class Lser01TemplateProcessingTest extends VeterinaryTestCase
         $this->cow('LSER-V-50', $this->cows);
         $this->cow('LSER-O-50', $this->outsider);
         $orderId = $this->plan(['ANTHONY-TORO-TEST-005'], withHeifers: false);
-        // Another batch started its service elsewhere and then came into Potrero Sur.
-        $this->apiAs('POST', "/batches/{$this->outsider->id}/start-service", [
-            'male_caravan_ids' => [$this->caravan('ANTHONY-TORO-TEST-006')->id],
-            'planned_start_date' => now()->toDateString(),
-            'service_type' => 'single',
-        ])->assertStatus(201);
+        // Another batch with empty females came into Potrero Sur after the sheet was printed.
         BatchPaddockStay::create(['company_id' => $this->company->id, 'batch_id' => $this->outsider->id, 'paddock_id' => Paddock::where('name', 'Potrero Sur')->value('id'), 'entered_on' => '2026-11-01', 'source' => 'MANUAL']);
 
         $response = $this->submit($orderId, ['ANTHONY-TORO-TEST-005'], [['LSER-V-50', $this->cows->id]]);
@@ -234,6 +229,10 @@ class Lser01TemplateProcessingTest extends VeterinaryTestCase
     /** @param list<string> $bullTags */
     private function plan(array $bullTags, bool $withHeifers = true): int
     {
+        if (!$withHeifers) {
+            // Out of the paddock too: standing there, the start would ask what to do with it.
+            BatchPaddockStay::where('batch_id', $this->heifers->id)->delete();
+        }
         $response = $this->apiAs('POST', '/service-orders/issue', [
             'service_method' => 'NATURAL',
             'start_date' => now()->addDays(10)->toDateString(),

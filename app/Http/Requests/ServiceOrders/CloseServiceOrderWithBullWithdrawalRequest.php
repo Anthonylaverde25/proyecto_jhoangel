@@ -31,6 +31,8 @@ class CloseServiceOrderWithBullWithdrawalRequest extends FormRequest
             'bull_destinations.*.destination_batch_id' => 'required_with:bull_destinations|integer|exists:batches,id',
             'females_after_service'                    => ['nullable', Rule::enum(FemalesAfterService::class)],
             'females_paddock_id'                       => ['nullable', 'integer', 'min:1'],
+            // Their new paddock may have the bulls of another service.
+            ...PlaceDecisionRules::rules(),
         ];
     }
 
@@ -57,7 +59,8 @@ class CloseServiceOrderWithBullWithdrawalRequest extends FormRequest
             observations: $validated['observations'] ?? null,
             completedByEmployeeId: isset($validated['completed_by_employee_id']) ? (int) $validated['completed_by_employee_id'] : null,
             femalesAfterService: isset($validated['females_after_service']) ? FemalesAfterService::from((string) $validated['females_after_service']) : null,
-            femalesPaddockId: isset($validated['females_paddock_id']) ? (int) $validated['females_paddock_id'] : null
+            femalesPaddockId: isset($validated['females_paddock_id']) ? (int) $validated['females_paddock_id'] : null,
+            placeDecisions: PlaceDecisionRules::read($validated['place_decisions'] ?? [])
         );
     }
 }

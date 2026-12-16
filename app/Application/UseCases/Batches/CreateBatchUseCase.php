@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Application\UseCases\Batches;
 
 use App\Application\DTOs\CreateBatchDTO;
-use App\Application\UseCases\Paddocks\MoveBatchToPaddockUseCase;
+use App\Application\UseCases\Paddocks\MoveBatchWithPlaceReviewUseCase;
 use App\Core\Enums\PaddockStaySource;
+use App\Core\Exceptions\ServicePlaceException;
 use App\Core\Interfaces\ICompanyContext;
+use App\Core\ValueObjects\Place\PlaceDecision;
 use Illuminate\Support\Facades\DB;
 use App\Core\Entities\BatchEntity;
 use App\Core\Interfaces\IBatchRepository;
@@ -15,11 +17,13 @@ use App\Core\ValueObjects\TerminalBatchTypes;
 
 final class CreateBatchUseCase
 {
+    private const NEW_BATCH = 'batch:new';
+
     public function __construct(
         private readonly IBatchRepository $repository,
         private readonly \App\Core\Interfaces\IActivityRepository $activityRepository,
         private readonly \App\Core\Interfaces\IBatchTypeRepository $batchTypeRepository,
-        private readonly MoveBatchToPaddockUseCase $moveToPaddock,
+        private readonly MoveBatchWithPlaceReviewUseCase $moveToPaddock,
         private readonly ICompanyContext $companyContext,
     ) {
     }
@@ -31,21 +35,40 @@ final class CreateBatchUseCase
             $batch = $this->create($dto);
 
             if ($dto->paddockId !== null) {
-                ($this->moveToPaddock)(
-                    (int) $batch->getId(),
-                    $dto->paddockId,
-                    $dto->paddockDate ?? now()->toDateString(),
-                    (int) $this->companyContext->getCompanyId(),
-                    $dto->userId,
-                    PaddockStaySource::BATCH_CREATED,
-                    joinOrderId: $dto->joinOrderId,
-                );
+                $this->place((int) $batch->getId(), $dto);
 
                 return $this->repository->findById((int) $batch->getId()) ?? $batch;
             }
 
             return $batch;
         });
+    }
+
+    /**
+     * The screen answers for a batch that has no id yet («batch:new»): the answer is read as its own,
+     * and what is missing goes back under the name the screen knows.
+     */
+    private function place(int $batchId, CreateBatchDTO $dto): void
+    {
+        try {
+            ($this->moveToPaddock)(
+                $batchId,
+                (int) $dto->paddockId,
+                $dto->paddockDate ?? now()->toDateString(),
+                (int) $this->companyContext->getCompanyId(),
+                $dto->userId,
+                PaddockStaySource::BATCH_CREATED,
+                null,
+                array_map(static fn (PlaceDecision $d): PlaceDecision => $d->group === self::NEW_BATCH ? new PlaceDecision("batch:{$batchId}", $d->action) : $d, $dto->placeDecisions),
+                $dto->joinOrderId,
+            );
+        } catch (ServicePlaceException $e) {
+            $errors = [];
+            foreach ($e->getErrors() as $field => $messages) {
+                $errors[str_replace("batch:{$batchId}", self::NEW_BATCH, $field)] = $messages;
+            }
+            throw ServicePlaceException::many($errors);
+        }
     }
 
     private function create(CreateBatchDTO $dto): BatchEntity

@@ -6,6 +6,7 @@ namespace App\Http\Requests\Batches;
 
 use App\Http\Requests\Concerns\ValidatesBatchClassification;
 use Illuminate\Contracts\Validation\Validator;
+use App\Http\Requests\ServiceOrders\PlaceDecisionRules;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -42,6 +43,8 @@ class CreateBatchRequest extends FormRequest
             'paddock_date'  => 'nullable|date_format:Y-m-d',
             // Several services in that paddock (a juntada): the one the batch joins.
             'join_order_id' => 'nullable|integer',
+            // The paddock has bulls: whether the new batch enters that service (group «batch:new»).
+            ...PlaceDecisionRules::rules(),
             'knows_to_eat'  => 'nullable|boolean',
             'is_confined'   => 'nullable|boolean',
             'age_in_months' => 'nullable|integer|min:0',

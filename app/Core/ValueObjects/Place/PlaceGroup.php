@@ -22,24 +22,29 @@ final readonly class PlaceGroup
     public const FERTILE_MALES = 'FERTILE_MALES';
     public const UNFIT_IN_SERVED = 'UNFIT_IN_SERVED';
     public const OTHER_BATCH = 'OTHER_BATCH';
+    /** The paddock a batch is moved out to has bulls of another service too. */
+    public const ENTRY_ELSEWHERE = 'ENTRY_ELSEWHERE';
     public const SERVED = 'SERVED';
     public const BYSTANDERS = 'BYSTANDERS';
 
     /** Take the unfit females out of the served batch into another batch outside the place. */
     public const SET_ASIDE = 'SET_ASIDE';
-    /** Leave them with the bulls on purpose: exposure not wanted, recorded with an incident. */
+    /** Left with the bulls without planning it: the batch, or the unfit females of one in service. */
     public const ACCEPT = 'ACCEPT';
     /** Move the other batch to another paddock. */
     public const MOVE = 'MOVE';
     /** Serve the other batch too. */
     public const INCLUDE = 'INCLUDE';
-    /** Serve somewhere else: answered by choosing another place, never at the start itself. */
-    public const CHANGE_PLACE = 'CHANGE_PLACE';
+
+    /** Every answer a question may take. */
+    public const ACTIONS = [self::SET_ASIDE, self::ACCEPT, self::MOVE, self::INCLUDE];
 
     /**
      * @param list<array{id: int, tag: string, reason?: string}> $caravans
      * @param list<string> $options
+     * @param string|null $default an answer suggested; null = nothing is marked for the user
      * @param array<string, int> $counts
+     * @param string|null $note why an option is missing
      */
     public function __construct(
         public string $key,
@@ -52,11 +57,12 @@ final readonly class PlaceGroup
         public array $options = [],
         public ?string $default = null,
         public array $counts = [],
+        public ?string $note = null,
     ) {
     }
 
     /** @return array<string, mixed> */
-    public function toArray(): array
+    public function toArray(?PlaceDecision $answer = null): array
     {
         return [
             'key' => $this->key,
@@ -68,6 +74,8 @@ final readonly class PlaceGroup
             'options' => $this->options,
             'default' => $this->default,
             'counts' => $this->counts,
+            'note' => $this->note,
+            'answer' => $answer?->action,
         ];
     }
 }

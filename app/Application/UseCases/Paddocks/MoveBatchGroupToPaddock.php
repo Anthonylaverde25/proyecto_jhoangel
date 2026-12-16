@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\Paddocks;
 
+use App\Application\Services\ServiceEntryAnswers;
 use App\Application\Services\ServiceOrderPaddockFollower;
 use App\Core\Enums\PaddockStaySource;
 use App\Core\ValueObjects\PaddockMovePreview;
@@ -22,7 +23,6 @@ final class MoveBatchGroupToPaddock
 
     /**
      * @param list<PaddockMovePreview> $moves
-     * @param list<int> $reviewedBatchIds batches answered in the move's place review (PaddockMoveReview)
      * @param list<int>|null $bullIdsGoing
      */
     public function __invoke(
@@ -32,7 +32,7 @@ final class MoveBatchGroupToPaddock
         ?int $userId,
         PaddockStaySource $source,
         ?bool $bullsGo,
-        array $reviewedBatchIds,
+        ServiceEntryAnswers $answers,
         ?int $joinOrderId,
         ?array $bullIdsGoing,
     ): void {
@@ -52,7 +52,7 @@ final class MoveBatchGroupToPaddock
             $userId,
             $source,
             $bullsGo,
-            $reviewedBatchIds,
+            $answers,
             $joinOrderId,
             $bullIdsGoing
         );

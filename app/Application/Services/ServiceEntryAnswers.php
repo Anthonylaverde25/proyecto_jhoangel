@@ -1,0 +1,39 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Application\Services;
+
+use App\Core\Enums\ServiceEntryKind;
+
+/**
+ * What the user said of each batch that meets the bulls: it enters the service, or it is left with
+ * them without planning it. A batch with no answer cannot be put with the bulls.
+ */
+final readonly class ServiceEntryAnswers
+{
+    /**
+     * @param array<int, ServiceEntryKind> $kinds by batch id
+     * @param list<int> $acceptedFemaleIds unfit females of a chosen batch left with the bulls on purpose
+     */
+    public function __construct(
+        private array $kinds = [],
+        private array $acceptedFemaleIds = [],
+    ) {
+    }
+
+    public static function of(int $batchId, ?ServiceEntryKind $kind): self
+    {
+        return new self($kind === null ? [] : [$batchId => $kind]);
+    }
+
+    public function kindOf(int $batchId): ?ServiceEntryKind
+    {
+        return $this->kinds[$batchId] ?? null;
+    }
+
+    public function accepts(int $femaleId): bool
+    {
+        return in_array($femaleId, $this->acceptedFemaleIds, true);
+    }
+}

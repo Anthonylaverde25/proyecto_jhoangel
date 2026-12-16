@@ -139,7 +139,7 @@ class PaddockController extends Controller
 
         return response()->json([
             ...(new PaddockMovePreviewResource($move))->toArray($request),
-            'place_review' => ($this->paddocks->reviewPlace)([$id], $request->paddockId(), $date, $companyId, $request->bullsGo(), $request->includedBatchIds(), $request->joinOrderId()),
+            'place_review' => ($this->paddocks->reviewPlace)([$id], $request->paddockId(), $date, $companyId, $request->bullsGo(), $request->placeDecisions(), $request->joinOrderId()),
         ]);
     }
 
@@ -156,7 +156,7 @@ class PaddockController extends Controller
         $date = (string) $request->validated('date');
         $companyId = $this->activeCompanyId();
         if ($request->dryRun()) {
-            $review = ($this->paddocks->reviewPlace)([$id], $request->paddockId(), $date, $companyId, $request->bullsGo(), $request->includedBatchIds(), $request->joinOrderId());
+            $review = ($this->paddocks->reviewPlace)([$id], $request->paddockId(), $date, $companyId, $request->bullsGo(), $request->placeDecisions(), $request->joinOrderId());
 
             return $this->moves($request, [($this->paddocks->previewMove)($id, $request->paddockId(), $date, $companyId, $request->joinOrderId())], 200, $review);
         }
@@ -190,7 +190,7 @@ class PaddockController extends Controller
         $date = (string) $request->validated('date');
         $companyId = $this->activeCompanyId();
         $moves = ($this->paddocks->previewBring)($id, $request->batchIds(), $date, $companyId, $request->joinOrderId());
-        $review = ($this->paddocks->reviewPlace)($request->batchIds(), $id, $date, $companyId, $request->bullsGo(), $request->includedBatchIds(), $request->joinOrderId());
+        $review = ($this->paddocks->reviewPlace)($request->batchIds(), $id, $date, $companyId, $request->bullsGo(), $request->placeDecisions(), $request->joinOrderId());
 
         return $this->moves($request, $moves, 200, $review);
     }
@@ -267,9 +267,7 @@ class PaddockController extends Controller
         $companyId = $this->activeCompanyId();
         $userId = $this->userId($request);
 
-        return $request->answersPlaceReview()
-            ? ($this->paddocks->moveReviewed)($batchId, $request->paddockId(), $date, $companyId, $userId, $source, $request->bullsGo(), $request->placeDecisions(), $request->joinOrderId(), $request->bullIdsGoing())
-            : ($this->paddocks->move)($batchId, $request->paddockId(), $date, $companyId, $userId, $source, $request->bullsGo(), true, [], $request->joinOrderId(), $request->bullIdsGoing());
+        return ($this->paddocks->move)($batchId, $request->paddockId(), $date, $companyId, $userId, $source, $request->bullsGo(), $request->placeDecisions(), $request->joinOrderId(), $request->bullIdsGoing());
     }
 
     /** @return list<PaddockMovePreview> */
@@ -280,9 +278,7 @@ class PaddockController extends Controller
         $companyId = $this->activeCompanyId();
         $userId = $this->userId($request);
 
-        return $request->answersPlaceReview()
-            ? ($this->paddocks->rotateReviewed)($fromPaddockId, $to, $request->batchIds(), $date, $companyId, $userId, $source, $request->bullsGo(), $request->placeDecisions(), $request->joinOrderId(), $request->bullIdsGoing())
-            : ($this->paddocks->rotate)($fromPaddockId, $to, $request->batchIds(), $date, $companyId, $userId, $source, $request->bullsGo(), [], $request->joinOrderId(), $request->bullIdsGoing());
+        return ($this->paddocks->rotate)($fromPaddockId, $to, $request->batchIds(), $date, $companyId, $userId, $source, $request->bullsGo(), $request->placeDecisions(), $request->joinOrderId(), $request->bullIdsGoing());
     }
 
     /**
@@ -297,7 +293,7 @@ class PaddockController extends Controller
             (string) $request->validated('date'),
             $this->activeCompanyId(),
             $request->bullsGo(),
-            $request->includedBatchIds(),
+            $request->placeDecisions(),
             $request->joinOrderId(),
         );
     }

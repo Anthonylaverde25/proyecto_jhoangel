@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace App\Application\Services;
 
 use App\Core\Enums\PaddockStaySource;
-use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Interfaces\IPaddockRepository;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\ValueObjects\Place\PlaceDecision;
 use App\Core\ValueObjects\Place\PlaceGroup;
+use App\Core\ValueObjects\Place\PlaceSnapshot;
 use App\Core\ValueObjects\ServicePlaceChoice;
 
 /**
@@ -22,8 +22,8 @@ use App\Core\ValueObjects\ServicePlaceChoice;
  * - a batch enters a paddock where an order's bulls already are.
  *
  * Only the batches that meet the bulls in this move are asked about: a batch already in the service
- * was reviewed when it started or joined. Nothing is blocked: «Dejarlas con los toros» is always an
- * answer. The groups and the checks are ServicePlaceReview's, so both reviews say the same.
+ * was reviewed when it started or joined. Nothing is blocked: «Quedan con los toros, pero no lo
+ * planifiqué» is always an answer. The groups and the checks are ServicePlaceReview's, so both reviews say the same.
  */
 final class PaddockMoveReview
 {
@@ -36,32 +36,37 @@ final class PaddockMoveReview
     }
 
     /**
-     * The questions of the move, or null when no bulls meet other females in it.
+     * The questions of the move with the answers given so far, or null when no bulls meet other
+     * females in it.
      *
      * @param list<int> $movingBatchIds
-     * @param list<int> $includedBatchIds batches the user already chose to add: their own unfit females are asked about
-     * @return array{order_id: int, code: string, paddock_id: int, paddock_name: ?string, newcomer_ids: list<int>, groups: list<PlaceGroup>}|null
+     * @param list<PlaceDecision> $decisions
+     * @return array{order_id: int, code: string, paddock_id: int, bulls: int, read: array{snapshot: PlaceSnapshot, groups: list<PlaceGroup>, plan: ServicePlacePlan, missing: array<string, string>}}|null
      */
-    public function read(array $movingBatchIds, ?int $toPaddockId, string $date, int $companyId, ?bool $bullsGo, array $includedBatchIds = [], ?int $joinOrderId = null): ?array
+    public function read(array $movingBatchIds, ?int $toPaddockId, string $date, int $companyId, ?bool $bullsGo, array $decisions = [], ?int $joinOrderId = null): ?array
     {
         $encounter = $this->encounter($movingBatchIds, $toPaddockId, $companyId, $bullsGo, $joinOrderId);
         if ($encounter === null) {
             return null;
         }
 
-        $served = array_values(array_unique([...$encounter['served'], ...$encounter['joining'], ...array_intersect($includedBatchIds, $encounter['newcomers'])]));
-        $read = $this->review->read($served, ServicePlaceChoice::paddock($encounter['paddock_id']), $date, $companyId, $encounter['bulls'], $encounter['order_id'], $this->shape($encounter['newcomers']));
-        if ($read['groups'] === []) {
-            return null;
-        }
+        $read = $this->review->read(
+            $encounter['served'],
+            ServicePlaceChoice::paddock($encounter['paddock_id']),
+            $date,
+            $companyId,
+            $encounter['bulls'],
+            $decisions,
+            $encounter['order_id'],
+            $encounter['meeting'],
+        );
 
-        return [
+        return $read['groups'] === [] ? null : [
             'order_id' => $encounter['order_id'],
             'code' => $encounter['code'],
             'paddock_id' => $encounter['paddock_id'],
-            'paddock_name' => $read['snapshot']->paddockName,
-            'newcomer_ids' => $encounter['newcomers'],
-            'groups' => $read['groups'],
+            'bulls' => count($encounter['bulls']),
+            'read' => $read,
         ];
     }
 
@@ -70,7 +75,7 @@ final class PaddockMoveReview
      *
      * @param list<int> $movingBatchIds
      * @param list<PlaceDecision> $decisions
-     * @return array{plan: ServicePlacePlan, order_id: int, newcomer_ids: list<int>}|null
+     * @return array{plan: ServicePlacePlan, order_id: int}|null
      *
      * @throws \App\Core\Exceptions\ServicePlaceException under place_decisions.{group key}
      */
@@ -82,17 +87,17 @@ final class PaddockMoveReview
         }
 
         $plan = $this->review->settle(
-            array_values(array_unique([...$encounter['served'], ...$encounter['joining']])),
+            $encounter['served'],
             ServicePlaceChoice::paddock($encounter['paddock_id']),
             $date,
             $companyId,
             $encounter['bulls'],
             $decisions,
             $encounter['order_id'],
-            $this->shape($encounter['newcomers']),
+            $encounter['meeting'],
         );
 
-        return ['plan' => $plan, 'order_id' => $encounter['order_id'], 'newcomer_ids' => $encounter['newcomers']];
+        return ['plan' => $plan, 'order_id' => $encounter['order_id']];
     }
 
     /** Sets the unfit females aside and moves the other batches out, before the move itself. */
@@ -113,7 +118,7 @@ final class PaddockMoveReview
      * default when every served batch of the order moves; a batch already served stays as it is.
      *
      * @param list<int> $movingBatchIds
-     * @return array{order_id: int, code: string, paddock_id: int, bulls: list<int>, served: list<int>, joining: list<int>, newcomers: list<int>}|null
+     * @return array{order_id: int, code: string, paddock_id: int, bulls: list<int>, served: list<int>, meeting: PlaceEncounter}|null
      */
     private function encounter(array $movingBatchIds, ?int $toPaddockId, int $companyId, ?bool $bullsGo, ?int $joinOrderId = null): ?array
     {
@@ -139,10 +144,7 @@ final class PaddockMoveReview
         // batches the other order serves stay in it and are not asked about.
         $orderId = $following ?? ServiceOrderPaddockFollower::orderToJoin($this->places->ordersInPaddock($toPaddockId, $companyId), [], $joinOrderId);
         $order = $orderId !== null ? $this->orders->findById($orderId, $companyId) : null;
-        if ($order === null
-            || $order->getStatus() !== ServiceOrderStatus::APPROVED
-            || $order->isControlledService()
-            || $order->isInsemination()) {
+        if ($order === null || !JoinableServices::takesBatches($order)) {
             return null;
         }
 
@@ -154,14 +156,13 @@ final class PaddockMoveReview
         }
 
         $served = [];
-        $joining = [];
+        $arriving = [];
         $newcomers = [];
         foreach ($movingBatchIds as $batchId) {
             if ($this->places->runningOrderServing($batchId, $companyId) === $orderId) {
                 $served[] = $batchId;
             } else {
-                // A batch that came to the bulls on purpose joins them: only its unfit females are asked about.
-                $joining[] = $batchId;
+                $arriving[] = $batchId;
                 $newcomers[] = $batchId;
             }
         }
@@ -170,7 +171,7 @@ final class PaddockMoveReview
             if ($serving === $orderId) {
                 $served[] = $batchId;
             } elseif ($serving === null && $following !== null) {
-                // The bulls arrive where this batch already was: it is asked whether it joins.
+                // The bulls arrive where this batch already was.
                 $newcomers[] = $batchId;
             }
         }
@@ -185,36 +186,8 @@ final class PaddockMoveReview
             'paddock_id' => $toPaddockId,
             'bulls' => array_values(array_map('intval', $order->getActiveMaleCaravanIds())),
             'served' => $served,
-            'joining' => $joining,
-            'newcomers' => $newcomers,
+            'meeting' => new PlaceEncounter($arriving, $newcomers, $order->getCode()),
         ];
-    }
-
-    /**
-     * Only what the newcomers need answered. «Hacer el servicio en otro lugar» is the bulls' question
-     * of the move («los toros se quedan»), so it is not offered here.
-     *
-     * @param list<int> $newcomers
-     * @return \Closure(list<PlaceGroup>): list<PlaceGroup>
-     */
-    private function shape(array $newcomers): \Closure
-    {
-        return static function (array $groups) use ($newcomers): array {
-            $kept = [];
-            foreach ($groups as $group) {
-                if ($group->severity !== PlaceGroup::DECIDE || !in_array($group->batchId, $newcomers, true)) {
-                    continue;
-                }
-                $options = array_values(array_filter($group->options, static fn (string $o): bool => $o !== PlaceGroup::CHANGE_PLACE));
-                if ($options === []) {
-                    continue;
-                }
-                $default = in_array($group->default, $options, true) ? $group->default : $options[0];
-                $kept[] = new PlaceGroup($group->key, $group->kind, $group->severity, $group->batchId, $group->batchName, $group->message, $group->caravans, $options, $default, $group->counts);
-            }
-
-            return $kept;
-        };
     }
 
     /**
