@@ -7,6 +7,7 @@ namespace App\Application\Services;
 use App\Application\UseCases\Paddocks\MoveBatchToPaddockUseCase;
 use App\Core\Enums\BatchWeightCause;
 use App\Core\Enums\PaddockStaySource;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IPaddockRepository;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
@@ -72,14 +73,21 @@ final class ServiceOrderPlacement
 
     /**
      * @param list<int> $servedBatchIds the first one is the batch the order was started from
+     * @param list<int> $unplannedBatchIds the ones among them left with the bulls without planning it
      */
-    public function place(int $orderId, int $companyId, array $servedBatchIds, string $startDate, bool $withBulls, ServicePlaceChoice $choice, ?int $userId): void
+    public function place(int $orderId, int $companyId, array $servedBatchIds, string $startDate, bool $withBulls, ServicePlaceChoice $choice, ?int $userId, array $unplannedBatchIds = []): void
     {
         foreach ($servedBatchIds as $batchId) {
             if (($running = $this->places->runningOrderServing($batchId, $companyId)) !== null && $running !== $orderId) {
                 throw ServiceOrderDomainException::domainError('Uno de los lotes ya está en otro servicio en curso.', 'BATCH_ALREADY_SERVED');
             }
-            $this->places->serveBatch($orderId, $companyId, $batchId, $startDate);
+            $this->places->serveBatch(
+                $orderId,
+                $companyId,
+                $batchId,
+                $startDate,
+                entryKind: in_array($batchId, $unplannedBatchIds, true) ? ServiceEntryKind::UNPLANNED : ServiceEntryKind::CHOSEN
+            );
         }
 
         $this->places->stampExposedBatches($orderId, $companyId);

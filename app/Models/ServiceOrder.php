@@ -115,6 +115,21 @@ class ServiceOrder extends Model
         });
     }
 
+    /**
+     * Orders that hold the batch: it was chosen for them, or it is with their bulls right now without
+     * planning it. An unplanned exposure that already ended leaves the batch free.
+     */
+    public function scopeHoldingBatch(Builder $query, int $batchId): Builder
+    {
+        return $query->whereExists(function ($sub) use ($batchId) {
+            $sub->selectRaw('1')
+                ->from('service_order_batches')
+                ->whereColumn('service_order_batches.service_order_id', 'service_orders.id')
+                ->where('service_order_batches.batch_id', $batchId);
+            ServiceOrderBatch::onlyHolding($sub);
+        });
+    }
+
     public function requestedByUser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by_user_id');
@@ -173,6 +188,7 @@ class ServiceOrder extends Model
                 'exposed_batch_id',
                 'exit_reason',
                 'joined_after_start',
+                'entry_kind',
                 'reproductive_status',
                 'diagnosed_at',
                 'planned_semen_item_id',

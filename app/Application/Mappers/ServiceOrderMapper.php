@@ -48,6 +48,7 @@ class ServiceOrderMapper
                     'exposed_batch_id' => isset($female->pivot->exposed_batch_id) ? (int) $female->pivot->exposed_batch_id : null,
                     'exit_reason' => $female->pivot->exit_reason ?? null,
                     'joined_after_start' => (bool) ($female->pivot->joined_after_start ?? false),
+                    'entry_kind' => (string) ($female->pivot->entry_kind ?? 'CHOSEN'),
                     'reproductive_status' => $female->pivot->reproductive_status ?? 'UNCHECKED',
                     'diagnosed_at' => self::dateOrNull($female->pivot->diagnosed_at ?? null),
                     'last_insemination_on' => $lastInsemination[(int) $female->id] ?? null,
@@ -195,6 +196,7 @@ class ServiceOrderMapper
                 'served_from' => $day($row->served_from),
                 'served_until' => $day($row->served_until),
                 'joined_after_start' => (bool) $row->joined_after_start,
+                'entry_kind' => (string) ($row->entry_kind ?? 'CHOSEN'),
                 'exit_reason' => $row->exit_reason instanceof \BackedEnum ? $row->exit_reason->value : $row->exit_reason,
             ])->values()->all());
         }

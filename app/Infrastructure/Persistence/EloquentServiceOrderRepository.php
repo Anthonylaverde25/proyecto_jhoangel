@@ -9,6 +9,7 @@ use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\FemaleReproductiveVerdict;
 use App\Core\Enums\NotDiagnosedReason;
 use App\Core\Enums\ReproductiveAptitudeStatus;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceExposureExitReason;
 use App\Core\Enums\ServiceOrderKind;
 use App\Core\Enums\ServiceOrderMaleStatus;
@@ -325,7 +326,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
     }
 
     /** The order's row in service_order_batches for its batch: planned when $from is null. */
-    private function writeServedBatch(ServiceOrder $order, int $batchId, ?string $from, ?string $until, ?ServiceExposureExitReason $reason = null): void
+    private function writeServedBatch(ServiceOrder $order, int $batchId, ?string $from, ?string $until, ?ServiceExposureExitReason $reason = null, ServiceEntryKind $entryKind = ServiceEntryKind::CHOSEN): void
     {
         ServiceOrderBatch::withoutGlobalScopes()->create([
             'company_id' => $order->company_id,
@@ -333,6 +334,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             'batch_id' => $batchId,
             'served_from' => $from,
             'served_until' => $until,
+            'entry_kind' => $entryKind->value,
             'exit_reason' => $until !== null ? ($reason ?? ServiceExposureExitReason::SERVICE_CLOSED)->value : null,
         ]);
     }
@@ -355,7 +357,8 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         $order = ServiceOrder::create($attributes + ['kind' => ServiceOrderKind::REGISTERED->value]);
         $companyId = (int) $order->company_id;
         // A registered service already happened: its batch was served for the whole period.
-        $this->writeServedBatch($order, $batchId, $attributes['actual_start_date'], $attributes['actual_end_date'] ?? null, $exitReason);
+        $entryKind = ($attributes['is_unplanned'] ?? false) ? ServiceEntryKind::UNPLANNED : ServiceEntryKind::CHOSEN;
+        $this->writeServedBatch($order, $batchId, $attributes['actual_start_date'], $attributes['actual_end_date'] ?? null, $exitReason, $entryKind);
 
         foreach ($femaleIds as $femaleId) {
             ServiceOrderFemale::create([
@@ -365,6 +368,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
                 'reproductive_status' => 'UNCHECKED',
                 'exposed_from'        => $attributes['actual_start_date'],
                 'exposed_until'       => $attributes['actual_end_date'],
+                'entry_kind'          => $entryKind->value,
                 'exit_reason'         => $exitReason->value,
                 // The batch she was served in, as the tacto and the closing group her (P17).
                 'exposed_batch_id'    => $batchId,
@@ -789,13 +793,25 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             'status' => (string) $row->status,
             'is_controlled_service' => (bool) $row->is_controlled_service,
             'service_method' => (string) ($row->service_method ?? 'NATURAL'),
+            'entry_kind' => $this->entryKindOfBatch((int) $row->id, $batchId),
         ];
+    }
+
+    /** How the batch stands in the order today: its open row, else the last one. */
+    private function entryKindOfBatch(int $orderId, int $batchId): string
+    {
+        return (string) (ServiceOrderBatch::withoutGlobalScopes()
+            ->where('service_order_id', $orderId)
+            ->where('batch_id', $batchId)
+            ->orderByRaw('CASE WHEN served_until IS NULL THEN 0 ELSE 1 END')
+            ->orderByDesc('id')
+            ->value('entry_kind') ?? ServiceEntryKind::CHOSEN->value);
     }
 
     public function findUnclosedOrderOnBatch(int $batchId, ?int $exceptOrderId = null): ?array
     {
         $row = ServiceOrder::withoutGlobalScopes()
-            ->servingBatch($batchId)
+            ->holdingBatch($batchId)
             ->whereIn('status', ServiceOrderStatus::unclosedValues())
             ->when($exceptOrderId !== null, fn ($query) => $query->where('id', '!=', $exceptOrderId))
             ->orderBy('id')
@@ -805,6 +821,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             'id' => (int) $row->id,
             'code' => (string) $row->code,
             'status' => (string) $row->status,
+            'entry_kind' => $this->entryKindOfBatch((int) $row->id, $batchId),
         ];
     }
 
@@ -886,7 +903,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             ->update(['exposed_batch_id' => $batchId]);
     }
 
-    public function openFemaleExposure(int $orderId, int $companyId, int $femaleId, string $date, bool $joinedAfterStart, ?int $exposedBatchId = null): void
+    public function openFemaleExposure(int $orderId, int $companyId, int $femaleId, string $date, bool $joinedAfterStart, ?int $exposedBatchId = null, ServiceEntryKind $entryKind = ServiceEntryKind::CHOSEN): void
     {
         $existing = ServiceOrderFemale::withoutGlobalScopes()
             ->where('service_order_id', $orderId)
@@ -901,6 +918,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
                 'exposed_until' => null,
                 'exit_reason'   => null,
                 'exposed_batch_id' => $exposedBatchId ?? $existing->exposed_batch_id,
+                'entry_kind' => $entryKind === ServiceEntryKind::CHOSEN ? $entryKind->value : $existing->entry_kind,
             ]);
 
             return;
@@ -914,6 +932,7 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             'exposed_from'       => $date,
             'joined_after_start' => $joinedAfterStart,
             'exposed_batch_id'   => $exposedBatchId,
+            'entry_kind'         => $entryKind->value,
         ]);
     }
 

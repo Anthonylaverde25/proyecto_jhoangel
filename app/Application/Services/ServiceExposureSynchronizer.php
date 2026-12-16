@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Application\Services;
 
 use App\Core\Enums\AnimalSex;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceExposureExitReason;
 use App\Core\Enums\ServiceMethod;
 use App\Core\Enums\ServiceOrderIncidentType;
@@ -92,7 +93,8 @@ final class ServiceExposureSynchronizer
             return;
         }
 
-        $this->serviceOrderRepository->openFemaleExposure($joinedService['id'], $companyId, $caravanId, $date, true, $toBatchId);
+        // She enters the service the way her new batch did: chosen, or left with the bulls.
+        $this->serviceOrderRepository->openFemaleExposure($joinedService['id'], $companyId, $caravanId, $date, true, $toBatchId, ServiceEntryKind::from($joinedService['entry_kind']));
         $this->reportPendingTacto($caravanId, $joinedService['id'], $companyId, $date);
     }
 

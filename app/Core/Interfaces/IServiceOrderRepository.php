@@ -8,6 +8,7 @@ use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\FemaleReproductiveVerdict;
 use App\Core\Enums\NotDiagnosedReason;
 use App\Core\Enums\ReproductiveAptitudeStatus;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceExposureExitReason;
 
 interface IServiceOrderRepository
@@ -90,7 +91,8 @@ interface IServiceOrderRepository
     public function updatePlanned(int $orderId, int $companyId, array $attributes, array $maleIds, int $userId): void;
 
     /**
-     * An order that ended in the field, born ended with its real dates.
+     * An order that ended in the field, born ended with its real dates. With is_unplanned among the
+     * attributes, its batch and females are marked as left with the bulls (ServiceEntryKind).
      *
      * @param array<string, mixed> $attributes columns of the order
      * @param int[] $femaleIds
@@ -207,16 +209,18 @@ interface IServiceOrderRepository
      * The active (DRAFT or APPROVED) service serving a batch, as a lightweight reference: the
      * order with an open (planned or running) served-batch row for it.
      *
-     * @return array{id: int, status: string, is_controlled_service: bool, service_method: string}|null
+     * @return array{id: int, status: string, is_controlled_service: bool, service_method: string, entry_kind: string}|null
      */
     public function findActiveServiceOnBatch(int $batchId): ?array;
 
     /**
      * The order still open on a batch: running, or over and waiting for its diagnosis. The oldest
-     * one, because it is the first that has to be closed.
+     * one, because it is the first that has to be closed. An order where the batch was only left with
+     * the bulls, and already left, does not count: it never chose the batch.
      *
      * @param int|null $exceptOrderId the order asking, when it is itself a draft
-     * @return array{id: int, code: string, status: string}|null
+     * @return array{id: int, code: string, status: string, entry_kind: string}|null entry_kind UNPLANNED = it is
+     *         with those bulls right now without planning it
      */
     public function findUnclosedOrderOnBatch(int $batchId, ?int $exceptOrderId = null): ?array;
 
@@ -249,9 +253,10 @@ interface IServiceOrderRepository
     public function isFemaleInOrder(int $orderId, int $femaleId): bool;
 
     /**
-     * Start (or reopen) the exposure of a female to the service, in the batch she is in.
+     * Start (or reopen) the exposure of a female to the service, in the batch she is in. A new row
+     * takes the entry kind given; reopening never turns a chosen female into an unplanned one.
      */
-    public function openFemaleExposure(int $orderId, int $companyId, int $femaleId, string $date, bool $joinedAfterStart, ?int $exposedBatchId = null): void;
+    public function openFemaleExposure(int $orderId, int $companyId, int $femaleId, string $date, bool $joinedAfterStart, ?int $exposedBatchId = null, ServiceEntryKind $entryKind = ServiceEntryKind::CHOSEN): void;
 
     /** End the open exposures of the females that are in a batch now. Returns how many. */
     public function closeExposuresOfBatch(int $orderId, int $batchId, string $date, ServiceExposureExitReason $reason): int;

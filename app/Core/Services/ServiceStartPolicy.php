@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Core\Services;
 
 use App\Core\Entities\BatchEntity;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
 
@@ -12,20 +13,22 @@ use App\Core\Exceptions\ServiceOrderDomainException;
  * Invariants for putting an operational batch into service.
  *
  * Shared by every path that opens a service: "Iniciar servicio" on the batch, the planned
- * DRAFT order and the LSER-01 scanned sheet. A service is an order over a perennial own
- * Cría batch; the batch never moves and the females stay where they are.
+ * DRAFT order and the LSER-01 scanned sheet. A service is an order over an own batch of Cría or
+ * Recría chosen by the user; the batch never moves and the females stay where they are. A batch
+ * that was only left with the bulls may be of any activity: it happened, so it is recorded.
  */
 final class ServiceStartPolicy
 {
     /**
      * A batch works one order at a time: an order is over when it is closed with its diagnosis, not
-     * when the bulls leave, so one still waiting for its tacto keeps the batch taken.
+     * when the bulls leave, so one still waiting for its tacto keeps the batch taken. An unplanned
+     * exposure only takes it while it lasts.
      *
-     * @param array{id: int, code: string, status: string}|null $unclosedOrder the order still open on the batch
+     * @param array{id: int, code: string, status: string, entry_kind?: string}|null $unclosedOrder the order still open on the batch
      *
      * @throws ServiceOrderDomainException
      */
-    public function assertBatchCanStartService(BatchEntity $batch, ?array $unclosedOrder): void
+    public function assertBatchCanStartService(BatchEntity $batch, ?array $unclosedOrder, ServiceEntryKind $kind = ServiceEntryKind::CHOSEN): void
     {
         if (!$batch->isOwn()) {
             throw ServiceOrderDomainException::domainError(
@@ -33,9 +36,16 @@ final class ServiceStartPolicy
             );
         }
 
-        if (!$batch->isCria()) {
+        // Left with the bulls without planning it: a fact of the field, whatever the activity. Another
+        // running order is stopped where the batch is written (one running order per batch).
+        if ($kind === ServiceEntryKind::UNPLANNED) {
+            return;
+        }
+
+        if (!$batch->canBeChosenForService()) {
             throw ServiceOrderDomainException::domainError(
-                "El lote '{$batch->getName()}' no pertenece a la actividad Cría."
+                "El lote '{$batch->getName()}' es de " . ($batch->getActivityName() ?? 'otra actividad')
+                    . ': sólo entran a servicio lotes de Cría o de Recría. Pasá las vaquillonas a Recría antes de elegirlo.'
             );
         }
 
@@ -44,6 +54,11 @@ final class ServiceStartPolicy
         }
 
         $code = $unclosedOrder['code'];
+        if (($unclosedOrder['entry_kind'] ?? null) === ServiceEntryKind::UNPLANNED->value) {
+            throw ServiceOrderDomainException::domainError(
+                "El lote '{$batch->getName()}' está con los toros de {$code}, sin planificar. Movelo a otro potrero antes de iniciar otro servicio."
+            );
+        }
         if (in_array($unclosedOrder['status'], [ServiceOrderStatus::DRAFT->value, ServiceOrderStatus::APPROVED->value], true)) {
             throw ServiceOrderDomainException::domainError(
                 "El lote '{$batch->getName()}' ya tiene un servicio activo en curso (orden {$code})."

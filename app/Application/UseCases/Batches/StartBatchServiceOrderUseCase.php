@@ -12,6 +12,7 @@ use App\Application\Services\ServiceOrderPlacement;
 use App\Application\Services\Insemination\PlannedSemenGuard;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\AnimalSex;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IBatchRepository;
@@ -84,7 +85,7 @@ final class StartBatchServiceOrderUseCase
             throw ServiceOrderDomainException::domainError('El responsable seleccionado no pertenece a esta empresa.', 'EMPLOYEE_NOT_FOUND');
         }
 
-        // 1. The batch: own, Cría, without another active service.
+        // 1. The batch: own, of Cría or Recría, without another active service.
         $batch = $this->batchRepository->findById($dto->batchId);
         if ($batch === null) {
             throw ServiceOrderDomainException::domainError("El lote con ID {$dto->batchId} no existe.");
@@ -92,9 +93,10 @@ final class StartBatchServiceOrderUseCase
 
         $this->startPolicy->assertBatchCanStartService(
             $batch,
-            $this->serviceOrderRepository->findUnclosedOrderOnBatch($dto->batchId)
+            $this->serviceOrderRepository->findUnclosedOrderOnBatch($dto->batchId),
+            $this->entryKindOf($dto, $dto->batchId)
         );
-        // Every other served batch passes the same check: own, Cría, without another service.
+        // Every other served batch passes the same check.
         foreach ($dto->otherServedBatchIds as $otherId) {
             if ($otherId === $dto->batchId) {
                 continue;
@@ -103,7 +105,7 @@ final class StartBatchServiceOrderUseCase
             if ($other === null) {
                 throw ServiceOrderDomainException::domainError("El lote con ID {$otherId} no existe.");
             }
-            $this->startPolicy->assertBatchCanStartService($other, $this->serviceOrderRepository->findUnclosedOrderOnBatch($otherId));
+            $this->startPolicy->assertBatchCanStartService($other, $this->serviceOrderRepository->findUnclosedOrderOnBatch($otherId), $this->entryKindOf($dto, $otherId));
         }
 
         // 1b. The place where the bulls go out (P12): what stands there is settled by the user's
@@ -145,6 +147,8 @@ final class StartBatchServiceOrderUseCase
         // Left with the bulls on purpose: exposed, so the tacto checks them too.
         $acceptedFemaleIds = $placePlan?->acceptedFemaleIds() ?? [];
         $femaleIds = array_values(array_unique([...$femaleIds, ...$acceptedFemaleIds]));
+        $unplannedBatchIds = array_values(array_unique([...$dto->unplannedBatchIds, ...($placePlan?->acceptedBatchIds ?? [])]));
+        $unplannedFemaleIds = array_values(array_unique([...$dto->unplannedFemaleIds, ...$acceptedFemaleIds]));
         // Picked one by one, she can wait for her verdict. In a natural service she shares the paddock
         // anyway: the sheet warns and the exposure is recorded. A continuation only follows its parent.
         if ($individually && $dto->parentServiceOrderId === null) {
@@ -222,7 +226,7 @@ final class StartBatchServiceOrderUseCase
             ->get();
 
         try {
-            $orderId = DB::transaction(function () use ($dto, $batch, $femaleCaravans, $maleCaravans, $sanitaryStatusByBull, $plannedSemen, $isInsemination, $maleCaravanIdsToStart, $servedBatchIds, $placePlan): int {
+            $orderId = DB::transaction(function () use ($dto, $batch, $femaleCaravans, $maleCaravans, $sanitaryStatusByBull, $plannedSemen, $isInsemination, $maleCaravanIdsToStart, $servedBatchIds, $placePlan, $unplannedBatchIds, $unplannedFemaleIds): int {
                 $attributes = [
                     'status'                => ServiceOrderStatus::APPROVED->value,
                     'service_type'          => $dto->serviceType,
@@ -267,6 +271,9 @@ final class StartBatchServiceOrderUseCase
                         'reproductive_status'      => 'UNCHECKED',
                         'exposed_from'             => $dto->plannedStartDate,
                         'exposed_batch_id'         => $female->batch_id,
+                        'entry_kind'               => (in_array((int) $female->id, $unplannedFemaleIds, true)
+                            ? ServiceEntryKind::UNPLANNED
+                            : ServiceEntryKind::CHOSEN)->value,
                     ]);
                 }
 
@@ -291,7 +298,8 @@ final class StartBatchServiceOrderUseCase
                     $dto->plannedStartDate,
                     !$isInsemination,
                     $dto->place ?? ServicePlaceChoice::whereTheBatchIs(),
-                    $dto->userId
+                    $dto->userId,
+                    $unplannedBatchIds
                 );
                 $this->placement->bullsWentOut($maleCaravanIdsToStart, $dto->companyId);
                 if ($placePlan !== null) {
@@ -340,6 +348,12 @@ final class StartBatchServiceOrderUseCase
         }
 
         return $order;
+    }
+
+    /** Chosen by the user, unless it continues an order where it was only left with the bulls. */
+    private function entryKindOf(StartBatchServiceOrderDTO $dto, int $batchId): ServiceEntryKind
+    {
+        return in_array($batchId, $dto->unplannedBatchIds, true) ? ServiceEntryKind::UNPLANNED : ServiceEntryKind::CHOSEN;
     }
 
     /**

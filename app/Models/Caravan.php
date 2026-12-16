@@ -322,6 +322,15 @@ class Caravan extends Model
         return $query->whereExists(self::runningServiceStay());
     }
 
+    /** Females a service could start with: not pregnant and of a reproductive category. */
+    public function scopeServiceableFemales(Builder $query): Builder
+    {
+        return $query
+            ->where('caravans.sex', AnimalSex::FEMALE->value)
+            ->whereDoesntHave('gestations', fn ($q) => $q->where('is_current', true))
+            ->whereDoesntHave('categoryRelation', fn ($q) => $q->where('is_reproductive', false));
+    }
+
     /** The herd of a batch: every animal it holds except its bulls out on a running service. */
     public function scopeResident(Builder $query): Builder
     {

@@ -32,6 +32,7 @@ class ServiceOrderFemale extends Model
         'exposed_until',
         'exit_reason',
         'joined_after_start',
+        'entry_kind',
         'planned_semen_item_id',
         'not_inseminated_reason',
     ];

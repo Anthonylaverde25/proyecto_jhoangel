@@ -7,6 +7,7 @@ namespace App\Infrastructure\Persistence;
 use App\Core\Entities\ServiceOrderBatchEntity;
 use App\Core\Entities\ServiceOrderLocationEntity;
 use App\Core\Enums\PaddockStaySource;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceExposureExitReason;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Enums\AnimalSex;
@@ -44,7 +45,7 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
         return $orderId !== null ? (int) $orderId : null;
     }
 
-    public function serveBatch(int $serviceOrderId, int $companyId, int $batchId, ?string $servedFrom, bool $joinedAfterStart = false): int
+    public function serveBatch(int $serviceOrderId, int $companyId, int $batchId, ?string $servedFrom, bool $joinedAfterStart = false, ServiceEntryKind $entryKind = ServiceEntryKind::CHOSEN): int
     {
         // A planned row of the same batch starts being served instead of adding a second one.
         $planned = $servedFrom === null ? null : ServiceOrderBatch::query()
@@ -54,7 +55,7 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
             ->whereNull('served_from')
             ->first();
         if ($planned !== null) {
-            $planned->update(['served_from' => $servedFrom, 'joined_after_start' => $joinedAfterStart]);
+            $planned->update(['served_from' => $servedFrom, 'joined_after_start' => $joinedAfterStart, 'entry_kind' => $entryKind->value]);
 
             return (int) $planned->id;
         }
@@ -65,6 +66,7 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
             'batch_id' => $batchId,
             'served_from' => $servedFrom,
             'joined_after_start' => $joinedAfterStart,
+            'entry_kind' => $entryKind->value,
         ])->id;
     }
 
@@ -357,6 +359,7 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
             joinedAfterStart: (bool) $row->joined_after_start,
             exitReason: $row->exit_reason !== null ? ServiceExposureExitReason::from((string) $row->exit_reason) : null,
             batchName: $row->batch?->name,
+            entryKind: ServiceEntryKind::tryFrom((string) $row->entry_kind) ?? ServiceEntryKind::CHOSEN,
         );
     }
 

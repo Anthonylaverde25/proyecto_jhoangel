@@ -166,6 +166,23 @@ class Batch extends Model
         ]);
     }
 
+    /**
+     * Females that could start a service today: not pregnant and of a reproductive category. Adds
+     * `serviceable_females_count`, which tells whether the batch offers «Iniciar servicio».
+     */
+    public function scopeWithServiceableFemales(Builder $query): Builder
+    {
+        if ($query->getQuery()->columns === null) {
+            $query->select($this->getTable() . '.*');
+        }
+
+        return $query->addSelect([
+            'serviceable_females_count' => Caravan::query()->inPossession()->serviceableFemales()
+                ->whereColumn('caravans.batch_id', $this->getTable() . '.id')
+                ->selectRaw('COUNT(*)'),
+        ]);
+    }
+
     public function pendingHeads(): HasMany
     {
         return $this->hasMany(EntryOrderPendingHead::class);
@@ -231,18 +248,25 @@ class Batch extends Model
     public function activeServiceOrder(): HasOneThrough
     {
         return $this->hasOneThrough(ServiceOrder::class, ServiceOrderBatch::class, 'batch_id', 'id', 'id', 'service_order_id')
+            ->select('service_orders.*', 'service_order_batches.entry_kind as batch_entry_kind')
             ->whereNull('service_order_batches.served_until')
             ->whereIn('service_orders.status', ['DRAFT', 'APPROVED']);
     }
 
     /**
-     * The order that keeps the batch from starting another: running or waiting for its diagnosis.
+     * The order that keeps the batch from starting another: running or waiting for its diagnosis. An
+     * unplanned exposure that already ended does not hold it (same rule as findUnclosedOrderOnBatch).
      */
     public function unclosedServiceOrder(): HasOneThrough
     {
-        return $this->hasOneThrough(ServiceOrder::class, ServiceOrderBatch::class, 'batch_id', 'id', 'id', 'service_order_id')
+        $relation = $this->hasOneThrough(ServiceOrder::class, ServiceOrderBatch::class, 'batch_id', 'id', 'id', 'service_order_id')
+            ->select('service_orders.*', 'service_order_batches.entry_kind as batch_entry_kind')
             ->whereIn('service_orders.status', ServiceOrderStatus::unclosedValues())
-            ->orderBy('service_orders.id');
+            ->orderBy('service_orders.id')
+            ->orderByRaw('CASE WHEN service_order_batches.served_until IS NULL THEN 0 ELSE 1 END');
+        ServiceOrderBatch::onlyHolding($relation->getQuery());
+
+        return $relation;
     }
 
     /**

@@ -100,6 +100,7 @@ class BatchMapper
                 'status' => (string) $order->status,
                 'planned_start_date' => $order->planned_start_date?->format('Y-m-d'),
                 'is_controlled_service' => (bool) $order->is_controlled_service,
+                'entry_kind' => (string) ($order->batch_entry_kind ?? 'CHOSEN'),
             ]);
         }
 
@@ -120,8 +121,11 @@ class BatchMapper
                 'id' => (int) $order->id,
                 'code' => (string) $order->code,
                 'status' => (string) $order->status,
+                'entry_kind' => (string) ($order->batch_entry_kind ?? 'CHOSEN'),
             ]);
         }
+
+        $entity->setServiceableFemalesCount((int) ($model->serviceable_females_count ?? 0));
 
         return $entity;
     }

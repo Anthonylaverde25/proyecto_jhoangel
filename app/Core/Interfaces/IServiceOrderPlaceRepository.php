@@ -7,6 +7,7 @@ namespace App\Core\Interfaces;
 use App\Core\Entities\ServiceOrderBatchEntity;
 use App\Core\Entities\ServiceOrderLocationEntity;
 use App\Core\Enums\PaddockStaySource;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceExposureExitReason;
 
 /**
@@ -24,7 +25,7 @@ interface IServiceOrderPlaceRepository
     /** The running order that serves the batch, or null. */
     public function runningOrderServing(int $batchId, int $companyId): ?int;
 
-    public function serveBatch(int $serviceOrderId, int $companyId, int $batchId, ?string $servedFrom, bool $joinedAfterStart = false): int;
+    public function serveBatch(int $serviceOrderId, int $companyId, int $batchId, ?string $servedFrom, bool $joinedAfterStart = false, ServiceEntryKind $entryKind = ServiceEntryKind::CHOSEN): int;
 
     /** Each exposed female without one gets the batch she is in now as her exposed batch. */
     public function stampExposedBatches(int $serviceOrderId, int $companyId): void;

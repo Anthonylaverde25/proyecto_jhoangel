@@ -154,14 +154,14 @@ final class BatchEntity
     /**
      * The active service running on the batch, when the repository read it.
      *
-     * @var array{id: int, code: string, status: string, planned_start_date: ?string, is_controlled_service: bool}|null
+     * @var array{id: int, code: string, status: string, planned_start_date: ?string, is_controlled_service: bool, entry_kind: string}|null
      */
     private ?array $activeServiceOrder = null;
 
     private bool $activeServiceOrderLoaded = false;
 
     /**
-     * @param array{id: int, code: string, status: string, planned_start_date: ?string, is_controlled_service: bool}|null $order
+     * @param array{id: int, code: string, status: string, planned_start_date: ?string, is_controlled_service: bool, entry_kind: string}|null $order
      */
     public function setActiveServiceOrder(?array $order): void
     {
@@ -170,7 +170,7 @@ final class BatchEntity
     }
 
     /**
-     * @return array{id: int, code: string, status: string, planned_start_date: ?string, is_controlled_service: bool}|null
+     * @return array{id: int, code: string, status: string, planned_start_date: ?string, is_controlled_service: bool, entry_kind: string}|null
      */
     public function getActiveServiceOrder(): ?array
     {
@@ -212,14 +212,14 @@ final class BatchEntity
     /**
      * The order that keeps the batch from starting another, when the repository read it.
      *
-     * @var array{id: int, code: string, status: string}|null
+     * @var array{id: int, code: string, status: string, entry_kind: string}|null
      */
     private ?array $unclosedServiceOrder = null;
 
     private bool $unclosedServiceOrderLoaded = false;
 
     /**
-     * @param array{id: int, code: string, status: string}|null $order
+     * @param array{id: int, code: string, status: string, entry_kind: string}|null $order
      */
     public function setUnclosedServiceOrder(?array $order): void
     {
@@ -228,7 +228,7 @@ final class BatchEntity
     }
 
     /**
-     * @return array{id: int, code: string, status: string}|null
+     * @return array{id: int, code: string, status: string, entry_kind: string}|null
      */
     public function getUnclosedServiceOrder(): ?array
     {
@@ -417,12 +417,31 @@ final class BatchEntity
         return !$this->isExternal();
     }
 
-    /**
-     * A breeding (Cría) batch is the only kind that can host a reproductive service.
-     */
     public function isCria(): bool
     {
         return strtoupper((string) $this->activityCode) === 'CRIA';
+    }
+
+    /**
+     * A batch the user may choose for a reproductive service: own, of Cría or of Recría (heifers are
+     * served where they are raised). Any other own batch can only be left with the bulls unplanned.
+     */
+    public function canBeChosenForService(): bool
+    {
+        return $this->isOwn() && in_array(strtoupper((string) $this->activityCode), ['CRIA', 'RECRIA'], true);
+    }
+
+    /** Females that could start a service today: not pregnant and of a reproductive category. */
+    private int $serviceableFemalesCount = 0;
+
+    public function setServiceableFemalesCount(int $count): void
+    {
+        $this->serviceableFemalesCount = $count;
+    }
+
+    public function getServiceableFemalesCount(): int
+    {
+        return $this->serviceableFemalesCount;
     }
 
     public function getRenspa(): ?string

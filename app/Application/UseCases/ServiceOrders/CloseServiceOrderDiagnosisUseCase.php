@@ -19,6 +19,7 @@ use App\Core\Entities\TransferOrderEntity;
 use App\Core\Enums\FemaleReproductiveVerdict;
 use App\Core\Enums\ServiceClosureBullAction;
 use App\Core\Enums\ServiceClosureRemainingFemalesAction;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\ServiceOrderDomainException;
@@ -308,21 +309,34 @@ final class CloseServiceOrderDiagnosisUseCase
             parentServiceOrderId: (int) $parent->getId(),
             employeeId: $parent->getEmployeeId(),
             otherServedBatchIds: array_slice($inherited['batch_ids'], 1),
-            place: $inherited['place']
+            place: $inherited['place'],
+            unplannedBatchIds: $inherited['unplanned_batch_ids'],
+            unplannedFemaleIds: array_values(array_map(
+                static fn (array $row): int => (int) $row['female_caravan_id'],
+                array_filter($parent->getFemaleExposures(), static fn (array $row): bool => ($row['entry_kind'] ?? null) === ServiceEntryKind::UNPLANNED->value)
+            ))
         ));
     }
 
     /**
      * The batches the parent still served and the place of its bulls.
      *
-     * @return array{batch_ids: list<int>, place: ServicePlaceChoice}
+     * @return array{batch_ids: list<int>, unplanned_batch_ids: list<int>, place: ServicePlaceChoice}
      */
     private function inheritedPlace(int $orderId, int $companyId): array
     {
         $location = $this->places->currentLocationOf($orderId, $companyId);
 
+        $running = $this->places->runningBatchesOf($orderId, $companyId);
+        // The continuation starts from a batch chosen for the service, when there is one.
+        usort($running, static fn ($a, $b): int => ($a->entryKind === ServiceEntryKind::UNPLANNED) <=> ($b->entryKind === ServiceEntryKind::UNPLANNED));
+
         return [
-            'batch_ids' => array_map(static fn ($row): int => $row->batchId, $this->places->runningBatchesOf($orderId, $companyId)),
+            'batch_ids' => array_map(static fn ($row): int => $row->batchId, $running),
+            'unplanned_batch_ids' => array_values(array_map(
+                static fn ($row): int => $row->batchId,
+                array_filter($running, static fn ($row): bool => $row->entryKind === ServiceEntryKind::UNPLANNED)
+            )),
             'place' => match (true) {
                 $location === null => ServicePlaceChoice::whereTheBatchIs(),
                 $location->paddockId === null => ServicePlaceChoice::unregistered(),

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Core\Enums\ServiceEntryKind;
 use App\Models\Traits\BelongsToCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +23,8 @@ class ServiceOrderBatch extends Model
         'served_from',
         'served_until',
         'joined_after_start',
+        'entry_kind',
+        'heifer_destination',
         'exit_reason',
     ];
 
@@ -33,6 +36,18 @@ class ServiceOrderBatch extends Model
         'served_until' => 'date:Y-m-d',
         'joined_after_start' => 'boolean',
     ];
+
+    /**
+     * Keeps the rows that hold their batch: chosen for the order, or an unplanned exposure still going.
+     *
+     * @param \Illuminate\Database\Eloquent\Builder<*>|\Illuminate\Database\Query\Builder $query
+     */
+    public static function onlyHolding(\Illuminate\Database\Eloquent\Builder|\Illuminate\Database\Query\Builder $query): void
+    {
+        $query->where(static fn ($rows) => $rows
+            ->where('service_order_batches.entry_kind', '!=', ServiceEntryKind::UNPLANNED->value)
+            ->orWhereNull('service_order_batches.served_until'));
+    }
 
     public function serviceOrder(): BelongsTo
     {
@@ -49,7 +64,7 @@ class ServiceOrderBatch extends Model
      * from its status and dates: planned before it starts, running while APPROVED, ended with its
      * end date afterwards. The use cases write their rows themselves.
      */
-    public static function forOrder(ServiceOrder $order, int $batchId): self
+    public static function forOrder(ServiceOrder $order, int $batchId, ?ServiceEntryKind $entryKind = null): self
     {
         $status = (string) $order->status;
         $day = static fn ($value): ?string => $value === null ? null : substr($value instanceof \DateTimeInterface ? $value->format('Y-m-d') : (string) $value, 0, 10);
@@ -63,6 +78,7 @@ class ServiceOrderBatch extends Model
             'batch_id' => $batchId,
             'served_from' => $from,
             'served_until' => $until,
+            'entry_kind' => ($entryKind ?? ($order->is_unplanned ? ServiceEntryKind::UNPLANNED : ServiceEntryKind::CHOSEN))->value,
             'exit_reason' => $until === null ? null : ($status === 'BULLS_WITHDRAWN' ? 'BULLS_WITHDRAWN' : 'SERVICE_CLOSED'),
         ]);
     }

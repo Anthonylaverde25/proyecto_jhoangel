@@ -28,7 +28,7 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
 
     private Batch $cows;
     private Batch $neighbours;
-    private Batch $rearing;
+    private Batch $fattening;
     private Batch $empties;
     private Batch $torada;
     private Paddock $south;
@@ -41,10 +41,10 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
         parent::setUp();
 
         $this->cria = (int) Activity::updateOrCreate(['code' => 'CRIA'], ['name' => 'Cría'])->id;
-        $recria = (int) Activity::updateOrCreate(['code' => 'RECRIA'], ['name' => 'Recría'])->id;
+        $invernada = (int) Activity::updateOrCreate(['code' => 'INVERNADA'], ['name' => 'Invernada'])->id;
         $this->cows = $this->batch('Vientres 1', $this->cria);
         $this->neighbours = $this->batch('Vientres 2', $this->cria);
-        $this->rearing = $this->batch('Vaquillonas de Recría', $recria);
+        $this->fattening = $this->batch('Vaquillonas de Invernada', $invernada);
         $this->empties = $this->batch('Vacías', $this->cria);
         $this->torada = $this->batch('Torada', $this->cria);
         $this->south = $this->paddock('Potrero Sur');
@@ -64,8 +64,8 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
 
     public function test_the_review_lists_every_group_of_the_place(): void
     {
-        $this->stay($this->rearing, $this->south);
-        $this->female('R-001', $this->rearing);
+        $this->stay($this->fattening, $this->south);
+        $this->female('R-001', $this->fattening);
 
         $review = $this->apiAs('GET', '/service-orders/start-review?' . http_build_query([
             'batch_id' => $this->cows->id,
@@ -78,33 +78,33 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
         $this->assertSame(['SET_ASIDE', 'ACCEPT'], $groups["unfit:{$this->cows->id}"]['options']);
         $this->assertSame('Q-031', $groups["unfit:{$this->cows->id}"]['caravans'][0]['tag']);
         $this->assertSame('INCLUDE', $groups["batch:{$this->neighbours->id}"]['default']);
-        $this->assertSame('MOVE', $groups["batch:{$this->rearing->id}"]['default']);
+        $this->assertSame('MOVE', $groups["batch:{$this->fattening->id}"]['default']);
         $this->assertTrue($review->json('can_start'));
     }
 
     public function test_the_start_waits_for_every_group_and_then_carries_them_out_together(): void
     {
-        $this->stay($this->rearing, $this->south);
-        $this->female('R-001', $this->rearing);
+        $this->stay($this->fattening, $this->south);
+        $this->female('R-001', $this->fattening);
         $bull = $this->bull('ANTHONY-TORO-TEST-004');
 
         $refused = $this->start([$bull->id])->assertStatus(422);
         $this->assertEqualsCanonicalizing(
-            ["place_decisions.unfit:{$this->cows->id}", "place_decisions.batch:{$this->neighbours->id}", "place_decisions.batch:{$this->rearing->id}"],
+            ["place_decisions.unfit:{$this->cows->id}", "place_decisions.batch:{$this->neighbours->id}", "place_decisions.batch:{$this->fattening->id}"],
             array_keys($refused->json('errors'))
         );
 
         $orderId = (int) $this->start([$bull->id], [
             ['group' => "unfit:{$this->cows->id}", 'action' => 'SET_ASIDE', 'destination_batch_id' => $this->empties->id],
             ['group' => "batch:{$this->neighbours->id}", 'action' => 'INCLUDE'],
-            ['group' => "batch:{$this->rearing->id}", 'action' => 'MOVE', 'destination_paddock_id' => $this->north->id],
+            ['group' => "batch:{$this->fattening->id}", 'action' => 'MOVE', 'destination_paddock_id' => $this->north->id],
         ])->assertStatus(201)->json('id');
 
         $this->assertEqualsCanonicalizing([$this->cows->id, $this->neighbours->id], ServiceOrderBatch::where('service_order_id', $orderId)->pluck('batch_id')->all());
         $this->assertSame(5, ServiceOrderFemale::where('service_order_id', $orderId)->count());
         $this->assertSame($this->empties->id, (int) $this->immature->fresh()->batch_id);
         $this->assertFalse(ServiceOrderFemale::where('service_order_id', $orderId)->where('female_caravan_id', $this->immature->id)->exists());
-        $this->assertSame($this->north->id, (int) BatchPaddockStay::where('batch_id', $this->rearing->id)->whereNull('left_on')->value('paddock_id'));
+        $this->assertSame($this->north->id, (int) BatchPaddockStay::where('batch_id', $this->fattening->id)->whereNull('left_on')->value('paddock_id'));
     }
 
     public function test_the_new_order_sheet_started_today_answers_the_place_of_each_lot(): void
@@ -179,20 +179,20 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
         $this->assertSame(0, ServiceOrder::count());
     }
 
-    public function test_a_rearing_batch_left_with_the_bulls_is_served_and_leaves_an_incident(): void
+    public function test_a_fattening_batch_left_with_the_bulls_is_served_and_leaves_an_incident(): void
     {
-        $this->stay($this->rearing, $this->south);
-        $heifer = $this->female('R-001', $this->rearing);
+        $this->stay($this->fattening, $this->south);
+        $heifer = $this->female('R-001', $this->fattening);
         $bull = $this->bull('ANTHONY-TORO-TEST-004');
 
         $orderId = (int) $this->start([$bull->id], [
             ['group' => "unfit:{$this->cows->id}", 'action' => 'ACCEPT'],
             ['group' => "batch:{$this->neighbours->id}", 'action' => 'MOVE', 'destination_paddock_id' => $this->north->id],
-            ['group' => "batch:{$this->rearing->id}", 'action' => 'ACCEPT', 'reason' => 'Se separan el lunes'],
+            ['group' => "batch:{$this->fattening->id}", 'action' => 'ACCEPT', 'reason' => 'Se separan el lunes'],
         ])->assertStatus(201)->json('id');
 
-        $this->assertTrue(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $this->rearing->id)->exists());
-        $this->assertSame($this->rearing->id, (int) ServiceOrderFemale::where('service_order_id', $orderId)->where('female_caravan_id', $heifer->id)->value('exposed_batch_id'));
+        $this->assertTrue(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $this->fattening->id)->exists());
+        $this->assertSame($this->fattening->id, (int) ServiceOrderFemale::where('service_order_id', $orderId)->where('female_caravan_id', $heifer->id)->value('exposed_batch_id'));
         $this->assertTrue(ServiceOrderFemale::where('service_order_id', $orderId)->where('female_caravan_id', $this->immature->id)->exists());
         $this->assertSame(2, ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'UNWANTED_EXPOSURE')->count());
         $this->assertFalse(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $this->neighbours->id)->exists());
@@ -201,8 +201,8 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
     public function test_calves_with_no_mother_on_record_are_asked_about_and_reach_the_tacto_when_accepted(): void
     {
         $calves = AnimalCategory::updateOrCreate(['code' => 'TERNERO'], ['name' => 'Ternero', 'sex' => 'BOTH', 'is_reproductive' => false]);
-        $this->stay($this->rearing, $this->south);
-        $calf = $this->female('R-100', $this->rearing);
+        $this->stay($this->fattening, $this->south);
+        $calf = $this->female('R-100', $this->fattening);
         $atFoot = $this->female('R-101', $this->cows);
         foreach ([$calf, $atFoot] as $young) {
             $young->update(['category_id' => $calves->id, 'teeth' => 0]);
@@ -216,9 +216,9 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
         ];
 
         $refused = $this->start([$bull->id], $decisions)->assertStatus(422);
-        $this->assertSame(["place_decisions.batch:{$this->rearing->id}"], array_keys($refused->json('errors')));
+        $this->assertSame(["place_decisions.batch:{$this->fattening->id}"], array_keys($refused->json('errors')));
 
-        $orderId = (int) $this->start([$bull->id], [...$decisions, ['group' => "batch:{$this->rearing->id}", 'action' => 'ACCEPT']])
+        $orderId = (int) $this->start([$bull->id], [...$decisions, ['group' => "batch:{$this->fattening->id}", 'action' => 'ACCEPT']])
             ->assertStatus(201)->json('id');
 
         $exposed = ServiceOrderFemale::where('service_order_id', $orderId)->pluck('female_caravan_id');

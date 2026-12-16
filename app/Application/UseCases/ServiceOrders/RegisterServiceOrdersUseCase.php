@@ -11,6 +11,7 @@ use App\Application\Services\RegisteredBullStayRecorder;
 use App\Application\Services\Stock\FieldErrorBag;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\AnimalSex;
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceExposureExitReason;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Exceptions\ServiceOrderDomainException;
@@ -166,7 +167,8 @@ final class RegisterServiceOrdersUseCase
         }
 
         try {
-            $this->startPolicy->assertBatchCanStartService($batch, null);
+            // A crossing already happened, wherever the batch is raised: it is recorded, not chosen.
+            $this->startPolicy->assertBatchCanStartService($batch, null, $dto->unplanned ? ServiceEntryKind::UNPLANNED : ServiceEntryKind::CHOSEN);
         } catch (ServiceOrderDomainException $e) {
             $errors->add($key, $e->getMessage());
 

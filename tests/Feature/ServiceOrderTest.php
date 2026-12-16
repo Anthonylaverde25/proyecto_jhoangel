@@ -521,7 +521,7 @@ class ServiceOrderTest extends TestCase
         $response->assertStatus(422);
     }
 
-    public function test_cannot_create_service_order_with_non_cria_batch(): void
+    public function test_cannot_create_service_order_with_a_fattening_batch(): void
     {
         $invernadaActivity = \App\Models\Activity::updateOrCreate(
             ['code' => 'INVERNADA'],
@@ -547,7 +547,7 @@ class ServiceOrderTest extends TestCase
 
         $response->assertStatus(422);
         $response->assertJsonFragment([
-            'message' => "El lote 'Lote Invernada Test' no pertenece a la actividad Cría."
+            'message' => "El lote 'Lote Invernada Test' es de Invernada: sólo entran a servicio lotes de Cría o de Recría. Pasá las vaquillonas a Recría antes de elegirlo."
         ]);
     }
 

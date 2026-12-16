@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Core\Entities;
 
+use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceMethod;
 use App\Core\Enums\ServiceOrderKind;
 use App\Core\Enums\ServiceOrderStatus;
@@ -466,20 +467,20 @@ final class ServiceOrderEntity
         return $this->companyId;
     }
 
-    /** @var list<array{batch_id: int, batch_name: ?string, served_from: ?string, served_until: ?string, joined_after_start: bool, exit_reason: ?string}> */
+    /** @var list<array{batch_id: int, batch_name: ?string, served_from: ?string, served_until: ?string, joined_after_start: bool, entry_kind: string, exit_reason: ?string}> */
     private array $servedBatches = [];
 
     /**
      * The batches the order serves or served, with their dates (P17), oldest first.
      *
-     * @param list<array{batch_id: int, batch_name: ?string, served_from: ?string, served_until: ?string, joined_after_start: bool, exit_reason: ?string}> $rows
+     * @param list<array{batch_id: int, batch_name: ?string, served_from: ?string, served_until: ?string, joined_after_start: bool, entry_kind: string, exit_reason: ?string}> $rows
      */
     public function attachServedBatches(array $rows): void
     {
         $this->servedBatches = $rows;
     }
 
-    /** @return list<array{batch_id: int, batch_name: ?string, served_from: ?string, served_until: ?string, joined_after_start: bool, exit_reason: ?string}> */
+    /** @return list<array{batch_id: int, batch_name: ?string, served_from: ?string, served_until: ?string, joined_after_start: bool, entry_kind: string, exit_reason: ?string}> */
     public function getServedBatches(): array
     {
         return $this->servedBatches;
@@ -501,6 +502,7 @@ final class ServiceOrderEntity
             'served_from' => null,
             'served_until' => null,
             'joined_after_start' => false,
+            'entry_kind' => ServiceEntryKind::CHOSEN->value,
             'exit_reason' => null,
         ]];
     }

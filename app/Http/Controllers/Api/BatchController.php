@@ -236,7 +236,7 @@ class BatchController extends Controller
     }
 
     /**
-     * Inicia un servicio de entore a partir de un lote propio existente de actividad Cría.
+     * Inicia un servicio de entore a partir de un lote propio existente de Cría o de Recría.
      */
     public function startService(StartBatchServiceRequest $request, int $id): JsonResponse
     {

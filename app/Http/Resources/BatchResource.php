@@ -100,6 +100,7 @@ class BatchResource extends JsonResource
             'is_weaning_batch'=> $this->resource->isWeaningBatch(),
             'is_in_service'   => $activeService !== null && $activeService['status'] === 'APPROVED',
             'active_service_order' => $activeService,
+            'serviceable_females_count' => $this->resource->getServiceableFemalesCount(),
             'unclosed_service_order' => $this->unclosedService(),
             'current_paddock' => $this->resource->getCurrentPaddock(),
             'entry_order'   => $this->entryOrder,
@@ -113,7 +114,7 @@ class BatchResource extends JsonResource
      * The order that keeps the batch from starting another. Read from the entity when the
      * repository eager loaded it, so a batch list does not query once per row.
      *
-     * @return array{id: int, code: string, status: string}|null
+     * @return array{id: int, code: string, status: string, entry_kind: string}|null
      */
     private function unclosedService(): ?array
     {
@@ -130,7 +131,7 @@ class BatchResource extends JsonResource
      * The service running on the batch (DRAFT or APPROVED). Read from the entity when the
      * repository eager loaded it, so a batch list does not query once per row.
      *
-     * @return array{id: int, code: string, status: string, planned_start_date: ?string, is_controlled_service: bool}|null
+     * @return array{id: int, code: string, status: string, planned_start_date: ?string, is_controlled_service: bool, entry_kind: string}|null
      */
     private function activeService(): ?array
     {
@@ -153,6 +154,7 @@ class BatchResource extends JsonResource
             'status' => (string) $order->status,
             'planned_start_date' => $order->planned_start_date?->format('Y-m-d'),
             'is_controlled_service' => (bool) $order->is_controlled_service,
+            'entry_kind' => app(IServiceOrderRepository::class)->findActiveServiceOnBatch($batchId)['entry_kind'] ?? 'CHOSEN',
         ];
     }
 }

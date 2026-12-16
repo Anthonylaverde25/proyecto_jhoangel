@@ -57,7 +57,7 @@ final class PlaceBatchReader
                 name: $entity->getName(),
                 served: in_array($batchId, $servedBatchIds, true),
                 quarantine: $this->paddocks->findBatch($batchId, $companyId)?->isQuarantine() ?? false,
-                breedingBatch: $entity->isOwn() && $entity->isCria(),
+                breedingBatch: $entity->canBeChosenForService(),
                 canBeServed: $canBeServed,
                 activityName: $entity->getActivityName(),
                 animals: $animals[$batchId] ?? [],

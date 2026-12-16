@@ -16,6 +16,8 @@ final class StartBatchServiceOrderDTO
      * @param array<int, array{female_caravan_id: int, assigned_male_caravan_id: int}> $femaleSireAssignments
      * @param array<int, int> $plannedSemen female_caravan_id => semen item id (AI only, IA4)
      * @param list<PlaceDecision> $placeDecisions the answer to each group of the place review (P12)
+     * @param list<int> $unplannedBatchIds
+     * @param list<int> $unplannedFemaleIds
      */
     public function __construct(
         public readonly int $batchId,
@@ -43,7 +45,10 @@ final class StartBatchServiceOrderDTO
         public readonly array $otherServedBatchIds = [],
         /** Where the bulls go; by default, the paddock the batch is in (P18). */
         public readonly ?ServicePlaceChoice $place = null,
-        public readonly array $placeDecisions = []
+        public readonly array $placeDecisions = [],
+        /** A continuation keeps how each batch and female stood in the order it continues. */
+        public readonly array $unplannedBatchIds = [],
+        public readonly array $unplannedFemaleIds = []
     ) {
     }
 

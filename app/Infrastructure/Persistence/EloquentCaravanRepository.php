@@ -903,9 +903,7 @@ class EloquentCaravanRepository implements ICaravanRepository
     {
         return Caravan::inPossession()
             ->where('caravans.batch_id', $batchId)
-            ->where('caravans.sex', AnimalSex::FEMALE->value)
-            ->whereDoesntHave('gestations', fn ($q) => $q->where('is_current', true))
-            ->whereDoesntHave('categoryRelation', fn ($q) => $q->where('is_reproductive', false))
+            ->serviceableFemales()
             ->when($onlyBreedingEligible, fn ($q) => $q->where('caravans.is_breeding_eligible', true))
             ->pluck('caravans.id')
             ->map(fn ($id) => (int) $id)
