@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Application\UseCases\Paddocks;
 
-use App\Application\Services\ServiceOrderPaddockFollower;
 use App\Core\Enums\PaddockStaySource;
 use App\Core\ValueObjects\PaddockMovePreview;
 use Illuminate\Support\Facades\DB;
@@ -18,8 +17,7 @@ final class RotatePaddockUseCase
 {
     public function __construct(
         private readonly PreviewPaddockRotationUseCase $preview,
-        private readonly MoveBatchToPaddockUseCase $move,
-        private readonly ServiceOrderPaddockFollower $follower,
+        private readonly MoveBatchGroupToPaddock $moveGroup,
     ) {
     }
 
@@ -43,24 +41,7 @@ final class RotatePaddockUseCase
     ): array {
         return DB::transaction(function () use ($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId, $userId, $source, $bullsGo, $reviewedBatchIds, $joinOrderId, $bullIdsGoing) {
             $moves = ($this->preview)($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId, $joinOrderId);
-            MoveBatchToPaddockUseCase::requireJoinChoice($moves);
-            foreach ($moves as $move) {
-                $this->move->apply($move, $companyId, $userId, $source);
-            }
-            if ($moves !== []) {
-                $this->follower->afterMove(
-                    array_map(static fn (PaddockMovePreview $move): int => $move->batch->id, $moves),
-                    $toPaddockId,
-                    $moves[0]->date,
-                    $companyId,
-                    $userId,
-                    $source,
-                    $bullsGo,
-                    $reviewedBatchIds,
-                    $joinOrderId,
-                    $bullIdsGoing
-                );
-            }
+            ($this->moveGroup)($moves, $toPaddockId, $companyId, $userId, $source, $bullsGo, $reviewedBatchIds, $joinOrderId, $bullIdsGoing);
 
             return $moves;
         });

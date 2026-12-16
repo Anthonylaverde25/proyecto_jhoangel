@@ -18,6 +18,8 @@ final class PaddockUseCases
         public readonly ReviewPaddockMovePlaceUseCase $reviewPlace,
         public readonly MoveBatchWithPlaceReviewUseCase $moveReviewed,
         public readonly RotatePaddockWithPlaceReviewUseCase $rotateReviewed,
+        public readonly PreviewBringBatchesToPaddockUseCase $previewBring,
+        public readonly BringBatchesToPaddockUseCase $bring,
         public readonly GetPaddockOccupancyUseCase $occupancy,
         public readonly GetBatchPaddockHistoryUseCase $batchHistory,
         public readonly GetPaddockHistoryUseCase $paddockHistory,

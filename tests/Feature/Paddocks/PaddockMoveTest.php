@@ -137,6 +137,34 @@ class PaddockMoveTest extends PaddockTestCase
         $this->assertSame(0, $byName['Norte']['days_occupied']);
     }
 
+    public function test_batches_without_a_paddock_are_brought_into_one_together_or_not_at_all(): void
+    {
+        $sur = $this->paddock('Sur');
+        $norte = $this->paddock('Norte');
+        $v1 = $this->batch('Vientres 1');
+        $this->animal('RX-921', $v1);
+        $empty = $this->batch('Vacío');
+        $placed = $this->batch('Vientres 2');
+        $today = now()->toDateString();
+        $this->api('POST', "/batches/{$placed->id}/paddock-move", ['paddock_id' => $norte->id, 'date' => $today])->assertOk();
+
+        $this->api('POST', "/paddocks/{$sur->id}/bring", ['batch_ids' => [], 'date' => $today])
+            ->assertStatus(422)->assertJsonValidationErrors(['batch_ids']);
+        // One of them is already in a paddock: none enters.
+        $this->api('POST', "/paddocks/{$sur->id}/bring", ['batch_ids' => [$v1->id, $placed->id], 'date' => $today])
+            ->assertStatus(422)->assertJsonValidationErrors(['batch_ids']);
+        $external = $this->batch('Remate 14', 'OPERATIONAL', 'RECRIA', $this->externalFarm()->id);
+        $this->api('POST', "/paddocks/{$sur->id}/bring", ['batch_ids' => [$v1->id, $external->id], 'date' => $today])
+            ->assertStatus(422)->assertJsonValidationErrors(['batch_id']);
+        $this->api('POST', "/paddocks/{$sur->id}/bring/preview", ['batch_ids' => [$v1->id, $empty->id], 'date' => $today])
+            ->assertOk()->assertJsonCount(2, 'moves')->assertJsonPath('place_review', null);
+        $this->assertSame(0, BatchPaddockStay::where('paddock_id', $sur->id)->count());
+
+        $this->api('POST', "/paddocks/{$sur->id}/bring", ['batch_ids' => [$v1->id, $empty->id], 'date' => $today])
+            ->assertOk()->assertJsonCount(2, 'moves')->assertJsonPath('moves.0.to.name', 'Sur');
+        $this->assertSame(2, BatchPaddockStay::where('paddock_id', $sur->id)->whereNull('left_on')->where('source', 'MANUAL')->count());
+    }
+
     public function test_occupancy_shows_resting_paddocks_and_batches_without_paddock(): void
     {
         $sur = $this->paddock('Sur');
@@ -163,6 +191,10 @@ class PaddockMoveTest extends PaddockTestCase
         // Nothing to graze: an empty batch, and the animals of the death batch.
         $this->assertNotContains('Vacío', $without);
         $this->assertNotContains('Lote de Muertes', $without);
+        $empty = array_column($occupancy->json('empty_without_paddock'), 'name');
+        $this->assertContains('Vacío', $empty);
+        $this->assertNotContains('Vientres 1', $empty);
+        $this->assertNotContains('Lote de Muertes', $empty);
 
         $none = array_column($this->api('GET', '/batches?paddock_id=none')->assertOk()->json(), 'name');
         $this->assertContains('Vientres 1', $none);

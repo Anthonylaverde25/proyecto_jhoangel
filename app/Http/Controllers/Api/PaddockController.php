@@ -18,6 +18,7 @@ use App\Core\ValueObjects\PaddockOccupancy;
 use App\Http\Controllers\Api\Concerns\ResolvesActiveCompany;
 use App\Application\UseCases\ServiceIncidents\ListServiceIncidentsUseCase;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Paddocks\BringBatchesToPaddockRequest;
 use App\Http\Requests\Paddocks\MoveBatchToPaddockRequest;
 use App\Http\Requests\Paddocks\PaddockMovementForecastRequest;
 use App\Http\Requests\Paddocks\RotatePaddockRequest;
@@ -107,7 +108,8 @@ class PaddockController extends Controller
                 fn (PaddockOccupancy $o) => (new PaddockOccupancyResource($o))->toArray($request) + ['open_incidents' => $byPaddock[$o->paddock->id] ?? []],
                 $result['paddocks']
             ),
-            'without_paddock' => array_map(fn (PaddockBatch $b) => ['id' => $b->id, 'name' => $b->name, 'type_code' => $b->typeCode, 'heads' => $b->heads], $result['without_paddock']),
+            'without_paddock' => array_map($this->looseBatch(...), $result['without_paddock']),
+            'empty_without_paddock' => array_map($this->looseBatch(...), $result['empty_without_paddock']),
         ]);
     }
 
@@ -182,6 +184,34 @@ class PaddockController extends Controller
         return $this->moves($request, $moves);
     }
 
+    /** Batches that are in no paddock enter this one together: what it would do, with the place review. */
+    public function previewBring(BringBatchesToPaddockRequest $request, int $id): JsonResponse
+    {
+        $date = (string) $request->validated('date');
+        $companyId = $this->activeCompanyId();
+        $moves = ($this->paddocks->previewBring)($id, $request->batchIds(), $date, $companyId, $request->joinOrderId());
+        $review = ($this->paddocks->reviewPlace)($request->batchIds(), $id, $date, $companyId, $request->bullsGo(), $request->includedBatchIds(), $request->joinOrderId());
+
+        return $this->moves($request, $moves, 200, $review);
+    }
+
+    public function bring(BringBatchesToPaddockRequest $request, int $id): JsonResponse
+    {
+        $moves = ($this->paddocks->bring)(
+            $id,
+            $request->batchIds(),
+            (string) $request->validated('date'),
+            $this->activeCompanyId(),
+            $this->userId($request),
+            $request->bullsGo(),
+            $request->placeDecisions(),
+            $request->joinOrderId(),
+            $request->bullIdsGoing(),
+        );
+
+        return $this->moves($request, $moves);
+    }
+
     /** An AI channel rotates a paddock: same review step and journal as aiMove. */
     public function aiRotate(RotatePaddockRequest $request, int $id): JsonResponse
     {
@@ -201,6 +231,12 @@ class PaddockController extends Controller
         );
 
         return $this->moves($request, $moves, 201);
+    }
+
+    /** @return array{id: int, name: string, type_code: string|null, heads: int} */
+    private function looseBatch(PaddockBatch $batch): array
+    {
+        return ['id' => $batch->id, 'name' => $batch->name, 'type_code' => $batch->typeCode, 'heads' => $batch->heads];
     }
 
     /** @param list<BatchPaddockStayEntity> $stays */

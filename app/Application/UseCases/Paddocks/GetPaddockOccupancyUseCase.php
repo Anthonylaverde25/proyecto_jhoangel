@@ -25,7 +25,7 @@ final class GetPaddockOccupancyUseCase
     ) {
     }
 
-    /** @return array{paddocks: list<PaddockOccupancy>, without_paddock: list<PaddockBatch>} */
+    /** @return array{paddocks: list<PaddockOccupancy>, without_paddock: list<PaddockBatch>, empty_without_paddock: list<PaddockBatch>} */
     public function __invoke(int $companyId): array
     {
         $byPaddock = [];
@@ -47,13 +47,13 @@ final class GetPaddockOccupancyUseCase
             $this->paddocks->findAll($companyId, onlyActive: true),
         );
 
+        // An empty batch has nothing to graze: it is not "a batch without a paddock", but it can be brought into one.
+        $loose = $this->paddocks->batchesWithoutPaddock($companyId);
+
         return [
             'paddocks' => $rows,
-            // An empty batch has nothing to graze: it is not "a batch without a paddock".
-            'without_paddock' => array_values(array_filter(
-                $this->paddocks->batchesWithoutPaddock($companyId),
-                static fn ($batch): bool => $batch->heads > 0,
-            )),
+            'without_paddock' => array_values(array_filter($loose, static fn (PaddockBatch $batch): bool => $batch->heads > 0)),
+            'empty_without_paddock' => array_values(array_filter($loose, static fn (PaddockBatch $batch): bool => $batch->heads === 0)),
         ];
     }
 

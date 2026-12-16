@@ -206,6 +206,100 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         $this->assertFalse(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $late->id)->exists());
     }
 
+    public function test_a_batch_created_where_the_bulls_are_joins_the_service_and_exposes_who_enters_it(): void
+    {
+        $orderId = $this->startOnBoth();
+
+        $batchId = (int) $this->createIn($this->south)->assertCreated()->assertJsonPath('current_paddock.name', 'Potrero Sur')->json('id');
+
+        $this->assertTrue(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $batchId)->whereNull('served_until')->exists());
+        $this->assertSame(0, \App\Models\ServiceOrderIncident::where('service_order_id', $orderId)->count(), 'An empty batch exposes nobody: nothing to report.');
+
+        $cow = $this->female('L-001', Batch::findOrFail($batchId));
+        app(ServiceExposureSynchronizer::class)->onMovement((int) $cow->id, null, $batchId, self::LATER, 'TRANSFER');
+        $this->assertTrue(ServiceOrderFemale::where('service_order_id', $orderId)->where('female_caravan_id', $cow->id)->exists());
+    }
+
+    public function test_a_batch_created_in_a_juntada_must_say_which_service_it_joins(): void
+    {
+        [$orderId, $otherId] = $this->joinedInTheNorth();
+        $before = Batch::count();
+
+        $this->createIn($this->north)->assertStatus(422)->assertJsonValidationErrors('join_order_id');
+        $this->assertSame($before, Batch::count(), 'Without an answer the batch is not created either.');
+
+        $batchId = (int) $this->createIn($this->north, ['join_order_id' => $otherId])->assertCreated()->json('id');
+        $this->assertTrue(ServiceOrderBatch::where('service_order_id', $otherId)->where('batch_id', $batchId)->exists());
+        $this->assertFalse(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $batchId)->exists());
+    }
+
+    public function test_loose_batches_brought_where_the_bulls_are_join_the_service_together(): void
+    {
+        $orderId = $this->startOnBoth();
+        [$late, $later] = [$this->batch('Vientres 3'), $this->batch('Vientres 4')];
+        $this->female('L-001', $late);
+        $this->female('L-002', $later);
+
+        $this->bring($this->south, [$late, $later], self::MOVE)->assertOk()->assertJsonCount(2, 'moves');
+
+        $this->assertSame(2, ServiceOrderBatch::where('service_order_id', $orderId)->whereIn('batch_id', [$late->id, $later->id])->where('joined_after_start', true)->whereNull('served_until')->count());
+        $this->assertSame(8, ServiceOrderFemale::where('service_order_id', $orderId)->whereNull('exposed_until')->count());
+    }
+
+    public function test_loose_batches_brought_into_a_juntada_must_say_which_service_they_join(): void
+    {
+        [$orderId, $otherId] = $this->joinedInTheNorth();
+        $late = $this->batch('Vientres 3');
+        $this->female('L-001', $late);
+
+        $this->bring($this->north, [$late], self::LATER)->assertStatus(422)->assertJsonValidationErrors('join_order_id');
+        $this->assertFalse(BatchPaddockStay::where('batch_id', $late->id)->exists());
+
+        $this->bring($this->north, [$late], self::LATER, ['join_order_id' => $otherId])->assertOk();
+        $this->assertTrue(ServiceOrderBatch::where('service_order_id', $otherId)->where('batch_id', $late->id)->whereNull('served_until')->exists());
+        $this->assertFalse(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $late->id)->exists());
+    }
+
+    public function test_an_unfit_female_of_a_loose_batch_is_asked_about_before_it_meets_the_bulls(): void
+    {
+        $orderId = $this->startOnBoth();
+        $late = $this->batch('Vientres 3');
+        $this->female('L-001', $late);
+        $young = $this->female('L-002', $late);
+        $young->update(['is_breeding_eligible' => false, 'breeding_exclusion_reason' => 'IMMATURE']);
+
+        $groups = $this->apiAs('POST', "/paddocks/{$this->south->id}/bring/preview", ['batch_ids' => [$late->id], 'date' => self::MOVE])->assertOk()->json('place_review.groups');
+        $this->assertNotEmpty($groups);
+
+        $this->bring($this->south, [$late], self::MOVE)->assertStatus(422);
+        $this->assertFalse(BatchPaddockStay::where('batch_id', $late->id)->exists());
+
+        $answers = array_map(static fn (array $g): array => ['group' => $g['key'], 'action' => 'ACCEPT', 'reason' => 'Prueba'], $groups);
+        $this->bring($this->south, [$late], self::MOVE, ['place_decisions' => $answers])->assertOk();
+        $this->assertTrue(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $late->id)->exists());
+        $this->assertSame($late->id, (int) $young->fresh()->batch_id);
+    }
+
+    /**
+     * @param list<Batch> $batches
+     * @param array<string, mixed> $extra
+     */
+    private function bring(Paddock $paddock, array $batches, string $date, array $extra = [])
+    {
+        return $this->apiAs('POST', "/paddocks/{$paddock->id}/bring", ['batch_ids' => array_map(static fn (Batch $b): int => $b->id, $batches), 'date' => $date, ...$extra]);
+    }
+
+    /** @param array<string, mixed> $extra */
+    private function createIn(Paddock $paddock, array $extra = [])
+    {
+        $typeId = (int) \App\Models\BatchType::where('code', 'OPERATIONAL')->value('id');
+
+        return $this->apiAs('POST', '/batches', [
+            'name' => 'Lote nuevo', 'activity_id' => $this->activityId, 'batch_type_id' => $typeId, 'is_confined' => false,
+            'paddock_id' => $paddock->id, 'paddock_date' => self::LATER, ...$extra,
+        ]);
+    }
+
     public function test_a_cow_moving_between_two_served_batches_stays_exposed(): void
     {
         $orderId = $this->startOnBoth();

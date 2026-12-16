@@ -40,6 +40,8 @@ class CreateBatchRequest extends FormRequest
             // Optional: where the new batch is (P23); without a date, today.
             'paddock_id'    => 'nullable|integer',
             'paddock_date'  => 'nullable|date_format:Y-m-d',
+            // Several services in that paddock (a juntada): the one the batch joins.
+            'join_order_id' => 'nullable|integer',
             'knows_to_eat'  => 'nullable|boolean',
             'is_confined'   => 'nullable|boolean',
             'age_in_months' => 'nullable|integer|min:0',

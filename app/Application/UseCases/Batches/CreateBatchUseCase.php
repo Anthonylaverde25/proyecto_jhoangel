@@ -38,6 +38,7 @@ final class CreateBatchUseCase
                     (int) $this->companyContext->getCompanyId(),
                     $dto->userId,
                     PaddockStaySource::BATCH_CREATED,
+                    joinOrderId: $dto->joinOrderId,
                 );
 
                 return $this->repository->findById((int) $batch->getId()) ?? $batch;

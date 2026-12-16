@@ -27,6 +27,8 @@ final readonly class CreateBatchDTO
         public ?int $paddockId = null,
         public ?string $paddockDate = null,
         public ?int $userId = null,
+        /** With several services in the paddock (a juntada), the one the batch joins. */
+        public ?int $joinOrderId = null,
     ) {
     }
 
@@ -47,6 +49,7 @@ final readonly class CreateBatchDTO
             isset($data['paddock_id']) ? (int) $data['paddock_id'] : null,
             isset($data['paddock_date']) ? (string) $data['paddock_date'] : null,
             isset($data['user_id']) ? (int) $data['user_id'] : null,
+            isset($data['join_order_id']) ? (int) $data['join_order_id'] : null,
         );
     }
 }
