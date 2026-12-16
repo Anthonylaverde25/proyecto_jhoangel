@@ -27,7 +27,8 @@ final readonly class WithdrawBullsByAiDTO
         public array $bullDestinations = [],
         public ?string $observations = null,
         public ?FemalesAfterService $femalesAfterService = null,
-        public ?int $femalesPaddockId = null
+        public ?int $femalesPaddockId = null,
+        public array $placeDecisions = []
     ) {
     }
 }

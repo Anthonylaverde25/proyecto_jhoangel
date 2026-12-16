@@ -176,6 +176,7 @@ class ServiceOrderAiController extends Controller
                 ($answer['pending_unnamed'] ?? []) !== [] ? ['Faltan pendientes: ' . implode(', ', $answer['pending_unnamed']) . '.'] : [],
                 in_array('BULLS', $answer['missing'] ?? [], true) ? ['Los toros siguen en el lote: falta decidir qué pasa con ellos.'] : [],
                 in_array('BULL_DESTINATION', $answer['missing'] ?? [], true) ? ['Falta el lote al que van los toros.'] : [],
+                in_array('CONCEPTION', $answer['missing'] ?? [], true) ? ['Falta que digas cuándo se preñaron las que estuvieron antes con otros toros.'] : [],
             );
 
             return response()->json(['message' => 'No se cerró la orden: ' . implode(' ', $reasons), 'data' => $answer], 422);

@@ -7,6 +7,7 @@ namespace App\Application\UseCases\ServiceOrders;
 use App\Application\DTOs\ServiceOrders\CloseServiceOrderDTO;
 use App\Application\DTOs\ServiceOrders\WithdrawBullsByAiDTO;
 use App\Application\Services\ServiceJoining;
+use App\Application\UseCases\Paddocks\ReviewPaddockMovePlaceUseCase;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\FemalesAfterService;
 use App\Core\Enums\ServiceOrderStatus;
@@ -37,6 +38,7 @@ final class WithdrawBullsByAiUseCase
         private readonly IBatchRepository $batches,
         private readonly CloseServiceOrderWithBullWithdrawalUseCase $withdraw,
         private readonly ServiceJoining $joining,
+        private readonly ReviewPaddockMovePlaceUseCase $reviewPlace,
     ) {
     }
 
@@ -91,6 +93,7 @@ final class WithdrawBullsByAiUseCase
 
         // In a juntada its females may stay with the other order's bulls: the user decides.
         $juntada = $this->joining->endPreview((int) $order->getId(), $dto->companyId);
+        $placeReview = null;
         if ($juntada['requires_choice']) {
             $paddock = $juntada['paddock']['name'] ?? 'el potrero';
             $others = implode(' y ', array_map(static fn (array $side): string => (implode(', ', array_column($side['other_bulls'], 'tag')) ?: 'los toros') . " de {$side['code']}", $juntada['sides']));
@@ -99,6 +102,12 @@ final class WithdrawBullsByAiUseCase
                 $problems[] = ['said' => $batchNames, 'kind' => 'FEMALES_IN_JUNTADA', 'message' => "{$batchNames} comparten {$paddock} con {$others}: ¿salen del potrero ese día (y a cuál) o se quedan con esos toros, que las siguen sirviendo?"];
             } elseif ($dto->femalesAfterService === FemalesAfterService::MOVE_OUT && $dto->femalesPaddockId === null) {
                 $problems[] = ['said' => $batchNames, 'kind' => 'FEMALES_PADDOCK_REQUIRED', 'message' => "¿A qué potrero salen {$batchNames}?"];
+            } elseif ($dto->femalesAfterService === FemalesAfterService::MOVE_OUT) {
+                // With bulls in that paddock the user says how they stay with them, as in any move.
+                $placeReview = ($this->reviewPlace)(array_column($juntada['batches'], 'id'), $dto->femalesPaddockId, $dto->withdrawalDate, $dto->companyId, false, $dto->placeDecisions);
+                foreach ($placeReview['missing'] ?? [] as $message) {
+                    $problems[] = ['said' => $batchNames, 'kind' => 'PLACE_QUESTION', 'message' => $message];
+                }
             }
         }
 
@@ -116,6 +125,7 @@ final class WithdrawBullsByAiUseCase
                 'other_orders' => array_map(static fn (array $side): array => ['code' => $side['code'], 'bulls' => array_column($side['other_bulls'], 'tag')], $juntada['sides']),
                 'females_after_service' => $dto->femalesAfterService?->value,
             ] : null,
+            'place_review' => $placeReview,
             'problems' => $problems,
         ];
         if ($problems !== []) {
@@ -132,7 +142,8 @@ final class WithdrawBullsByAiUseCase
                 bullDestinations: array_column($plan, 'destination_batch_id', 'caravan_id'),
                 observations: $dto->observations,
                 femalesAfterService: $dto->femalesAfterService,
-                femalesPaddockId: $dto->femalesPaddockId
+                femalesPaddockId: $dto->femalesPaddockId,
+                placeDecisions: $dto->placeDecisions
             ));
             $dto->dryRun ? DB::rollBack() : DB::commit();
         } catch (Throwable $e) {

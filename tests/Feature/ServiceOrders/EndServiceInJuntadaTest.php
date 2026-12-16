@@ -180,6 +180,31 @@ class EndServiceInJuntadaTest extends VeterinaryTestCase
         $this->assertSame('OPEN', ServiceOrderIncident::where('service_order_id', $this->orderId)->where('type', 'FEMALES_LEFT_WITH_BULLS')->sole()->status);
     }
 
+    public function test_the_ai_withdrawal_asks_how_the_females_stay_with_the_bulls_of_the_paddock_they_go_to(): void
+    {
+        $others = Batch::create(['company_id' => $this->company->id, 'name' => 'Rodeo Sur', 'is_active' => true, 'activity_id' => $this->cows->activity_id]);
+        $this->female('S-001', $others);
+        $this->apiAs('POST', "/batches/{$others->id}/paddock-move", ['paddock_id' => $this->south->id, 'date' => self::JOINED])->assertOk();
+        $this->apiAs('POST', "/batches/{$others->id}/start-service", [
+            'male_caravan_ids' => [$this->bullInTorada('ANTHONY-TORO-TEST-006')->id], 'planned_start_date' => self::JOINED, 'service_type' => 'single',
+        ])->assertStatus(201);
+        $base = [
+            'service_order_id' => $this->orderId, 'withdrawal_date' => self::ENDED, 'destination_batch_id' => $this->torada->id,
+            'females_after_service' => 'MOVE_OUT', 'females_paddock_id' => $this->south->id,
+        ];
+
+        $checked = $this->apiAs('POST', '/service-orders/ai-withdraw-bulls', $base + ['dry_run' => true])->assertOk();
+        $this->assertSame(['PLACE_QUESTION'], array_values(array_unique(array_column($checked->json('data.problems'), 'kind'))));
+        $keys = array_column(array_filter($checked->json('data.place_review.groups'), static fn (array $g): bool => $g['severity'] === 'DECIDE'), 'key');
+        $this->assertEqualsCanonicalizing(["batch:{$this->cows->id}", "batch:{$this->heifers->id}"], $keys);
+        $this->apiAs('POST', '/service-orders/ai-withdraw-bulls', $base)->assertStatus(422)->assertJsonPath('data.recorded', false);
+
+        $decisions = array_map(static fn (string $key): array => ['group' => $key, 'action' => 'ACCEPT'], $keys);
+        $this->apiAs('POST', '/service-orders/ai-withdraw-bulls', $base + ['place_decisions' => $decisions])
+            ->assertStatus(201)->assertJsonPath('data.recorded', true);
+        $this->assertSame($this->south->id, (int) BatchPaddockStay::where('batch_id', $this->cows->id)->whereNull('left_on')->sole()->paddock_id);
+    }
+
     /** @param array<string, mixed> $extra */
     private function closeService(array $extra = [])
     {

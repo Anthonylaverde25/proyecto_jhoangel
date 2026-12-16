@@ -7,6 +7,7 @@ namespace App\Application\UseCases\ServiceOrders;
 use App\Application\DTOs\ServiceOrders\AiClosingDictationDTO;
 use App\Application\DTOs\ServiceOrders\CloseServiceOrderByAiDTO;
 use App\Application\Services\AiServiceOrderClosingPolicy;
+use App\Application\Services\ConceptionOriginReview;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\ServiceClosureBullAction;
 use App\Core\Enums\ServiceOrderStatus;
@@ -24,7 +25,8 @@ use Throwable;
  * The vientres come by tag as the user said them (the number alone is a suggestion, confirmed
  * when recording with the full tag). The check names what is still missing instead of failing: a
  * pending vientre nobody named, the decision on the bulls still in. A bull leaving now goes back
- * to his origin batch unless the user names another. When nothing is missing, the closing of the
+ * to his origin batch unless the user names another. Pregnant ones that were with other bulls
+ * before are asked about too: when they got pregnant is the user's word, never read from the months. When nothing is missing, the closing of the
  * screen runs inside a transaction (rolled back while checking) and its outcome is reported: the
  * final rate, the animals moved, a continuation or a transfer order, the empties still to confirm.
  *
@@ -35,12 +37,14 @@ final class CloseServiceOrderByDictationUseCase
     public const MISSING_PENDING = 'PENDING';
     public const MISSING_BULLS = 'BULLS';
     public const MISSING_BULL_DESTINATION = 'BULL_DESTINATION';
+    public const MISSING_CONCEPTION = 'CONCEPTION';
 
     public function __construct(
         private readonly IServiceOrderRepository $orders,
         private readonly IBatchRepository $batches,
         private readonly AiServiceOrderClosingPolicy $policy,
         private readonly CloseServiceOrderByAiUseCase $close,
+        private readonly ConceptionOriginReview $conceptionOrigins,
     ) {
     }
 
@@ -94,6 +98,13 @@ final class CloseServiceOrderByDictationUseCase
             $missing[] = self::MISSING_PENDING;
         }
 
+        $questions = array_map(static fn (array $question): array => $question + [
+            'answered' => array_filter($question['females'], static fn (array $f): bool => !isset($dto->conceptionOrigins[$f['caravan_id']])) === [],
+        ], $this->conceptionOrigins->questions($order, [], $dto->closingDate));
+        if (in_array(false, array_column($questions, 'answered'), true)) {
+            $missing[] = self::MISSING_CONCEPTION;
+        }
+
         $needsBulls = $this->policy->needsBullDecision($order);
         $bulls = $needsBulls ? $this->bullPlan($order, $dto) : [];
         $bullDestination = $dto->bullDestinationBatchId;
@@ -126,6 +137,7 @@ final class CloseServiceOrderByDictationUseCase
             'resolved' => $resolved,
             'problems' => $problems,
             'missing' => $missing,
+            'conception_questions' => $questions,
             'pending_unnamed' => array_map(static fn (int $id): string => $byId[$id] ?? (string) $id, $unnamed),
             'needs_bull_decision' => $needsBulls,
             'bulls' => $bulls,
@@ -157,7 +169,8 @@ final class CloseServiceOrderByDictationUseCase
                 remainingFemalesAction: $dto->remainingFemalesAction,
                 remainingFemalesTargetBatchId: $dto->remainingFemalesTargetBatchId,
                 emptyFemaleIds: $emptyIds,
-                pregnantFemaleIds: $pregnantIds
+                pregnantFemaleIds: $pregnantIds,
+                conceptionOrigins: $dto->conceptionOrigins
             ));
             $dto->dryRun ? DB::rollBack() : DB::commit();
         } catch (ServiceOrderDomainException $e) {
@@ -183,8 +196,10 @@ final class CloseServiceOrderByDictationUseCase
                 'closed' => !$dto->dryRun,
                 'already_closed' => (bool) $result['already_closed'],
                 'after' => [
-                    'pregnant' => $after['pregnant'],
-                    'empty' => $after['empty'],
+                    // Over the females chosen for the service; the unplanned exposure is told apart.
+                    'pregnant' => $after['rated_pregnant'],
+                    'empty' => $after['rated_empty'],
+                    'unplanned' => $after['unplanned'],
                     'not_diagnosed' => $after['not_diagnosed'],
                     'exited' => $after['exited'],
                     'final_rate' => $closed->getFinalPregnancyRate() ?? $after['partial_rate'],

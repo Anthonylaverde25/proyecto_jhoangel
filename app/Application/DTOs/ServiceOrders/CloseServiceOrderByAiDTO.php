@@ -18,6 +18,7 @@ final readonly class CloseServiceOrderByAiDTO
      * @param list<array{female_caravan_id: int, reason: string, notes: ?string}> $notDiagnosed
      * @param list<int> $emptyFemaleIds pending vientres stated empty at the closing
      * @param list<int> $pregnantFemaleIds pending vientres stated pregnant at the closing
+     * @param array<int, \App\Core\Enums\ConceptionOrigin> $conceptionOrigins when each female asked about got pregnant
      */
     public function __construct(
         public int $serviceOrderId,
@@ -33,7 +34,8 @@ final readonly class CloseServiceOrderByAiDTO
         public ?ServiceClosureRemainingFemalesAction $remainingFemalesAction = null,
         public ?int $remainingFemalesTargetBatchId = null,
         public array $emptyFemaleIds = [],
-        public array $pregnantFemaleIds = []
+        public array $pregnantFemaleIds = [],
+        public array $conceptionOrigins = []
     ) {
     }
 }

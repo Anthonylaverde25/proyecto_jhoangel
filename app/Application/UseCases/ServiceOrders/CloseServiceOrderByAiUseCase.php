@@ -84,7 +84,8 @@ final class CloseServiceOrderByAiUseCase
                 scheduledMovementDate: $dto->scheduledMovementDate,
                 remainingFemalesAction: $dto->remainingFemalesAction,
                 remainingFemalesTargetBatchId: $dto->remainingFemalesTargetBatchId,
-                observations: $dto->observations
+                observations: $dto->observations,
+                conceptionOrigins: $dto->conceptionOrigins
             ));
         } catch (ServiceOrderDomainException $e) {
             throw $this->withPendingTags($e, $dto);

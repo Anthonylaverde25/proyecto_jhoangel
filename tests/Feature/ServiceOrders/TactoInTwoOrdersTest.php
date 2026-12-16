@@ -114,7 +114,10 @@ class TactoInTwoOrdersTest extends ServiceFieldTestCase
 
         $this->close($this->closing([[0, 5], [1, 3], [2, 3], [3, null]], [0 => 'BEFORE']))->assertSuccessful();
 
-        $this->assertEqualsWithDelta(66.67, (float) ServiceOrder::find($this->first)->final_pregnancy_rate, 0.01);
+        // She was left there without planning it: told apart, the rate of the cows chosen for it stays.
+        $this->assertEqualsWithDelta(50.0, (float) ServiceOrder::find($this->first)->final_pregnancy_rate, 0.01);
+        $this->assertSame('PREGNANT', $this->femaleRow($this->first, $this->ids[0])->reproductive_status);
+        $this->assertSame(1, $this->apiAs('GET', "/service-orders/{$this->first}/diagnosis")->assertOk()->json('summary.unplanned.pregnant'));
         $this->assertSame('SUCCESS', $this->statusOf($this->first));
     }
 
@@ -124,6 +127,29 @@ class TactoInTwoOrdersTest extends ServiceFieldTestCase
 
         $this->assertSame([], $this->apiAs('POST', "/service-orders/{$this->second}/closing-preview", $close)->assertOk()->json('data.conception_questions'));
         $this->close($close)->assertSuccessful();
+    }
+
+    public function test_the_ai_closing_asks_when_they_got_pregnant_and_records_the_answer(): void
+    {
+        $this->tacto($this->second, $this->ids[0], 5)->assertSuccessful();
+        $said = ['empties' => array_map(fn (int $i): string => $this->tagOf($this->ids[$i]), [1, 2, 3]), 'closing_date' => $this->day(0)];
+        $url = "/service-orders/{$this->second}/ai-close";
+
+        $checked = $this->apiAs('POST', $url, $said + ['dry_run' => true])->assertOk();
+        $this->assertSame([false, ['CONCEPTION']], [$checked->json('data.ready'), $checked->json('data.missing')]);
+        $this->assertSame([$this->ids[0]], array_column($checked->json('data.conception_questions.0.females'), 'caravan_id'));
+        $this->apiAs('POST', $url, $said)->assertStatus(422)->assertSee('se pre\u00f1aron', false);
+        $this->assertSame('BULLS_WITHDRAWN', $this->statusOf($this->second));
+
+        $answered = $said + ['conception_origins' => [['female_caravan_id' => $this->ids[0], 'origin' => 'BEFORE']]];
+        $this->assertTrue($this->apiAs('POST', $url, $answered + ['dry_run' => true])->assertOk()->json('data.ready'));
+        $this->apiAs('POST', $url, $answered)->assertStatus(201)->assertJsonPath('data.closed', true);
+        $this->assertSame('PREGNANT_BEFORE_SERVICE', $this->femaleRow($this->second, $this->ids[0])->not_diagnosed_reason);
+    }
+
+    private function tagOf(int $femaleId): string
+    {
+        return (string) \App\Models\Caravan::findOrFail($femaleId)->identification;
     }
 
     /**

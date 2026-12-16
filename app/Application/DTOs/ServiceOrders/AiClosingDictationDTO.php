@@ -18,6 +18,7 @@ final readonly class AiClosingDictationDTO
      * @param list<string> $emptyTags pending vientres stated empty
      * @param list<string> $pregnantTags pending vientres stated pregnant
      * @param list<array{tag: string, reason: string, notes: ?string}> $notDiagnosed
+     * @param array<int, \App\Core\Enums\ConceptionOrigin> $conceptionOrigins when each female asked about got pregnant
      */
     public function __construct(
         public int $serviceOrderId,
@@ -36,7 +37,8 @@ final readonly class AiClosingDictationDTO
         public ?int $remainingFemalesTargetBatchId = null,
         public array $pregnantTags = [],
         /** "El resto no se encontró": every pending vientre not named, without diagnosis for this reason. */
-        public ?string $restNotDiagnosedReason = null
+        public ?string $restNotDiagnosedReason = null,
+        public array $conceptionOrigins = []
     ) {
     }
 }

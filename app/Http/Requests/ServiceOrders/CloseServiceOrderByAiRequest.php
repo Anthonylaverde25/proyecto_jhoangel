@@ -8,6 +8,7 @@ use App\Application\DTOs\ServiceOrders\AiClosingDictationDTO;
 use App\Core\Enums\NotDiagnosedReason;
 use App\Core\Enums\ServiceClosureBullAction;
 use App\Core\Enums\ServiceClosureRemainingFemalesAction;
+use App\Core\Enums\ConceptionOrigin;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -39,6 +40,10 @@ class CloseServiceOrderByAiRequest extends FormRequest
             'rest_not_diagnosed_reason' => ['nullable', Rule::enum(NotDiagnosedReason::class)->only(NotDiagnosedReason::declarable())],
             'pregnant' => 'nullable|array|max:200',
             'pregnant.*' => 'string|max:40',
+            // When the pregnant ones that were with other bulls before got pregnant, in the user's words.
+            'conception_origins' => 'nullable|array|max:400',
+            'conception_origins.*.female_caravan_id' => 'required|integer|distinct',
+            'conception_origins.*.origin' => ['required', Rule::enum(ConceptionOrigin::class)],
             'empties_target_batch_id' => 'nullable|integer',
             'bull_action' => ['nullable', Rule::enum(ServiceClosureBullAction::class)],
             'bull_destination_batch_id' => 'nullable|integer',
@@ -90,7 +95,11 @@ class CloseServiceOrderByAiRequest extends FormRequest
             remainingFemalesAction: $remaining !== null ? ServiceClosureRemainingFemalesAction::from((string) $remaining) : null,
             remainingFemalesTargetBatchId: $int('remaining_females_target_batch_id'),
             restNotDiagnosedReason: $this->validated('rest_not_diagnosed_reason'),
-            pregnantTags: array_values(array_map(static fn ($tag): string => trim((string) $tag), (array) ($this->validated('pregnant') ?? [])))
+            pregnantTags: array_values(array_map(static fn ($tag): string => trim((string) $tag), (array) ($this->validated('pregnant') ?? []))),
+            conceptionOrigins: array_map(
+                static fn (string $origin): ConceptionOrigin => ConceptionOrigin::from($origin),
+                array_column((array) ($this->validated('conception_origins') ?? []), 'origin', 'female_caravan_id')
+            )
         );
     }
 }

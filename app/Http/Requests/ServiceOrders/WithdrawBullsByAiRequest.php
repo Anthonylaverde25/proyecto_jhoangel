@@ -34,6 +34,8 @@ class WithdrawBullsByAiRequest extends FormRequest
             'observations' => 'nullable|string|max:1000',
             'females_after_service' => 'nullable|in:MOVE_OUT,STAY_WITH_BULLS',
             'females_paddock_id' => 'nullable|integer|min:1',
+            // The paddock its females go to has bulls too: how they stay with them.
+            ...PlaceDecisionRules::rules(),
         ];
     }
 
@@ -61,7 +63,8 @@ class WithdrawBullsByAiRequest extends FormRequest
             ], array_values((array) ($this->validated('bull_destinations') ?? []))),
             observations: $this->validated('observations'),
             femalesAfterService: $this->validated('females_after_service') !== null ? FemalesAfterService::from((string) $this->validated('females_after_service')) : null,
-            femalesPaddockId: $int('females_paddock_id')
+            femalesPaddockId: $int('females_paddock_id'),
+            placeDecisions: PlaceDecisionRules::read($this->validated('place_decisions') ?? [])
         );
     }
 }
