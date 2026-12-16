@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\ItemCategoryController;
 use App\Http\Controllers\Api\ItemController;
 use App\Http\Controllers\Api\ItemPresentationController;
+use App\Http\Controllers\Api\MaleServiceAgeSettingsController;
 use App\Http\Controllers\Api\MilestoneWeighingController;
 use App\Http\Controllers\Api\PaddockController;
 use App\Http\Controllers\Api\PartnerContactController;
@@ -26,6 +27,8 @@ Route::middleware('permission:settings.livestock.write')->group(function (): voi
     Route::put('/settings/milestone-weighing-windows', [MilestoneWeighingController::class, 'saveWindows']);
     // Every how many days a natural service is asked by WhatsApp where it is (P27).
     Route::put('/settings/service-reminder', [ServiceReminderSettingsController::class, 'save']);
+    // From what age an entire male can serve, and how long before to warn about him.
+    Route::put('/settings/male-service-age', [MaleServiceAgeSettingsController::class, 'save']);
 });
 
 // Paddocks and pens of the company: reading is open (selectors); the catalog is Configuración → Hacienda.
@@ -42,6 +45,7 @@ Route::middleware('permission:settings.livestock.write')->group(function (): voi
 // The scales are read by every screen that loads births or weanings.
 Route::get('/settings/milestone-weighing-windows', [MilestoneWeighingController::class, 'windows']);
 Route::get('/settings/service-reminder', [ServiceReminderSettingsController::class, 'show']);
+Route::get('/settings/male-service-age', [MaleServiceAgeSettingsController::class, 'show']);
 
 // Catalog of items and services (Delivery B1): per company. Reading units and categories is open
 // to any member (selectors); creating and changing them is Configuración → Insumos.

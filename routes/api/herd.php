@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\ImportCaravansController;
 use App\Http\Controllers\Api\ListActivityMovementsController;
 use App\Http\Controllers\Api\ListReplacementHeifersController;
 use App\Http\Controllers\Api\LookupCaravansController;
+use App\Http\Controllers\Api\MalesAtRiskController;
 use App\Http\Controllers\Api\ObtainCact01OrderController;
 use App\Http\Controllers\Api\OperationalKpiController;
 use App\Http\Controllers\Api\PaddockController;
@@ -113,10 +114,12 @@ Route::post('/caravans/dehornings/{id}/void', [DehorningController::class, 'void
     ->middleware('permission:herd.animals.void');
 
 // ─── Lotes (herd.batches) ────────────────────────────────────────────────────
-// `reserve` and `out-of-type` must be declared before the resource's `{batch}`.
+// `reserve`, `out-of-type` and `males-at-risk` must be declared before the resource's `{batch}`.
 Route::get('/batches/reserve', [BatchController::class, 'reserve'])->middleware('permission:herd.batches.write');
 // The animals whose batch type no longer receives them: a pending, resolved by moving them.
 Route::get('/batches/out-of-type', AnimalsOutOfBatchTypeController::class)->middleware('permission:herd.batches.view');
+// The males not castrated that live with females: castrate, separate or leave, the rancher decides.
+Route::get('/batches/males-at-risk', MalesAtRiskController::class)->middleware('permission:herd.batches.view');
 Route::get('/batches', [BatchController::class, 'index']);
 Route::post('/batches', [BatchController::class, 'store'])->middleware('permission:herd.batches.write');
 Route::get('/batches/{batch}', [BatchController::class, 'show'])->middleware('permission:herd.batches.view');

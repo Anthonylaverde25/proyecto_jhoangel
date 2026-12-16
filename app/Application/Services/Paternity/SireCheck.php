@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Application\Services\Paternity;
 
 use App\Core\Interfaces\ICompanyContext;
+use App\Core\Interfaces\IMaleServiceAgeRepository;
 use App\Core\Interfaces\IPaternityRepository;
 use App\Core\Interfaces\IPedigreeRepository;
 use App\Core\Services\ConceptionWindow;
 use App\Core\Services\SireEligibility;
+use App\Core\ValueObjects\MaleServiceAge;
 
 /**
  * Checks a sire chosen for a calf against its estimated conception: the same rule the screens use
@@ -22,6 +24,7 @@ final class SireCheck
         private readonly SireEligibility $eligibility,
         private readonly ?IPedigreeRepository $pedigreeRepository = null,
         private readonly ?ICompanyContext $companyContext = null,
+        private readonly ?IMaleServiceAgeRepository $serviceAges = null,
     ) {
     }
 
@@ -55,11 +58,19 @@ final class SireCheck
         }
 
         $window = ConceptionWindow::forBirth($calfBirthDate);
-        $refusal = $this->eligibility->refusal($male, $window);
+        $refusal = $this->eligibility->refusal($male, $window, $this->serviceAge($companyId));
 
         return [
             'refusal' => $refusal,
             'notice' => $refusal === null ? $this->eligibility->castrationNotice($male, $window) : null,
         ];
+    }
+
+    private function serviceAge(?int $companyId): int
+    {
+        $company = $companyId ?? $this->companyContext?->getCompanyId();
+        $age = $company !== null ? $this->serviceAges?->forCompany((int) $company) : null;
+
+        return ($age ?? new MaleServiceAge())->monthsForPaternity();
     }
 }

@@ -87,7 +87,7 @@ final class PaddockOccupancyPolicy
     }
 
     /**
-     * Females a bull could get pregnant on the day: not pregnant, of breeding age or already weaned.
+     * Females a bull could get pregnant on the day: not pregnant, and of breeding age or not a calf at foot.
      *
      * @return list<array{id: int, tag: string}>
      */
@@ -113,7 +113,7 @@ final class PaddockOccupancyPolicy
     {
         $males = [];
         foreach ($batch->animals as $animal) {
-            if (!$animal->female && !in_array($animal->id, $exceptIds, true) && $animal->sire !== null && $this->fertileOn($animal->sire, $date)) {
+            if (!$animal->female && !in_array($animal->id, $exceptIds, true) && $animal->sire !== null && $this->fertileOn($animal->sire, $date, $batch->maleServiceAgeMonths)) {
                 $males[] = ['id' => $animal->id, 'tag' => $animal->tag];
             }
         }
@@ -174,7 +174,7 @@ final class PaddockOccupancyPolicy
                 if (in_array($animal->id, $place->bullIds, true)) {
                     continue;
                 }
-                if ($animal->sire !== null && $this->fertileOn($animal->sire, $place->date)) {
+                if ($animal->sire !== null && $this->fertileOn($animal->sire, $place->date, $batch->maleServiceAgeMonths)) {
                     $fertileMales[] = ['id' => $animal->id, 'tag' => $animal->tag];
                 } else {
                     $otherMales++;
@@ -290,12 +290,17 @@ final class PaddockOccupancyPolicy
 
     /**
      * Why a non-pregnant female should not be with the bulls; null when she is one the service is
-     * for, false for a calf at foot (no age to conceive, normal beside her mother).
+     * for, false for a calf at foot (no age to conceive, normal beside her mother). Only a recorded
+     * nursing makes her one: a calf with no mother on record is asked about like a weaned one.
      */
     private function unfitReason(PlaceAnimal $female, PlaceBatch $batch): string|false|null
     {
         if (!$female->reproductiveCategory) {
-            return $female->weaned ? 'Ternera destetada' : false;
+            return match ($female->nursing) {
+                true => false,
+                false => 'Ternera destetada',
+                null => 'Ternera sin madre registrada',
+            };
         }
         if (!$batch->breedingBatch) {
             return 'Lote de ' . ($batch->activityName ?? 'otra actividad');
@@ -308,9 +313,9 @@ final class PaddockOccupancyPolicy
     }
 
     /** A male that can sire on the day: of service age (unknown birth = adult) and not castrated yet. */
-    private function fertileOn(SireFacts $male, string $date): bool
+    private function fertileOn(SireFacts $male, string $date, int $serviceAgeMonths): bool
     {
-        $period = $this->sires->fertilePeriod($male);
+        $period = $this->sires->fertilePeriod($male, $serviceAgeMonths);
         if ($period === null) {
             return false;
         }

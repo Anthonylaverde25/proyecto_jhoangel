@@ -10,6 +10,7 @@ use App\Models\Activity;
 use App\Models\AnimalCategory;
 use App\Models\Batch;
 use App\Models\Caravan;
+use App\Models\CaravanLineage;
 use App\Models\CaravanGestation;
 use App\Models\CaravanMovement;
 use App\Models\Company;
@@ -126,6 +127,7 @@ class StartServiceOnOperationalBatchTest extends VeterinaryTestCase
         $heifer->update(['category_id' => $this->category('VAQUILLONA', 'Vaquillona', 'H', true)->id]);
         $calf = $this->cow('SRV-CAT-03');
         $calf->update(['category_id' => $this->category('TERNERO', 'Ternero', 'BOTH', false)->id, 'teeth' => 0]);
+        CaravanLineage::create(['caravan_id' => $calf->id, 'mother_id' => $cow->id, 'birth_date' => '2026-09-01', 'is_nursing' => true]);
         $bull = $this->bullIn('ANTHONY-TORO-TEST-004', $this->bullPaddock);
 
         $natural = $this->start([$bull->id])->assertStatus(201);

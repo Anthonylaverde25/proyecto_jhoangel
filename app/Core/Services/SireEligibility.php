@@ -6,20 +6,21 @@ namespace App\Core\Services;
 
 use App\Core\Enums\AnimalSex;
 use App\Core\Enums\CastrationStatus;
+use App\Core\ValueObjects\MaleServiceAge;
 use App\Core\ValueObjects\SireFacts;
 use DateTimeImmutable;
 
 /**
  * Whether a male could have sired a calf conceived in a given window: he was old enough to serve
- * and not castrated yet. The current category alone is not enough: a calf today was never a sire,
- * but a steer today may have served as a young bull and been castrated afterwards. What is not
- * known never excludes him: a bought bull without a birth date is still offered.
+ * and not castrated yet. The current category alone is not enough: a steer today may have served as
+ * a young bull and been castrated afterwards, and a male still loaded as a calf may already be of
+ * service age. What is not known never excludes a bull without a birth date; a calf without one is
+ * taken for what its category says.
+ *
+ * The age of service is the company's (MaleServiceAge); the default applies when none is given.
  */
 final class SireEligibility
 {
-    /** The youngest a bull can serve: a precocious young bull, so no real sire is ever hidden. */
-    public const MIN_SERVICE_AGE_MONTHS = 10;
-
     private const CALF_CATEGORY = 'TERNERO';
 
     public function __construct(private readonly CastrationPolicy $castration)
@@ -28,19 +29,24 @@ final class SireEligibility
 
     /**
      * The span in which he could sire: from the day he reached service age (null when his birth is
-     * unknown) to the day he was castrated (null while intact). Null when he never could: a calf,
-     * or a steer whose castration was never registered.
+     * unknown) to the day he was castrated (null while intact). Null when he never could: a calf
+     * of unknown age, one castrated before service age, or a steer whose castration was never
+     * registered.
      *
      * @return array{from: ?string, until: ?string}|null
      */
-    public function fertilePeriod(SireFacts $male): ?array
+    public function fertilePeriod(SireFacts $male, int $serviceAgeMonths = MaleServiceAge::DEFAULT_MONTHS): ?array
     {
-        if ($this->isCalf($male) || $this->castratedWithoutDate($male)) {
+        if ($this->isCalfOfUnknownAge($male) || $this->castratedWithoutDate($male)) {
+            return null;
+        }
+        $from = $this->serviceAgeDate($male, $serviceAgeMonths);
+        if ($from !== null && $male->castratedOn !== null && $male->castratedOn <= $from) {
             return null;
         }
 
         return [
-            'from' => $this->serviceAgeDate($male),
+            'from' => $from,
             'until' => $male->castratedOn,
         ];
     }
@@ -50,11 +56,11 @@ final class SireEligibility
      *
      * @param array{from: string, to: string} $window
      */
-    public function refusal(SireFacts $male, array $window): ?string
+    public function refusal(SireFacts $male, array $window, int $serviceAgeMonths = MaleServiceAge::DEFAULT_MONTHS): ?string
     {
         $tag = $male->identification;
 
-        if ($this->isCalf($male)) {
+        if ($this->isCalfOfUnknownAge($male)) {
             return "{$tag} es ternero: no tenía edad para servir.";
         }
         if ($this->castratedWithoutDate($male)) {
@@ -65,9 +71,9 @@ final class SireEligibility
         if ($male->castratedOn !== null && $male->castratedOn < $window['from']) {
             return "{$tag} se castró el {$this->format($male->castratedOn)}, antes de la concepción estimada ({$this->format($window['from'])} – {$this->format($window['to'])}).";
         }
-        $serviceAge = $this->serviceAgeDate($male);
+        $serviceAge = $this->serviceAgeDate($male, $serviceAgeMonths);
         if ($serviceAge !== null && $serviceAge > $window['to']) {
-            return "{$tag} tenía menos de " . self::MIN_SERVICE_AGE_MONTHS . " meses en la concepción estimada (nació el {$this->format((string) $male->birthDate)}).";
+            return "{$tag} tenía menos de {$serviceAgeMonths} meses en la concepción estimada (nació el {$this->format((string) $male->birthDate)}).";
         }
 
         return null;
@@ -89,9 +95,9 @@ final class SireEligibility
         return "{$male->identification} se castró el {$this->format($male->castratedOn)}, {$when} la concepción estimada: pudo ser el padre.";
     }
 
-    private function isCalf(SireFacts $male): bool
+    private function isCalfOfUnknownAge(SireFacts $male): bool
     {
-        return strtoupper(trim($male->categoryCode ?? '')) === self::CALF_CATEGORY;
+        return $male->birthDate === null && strtoupper(trim($male->categoryCode ?? '')) === self::CALF_CATEGORY;
     }
 
     private function castratedWithoutDate(SireFacts $male): bool
@@ -100,14 +106,14 @@ final class SireEligibility
             && $this->castration->status(AnimalSex::MALE, $male->categoryCode, false) === CastrationStatus::CASTRATED;
     }
 
-    private function serviceAgeDate(SireFacts $male): ?string
+    private function serviceAgeDate(SireFacts $male, int $serviceAgeMonths): ?string
     {
         if ($male->birthDate === null) {
             return null;
         }
 
         return (new DateTimeImmutable(substr($male->birthDate, 0, 10)))
-            ->modify('+' . self::MIN_SERVICE_AGE_MONTHS . ' months')
+            ->modify("+{$serviceAgeMonths} months")
             ->format('Y-m-d');
     }
 

@@ -79,7 +79,7 @@ final class UnplannedCrossingDetector
             null,
             null,
             ServiceOrderIncidentType::UNPLANNED_CROSSING,
-            "Desde el " . date('d/m/Y', (int) strtotime($date)) . " en {$paddock} hay toros sin orden de servicio ({$tags}) junto a {$vientres} de {$where}.",
+            "Desde el " . date('d/m/Y', (int) strtotime($date)) . " en {$paddock} hay machos enteros sin orden de servicio ({$tags}) junto a {$vientres} de {$where}.",
             [
                 'date' => $date,
                 'bull_ids' => array_column($bulls, 'id'),

@@ -6,6 +6,7 @@ namespace App\Application\Services;
 
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IBatchRepository;
+use App\Core\Interfaces\IMaleServiceAgeRepository;
 use App\Core\Interfaces\IPaddockRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Interfaces\IServicePlaceReader;
@@ -25,6 +26,7 @@ final class PlaceBatchReader
         private readonly IPaddockRepository $paddocks,
         private readonly IServiceOrderRepository $orders,
         private readonly ServiceStartPolicy $startPolicy,
+        private readonly IMaleServiceAgeRepository $serviceAges,
     ) {
     }
 
@@ -37,6 +39,7 @@ final class PlaceBatchReader
     public function read(array $batchIds, array $servedBatchIds, int $companyId, ?int $orderId = null): array
     {
         $animals = $this->reader->animalsOf($batchIds, $companyId);
+        $serviceAge = $this->serviceAges->forCompany($companyId);
         $result = [];
         foreach ($batchIds as $batchId) {
             $entity = $this->batches->findById($batchId)
@@ -58,6 +61,7 @@ final class PlaceBatchReader
                 canBeServed: $canBeServed,
                 activityName: $entity->getActivityName(),
                 animals: $animals[$batchId] ?? [],
+                maleServiceAgeMonths: $serviceAge->months,
             );
         }
 

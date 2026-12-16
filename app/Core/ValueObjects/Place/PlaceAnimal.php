@@ -9,6 +9,9 @@ use App\Core\ValueObjects\SireFacts;
 /**
  * An animal in the place where bulls are about to go out, with what the occupancy rules need to
  * know of it. Males carry their sire facts; females their breeding state.
+ *
+ * `nursing` is what the link to her mother says: true at foot, false weaned, null when no mother is
+ * on record (a calf bought or loaded on her own), which never counts as being at foot.
  */
 final readonly class PlaceAnimal
 {
@@ -20,7 +23,7 @@ final readonly class PlaceAnimal
         public bool $breedingEligible,
         public ?string $exclusionLabel,
         public bool $pregnant,
-        public bool $weaned,
+        public ?bool $nursing,
         public ?SireFacts $sire = null,
     ) {
     }

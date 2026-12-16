@@ -57,7 +57,7 @@ class PaddockOccupancyPolicyTest extends TestCase
         $groups = $this->review($this->served('Vientres 1', [
             $this->cow(),
             $this->cow(eligible: false, label: 'Sin desarrollo / se retiene sin servicio'),
-            $this->calf(weaned: true),
+            $this->calf(nursing: false),
         ]));
 
         $unfit = $this->group($groups, PlaceGroup::UNFIT_IN_SERVED);
@@ -98,6 +98,22 @@ class PaddockOccupancyPolicyTest extends TestCase
         $this->assertSame([PlaceGroup::MOVE, PlaceGroup::CHANGE_PLACE, PlaceGroup::ACCEPT], $other->options);
         $this->assertSame(PlaceGroup::MOVE, $other->default);
         $this->assertSame(['Lote de Recría', 'Lote de Recría'], array_column($other->caravans, 'reason'));
+    }
+
+    public function test_calves_with_no_mother_on_record_are_asked_about_and_never_taken_as_at_foot(): void
+    {
+        $groups = $this->review(
+            $this->served('Vientres 1', [$this->cow(), $this->calf()]),
+            $this->other('Recría', [$this->calf(nursing: null), $this->calf(nursing: null), $this->male(category: 'NOVILLITO')], breeding: false, activity: 'Recría'),
+        );
+
+        $this->assertSame([PlaceGroup::SERVED, PlaceGroup::OTHER_BATCH], $this->kinds($groups));
+        $this->assertSame(1, $groups[0]->counts['calves_at_foot']);
+        $this->assertSame(PlaceGroup::DECIDE, $groups[1]->severity);
+        $this->assertSame(PlaceGroup::MOVE, $groups[1]->default);
+        $this->assertSame(['Ternera sin madre registrada', 'Ternera sin madre registrada'], array_column($groups[1]->caravans, 'reason'));
+        $this->assertSame(0, $groups[1]->counts['calves_at_foot']);
+        $this->assertCount(2, $this->policy->exposableFemales($this->other('Recría', [$this->calf(nursing: null), $this->calf(nursing: false), $this->calf()])));
     }
 
     public function test_fertile_males_and_quarantine_stop_the_start_and_another_order_is_only_told(): void
@@ -155,21 +171,21 @@ class PaddockOccupancyPolicyTest extends TestCase
     {
         $id = $this->nextId++;
 
-        return new PlaceAnimal($id, "V-{$id}", true, true, $eligible, $label, $pregnant, false);
+        return new PlaceAnimal($id, "V-{$id}", true, true, $eligible, $label, $pregnant, null);
     }
 
-    private function calf(bool $weaned = false): PlaceAnimal
+    private function calf(?bool $nursing = true): PlaceAnimal
     {
         $id = $this->nextId++;
 
-        return new PlaceAnimal($id, "T-{$id}", true, false, true, null, false, $weaned);
+        return new PlaceAnimal($id, "T-{$id}", true, false, true, null, false, $nursing);
     }
 
     private function male(?string $birth = null, ?string $castratedOn = null, ?string $category = 'TORO'): PlaceAnimal
     {
         $id = $this->nextId++;
 
-        return new PlaceAnimal($id, "M-{$id}", false, true, true, null, false, false, new SireFacts($id, "M-{$id}", $category, $category, $birth, $castratedOn));
+        return new PlaceAnimal($id, "M-{$id}", false, true, true, null, false, null, new SireFacts($id, "M-{$id}", $category, $category, $birth, $castratedOn));
     }
 
     /**

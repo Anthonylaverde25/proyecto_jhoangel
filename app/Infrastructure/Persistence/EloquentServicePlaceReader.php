@@ -69,8 +69,8 @@ final class EloquentServicePlaceReader implements IServicePlaceReader
                 breedingEligible: $row->is_breeding_eligible === null || (bool) $row->is_breeding_eligible,
                 exclusionLabel: BreedingExclusionReason::tryFrom((string) $row->breeding_exclusion_reason)?->label(),
                 pregnant: (bool) $row->is_pregnant,
-                // A calf no longer at foot: only a recorded weaning says so.
-                weaned: $row->lineage_id !== null && (!(bool) $row->is_nursing || $row->nursing_ended_at !== null),
+                // Without a mother on record nothing says she is at foot.
+                nursing: $row->lineage_id !== null ? (bool) $row->is_nursing && $row->nursing_ended_at === null : null,
                 sire: $female ? null : new SireFacts(
                     id: (int) $row->id,
                     identification: (string) $row->identification,

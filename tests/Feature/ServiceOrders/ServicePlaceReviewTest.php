@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Tests\Feature\ServiceOrders;
 
 use App\Models\Activity;
+use App\Models\AnimalCategory;
 use App\Models\Batch;
 use App\Models\BatchPaddockStay;
 use App\Models\BatchType;
 use App\Models\Caravan;
+use App\Models\CaravanLineage;
 use App\Models\Paddock;
 use App\Models\ServiceOrder;
 use App\Models\ServiceOrderBatch;
@@ -194,6 +196,42 @@ class ServicePlaceReviewTest extends VeterinaryTestCase
         $this->assertTrue(ServiceOrderFemale::where('service_order_id', $orderId)->where('female_caravan_id', $this->immature->id)->exists());
         $this->assertSame(2, ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'UNWANTED_EXPOSURE')->count());
         $this->assertFalse(ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $this->neighbours->id)->exists());
+    }
+
+    public function test_calves_with_no_mother_on_record_are_asked_about_and_reach_the_tacto_when_accepted(): void
+    {
+        $calves = AnimalCategory::updateOrCreate(['code' => 'TERNERO'], ['name' => 'Ternero', 'sex' => 'BOTH', 'is_reproductive' => false]);
+        $this->stay($this->rearing, $this->south);
+        $calf = $this->female('R-100', $this->rearing);
+        $atFoot = $this->female('R-101', $this->cows);
+        foreach ([$calf, $atFoot] as $young) {
+            $young->update(['category_id' => $calves->id, 'teeth' => 0]);
+        }
+        $mother = Caravan::where('identification', 'V-001')->firstOrFail();
+        CaravanLineage::create(['caravan_id' => $atFoot->id, 'mother_id' => $mother->id, 'birth_date' => '2026-09-01', 'is_nursing' => true]);
+        $bull = $this->bull('ANTHONY-TORO-TEST-004');
+        $decisions = [
+            ['group' => "unfit:{$this->cows->id}", 'action' => 'SET_ASIDE', 'destination_batch_id' => $this->empties->id],
+            ['group' => "batch:{$this->neighbours->id}", 'action' => 'MOVE', 'destination_paddock_id' => $this->north->id],
+        ];
+
+        $refused = $this->start([$bull->id], $decisions)->assertStatus(422);
+        $this->assertSame(["place_decisions.batch:{$this->rearing->id}"], array_keys($refused->json('errors')));
+
+        $orderId = (int) $this->start([$bull->id], [...$decisions, ['group' => "batch:{$this->rearing->id}", 'action' => 'ACCEPT']])
+            ->assertStatus(201)->json('id');
+
+        $exposed = ServiceOrderFemale::where('service_order_id', $orderId)->pluck('female_caravan_id');
+        $this->assertContains($calf->id, $exposed);
+        $this->assertNotContains($atFoot->id, $exposed);
+        $this->assertSame(1, ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'UNWANTED_EXPOSURE')->count());
+
+        $this->apiAs('POST', "/caravans/{$calf->id}/gestation-diagnosis", [
+            'service_order_id' => $orderId,
+            'is_pregnant' => true,
+            'diagnosis_date' => now()->toDateString(),
+        ])->assertSuccessful();
+        $this->assertSame('PREGNANT', ServiceOrderFemale::where('service_order_id', $orderId)->where('female_caravan_id', $calf->id)->value('reproductive_status'));
     }
 
     public function test_a_fertile_male_in_the_paddock_stops_the_start_with_no_option(): void
