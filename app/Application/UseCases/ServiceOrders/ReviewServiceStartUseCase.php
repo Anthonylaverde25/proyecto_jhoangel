@@ -117,6 +117,7 @@ final class ReviewServiceStartUseCase
             ? $this->placeReview->read($servedIds, $place ?? ServicePlaceChoice::whereTheBatchIs(), $startDate, $companyId, $maleIds, $placeDecisions, $orderId)
             : null;
 
+        $startingCode = $orderId !== null ? $this->orders->findById($orderId, $companyId)?->getCode() : null;
         // Every batch the service is for, the ones the user just said enter it too.
         $femaleIds = [];
         $excluded = [];
@@ -126,7 +127,7 @@ final class ReviewServiceStartUseCase
                 throw ServiceOrderDomainException::domainError("El lote con ID {$servedId} no existe.");
             }
             try {
-                $this->startPolicy->assertBatchCanStartService($served, $this->orders->findUnclosedOrderOnBatch($servedId, $orderId));
+                $this->startPolicy->assertBatchCanStartService($served, $this->orders->findUnclosedOrderOnBatch($servedId, $orderId), startingCode: $startingCode);
             } catch (ServiceOrderDomainException $e) {
                 $blockers[] = ['code' => 'BATCH', 'message' => $e->getMessage()];
             }

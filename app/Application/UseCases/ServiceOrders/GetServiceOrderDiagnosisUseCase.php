@@ -6,7 +6,10 @@ namespace App\Application\UseCases\ServiceOrders;
 
 use App\Application\Services\AiServiceOrderClosingPolicy;
 use App\Application\Services\PostpartumRestOutcome;
+use App\Application\Services\OtherOrdersTacto;
 use App\Core\Entities\ServiceOrderEntity;
+use App\Core\Enums\NotDiagnosedReason;
+use App\Core\ValueObjects\OtherServiceExposure;
 use App\Core\Enums\GestationStage;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
@@ -26,7 +29,8 @@ final class GetServiceOrderDiagnosisUseCase
         private readonly IServiceOrderIncidentRepository $incidentRepository,
         private readonly AiServiceOrderClosingPolicy $aiClosingPolicy,
         private readonly IServiceOrderInseminationRepository $inseminations,
-        private readonly PostpartumRestOutcome $postpartumRest
+        private readonly PostpartumRestOutcome $postpartumRest,
+        private readonly OtherOrdersTacto $otherOrders
     ) {
     }
 
@@ -73,7 +77,10 @@ final class GetServiceOrderDiagnosisUseCase
             ? $this->inseminations->liveSiresByOrder($orderId, $companyId)
             : [];
 
-        $females = array_map(static function (array $female) use ($order, $bullIdentification, $repasoStaysById, $aiInseminationsByFemale, $today, $strawsOnly, $lastInsemination, $notInseminatedReason): array {
+        $otherBulls = $this->bullsOfOtherOrders($order, array_column($detail['females'], 'female_caravan_id'));
+        $otherOrder = $this->otherOrderOf($order, $detail['females'], $today);
+
+        $females = array_map(static function (array $female) use ($otherBulls, $otherOrder, $order, $bullIdentification, $repasoStaysById, $aiInseminationsByFemale, $today, $strawsOnly, $lastInsemination, $notInseminatedReason): array {
             $id = (int) $female['female_caravan_id'];
             $candidatesByKey = [];
             $liveIns = $aiInseminationsByFemale[$id] ?? [];
@@ -109,7 +116,12 @@ final class GetServiceOrderDiagnosisUseCase
                     $repasoForFemale[] = $repasoStaysById[$bullId];
                 }
             }
+            // Bulls of another order she was with and nobody checked her for: possible sires too.
+            foreach ($otherBulls[$id] ?? [] as $bullId => $tag) {
+                $candidatesByKey["caravan:{$bullId}"] ??= ['type' => 'caravan', 'id' => $bullId, 'semen_sire_id' => null, 'identification' => $tag];
+            }
             $female['sire_candidates'] = array_values($candidatesByKey);
+            $female['other_order'] = $otherOrder[$id] ?? null;
 
             $stage = $female['gestation_stage'] !== null ? GestationStage::tryFrom((string) $female['gestation_stage']) : null;
             $female['suggested_sire'] = ($order->isInsemination() && $female['reproductive_status'] === 'PREGNANT' && $female['diagnosed_at'] !== null)
@@ -164,6 +176,63 @@ final class GetServiceOrderDiagnosisUseCase
             'females' => $females,
             'incidents' => $this->incidentRepository->listByOrder($orderId),
         ];
+    }
+
+    /**
+     * @param list<int> $femaleIds
+     * @return array<int, array<int, string>> tags of the other orders' bulls by female and bull
+     */
+    private function bullsOfOtherOrders(ServiceOrderEntity $order, array $femaleIds): array
+    {
+        $orders = [];
+        $bulls = [];
+        foreach ($this->serviceOrderRepository->findOtherExposures($femaleIds, (int) $order->getId(), $order->getCompanyId()) as $femaleId => $exposures) {
+            foreach ($exposures as $exposure) {
+                $other = $orders[$exposure->orderId] ??= $this->serviceOrderRepository->findById($exposure->orderId, $order->getCompanyId());
+                $tags = array_column($other?->getMaleDetails() ?? [], 'identification', 'male_caravan_id');
+                foreach ($other?->getSireCandidateIdsFor($femaleId) ?? [] as $bullId) {
+                    $bulls[$femaleId][$bullId] = (string) ($tags[$bullId] ?? $bullId);
+                }
+            }
+        }
+
+        return $bulls;
+    }
+
+    /**
+     * Females whose tacto is a matter of another order: to be loaded there (her service), already
+     * loaded there, or pregnant since before this service.
+     *
+     * @param list<array<string, mixed>> $females
+     * @return array<int, array{id: int, code: string, kind: string}>
+     */
+    private function otherOrderOf(ServiceOrderEntity $order, array $females, string $today): array
+    {
+        $kinds = [NotDiagnosedReason::CHECKED_IN_OTHER_ORDER->value => 'CHECKED_THERE', NotDiagnosedReason::PREGNANT_BEFORE_SERVICE->value => 'PREGNANT_BEFORE'];
+        $told = array_filter($females, static fn (array $f): bool => isset($kinds[$f['not_diagnosed_reason'] ?? '']) && $f['reproductive_status'] === 'NOT_DIAGNOSED');
+        $ids = $this->serviceOrderRepository->findIdsByCode(array_values(array_unique(array_column($told, 'not_diagnosed_notes'))), $order->getCompanyId());
+
+        $other = [];
+        foreach ($told as $female) {
+            $code = (string) $female['not_diagnosed_notes'];
+            if (isset($ids[$code])) {
+                $other[(int) $female['female_caravan_id']] = ['id' => $ids[$code], 'code' => $code, 'kind' => $kinds[$female['not_diagnosed_reason']]];
+            }
+        }
+        if (!$order->acceptsDiagnosis()) {
+            return $other;
+        }
+
+        $pending = array_column(array_filter($females, static fn (array $f): bool => $f['reproductive_status'] === 'UNCHECKED'), 'female_caravan_id');
+        foreach ($this->serviceOrderRepository->findOtherExposures($pending, (int) $order->getId(), $order->getCompanyId()) as $femaleId => $exposures) {
+            $started = array_values(array_filter($exposures, static fn (OtherServiceExposure $e): bool => $e->from < $today));
+            $home = $this->otherOrders->homeElsewhere($femaleId, $order, $started);
+            if ($home !== null) {
+                $other[$femaleId] = ['id' => $home->orderId, 'code' => $home->orderCode, 'kind' => 'LOAD_THERE'];
+            }
+        }
+
+        return $other;
     }
 
     /**

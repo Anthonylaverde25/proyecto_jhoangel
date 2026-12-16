@@ -7,6 +7,7 @@ namespace App\Core\Interfaces;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\FemaleReproductiveVerdict;
 use App\Core\Enums\NotDiagnosedReason;
+use App\Core\ValueObjects\OtherServiceExposure;
 use App\Core\Enums\ReproductiveAptitudeStatus;
 use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceExposureExitReason;
@@ -298,6 +299,27 @@ interface IServiceOrderRepository
      * @return array{reproductive_status: string, diagnosed_at: ?string, exposed_until: ?string, gestation_id: ?int}|null
      */
     public function findFemaleVerdict(int $orderId, int $femaleId): ?array;
+
+    /**
+     * Days the females were with the bulls of other orders with no tacto of theirs there and no
+     * pregnancy ended since: started orders, closed ones included; never a cancelled one.
+     *
+     * @param list<int> $femaleIds
+     * @return array<int, list<OtherServiceExposure>> by female, the latest first
+     */
+    public function findOtherExposures(array $femaleIds, int $exceptOrderId, int $companyId): array;
+
+    /**
+     * @param list<string> $codes
+     * @return array<string, int> order ids by code
+     */
+    public function findIdsByCode(array $codes, int $companyId): array;
+
+    /** A line in the history of the order that changes nothing in it. */
+    public function addHistoryNote(int $orderId, int $companyId, ?int $userId, string $note): void;
+
+    /** Recomputes the pregnancy rate of a closed order after one of its verdicts changed. */
+    public function refreshFinalPregnancyRate(int $orderId, int $companyId): void;
 
     /**
      * Last verdict the history holds for the female (even if she was reopened as pending since).

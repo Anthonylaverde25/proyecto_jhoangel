@@ -25,7 +25,7 @@ class MarkNotDiagnosedRequest extends FormRequest
             'round_date'                        => 'required|date_format:Y-m-d|before_or_equal:today',
             'females'                           => 'required|array|min:1',
             'females.*.female_caravan_id'       => 'required|integer|exists:caravans,id',
-            'females.*.reason'                  => ['required', Rule::enum(NotDiagnosedReason::class)],
+            'females.*.reason'                  => ['required', Rule::enum(NotDiagnosedReason::class)->only(NotDiagnosedReason::declarable())],
             'females.*.notes'                   => 'nullable|string|max:255',
         ];
     }

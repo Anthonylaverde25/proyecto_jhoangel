@@ -15,16 +15,19 @@ final readonly class ServiceEntryAnswers
     /**
      * @param array<int, ServiceEntryKind> $kinds by batch id
      * @param list<int> $acceptedFemaleIds unfit females of a chosen batch left with the bulls on purpose
+     * @param list<int> $planBullIds bulls of the planned services given up that go with their batches
      */
     public function __construct(
         private array $kinds = [],
         private array $acceptedFemaleIds = [],
+        public array $planBullIds = [],
     ) {
     }
 
-    public static function of(int $batchId, ?ServiceEntryKind $kind): self
+    /** @param list<int> $planBullIds */
+    public static function of(int $batchId, ?ServiceEntryKind $kind, array $planBullIds = []): self
     {
-        return new self($kind === null ? [] : [$batchId => $kind]);
+        return new self($kind === null ? [] : [$batchId => $kind], [], $planBullIds);
     }
 
     public function kindOf(int $batchId): ?ServiceEntryKind

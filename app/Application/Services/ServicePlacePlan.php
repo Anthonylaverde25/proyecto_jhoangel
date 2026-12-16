@@ -24,6 +24,9 @@ final class ServicePlacePlan
     /** @var list<int> other batches left with the bulls: served without being the ones the service is for */
     public array $acceptedBatchIds = [];
 
+    /** @var list<int> bulls of the planned services given up that the user sends with their batches */
+    public array $planBullIds = [];
+
     /**
      * @param list<int> $servedBatchIds the batches to serve, the included ones too
      */
@@ -48,7 +51,8 @@ final class ServicePlacePlan
     {
         return new ServiceEntryAnswers(
             array_fill_keys($this->servedBatchIds, ServiceEntryKind::CHOSEN) + array_fill_keys($this->acceptedBatchIds, ServiceEntryKind::UNPLANNED),
-            $this->acceptedFemaleIds()
+            $this->acceptedFemaleIds(),
+            $this->planBullIds
         );
     }
 

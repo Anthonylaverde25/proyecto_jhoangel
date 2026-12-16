@@ -29,7 +29,7 @@ final class ServiceOutcomeDescriber
     }
 
     /**
-     * @param array{snapshot: PlaceSnapshot, groups: list<PlaceGroup>, plan: ServicePlacePlan, missing: array<string, string>} $read
+     * @param array{snapshot: PlaceSnapshot, groups: list<PlaceGroup>, plan: ServicePlacePlan, missing: array<string, string>, given_up: list<array{batch_id: int, place: string, plan: array<string, mixed>}>} $read
      * @param list<PlaceDecision> $decisions
      * @param int $bulls how many bulls the service has
      * @param string|null $orderCode the running order a move brings batches to; null = the service being started
@@ -47,18 +47,19 @@ final class ServiceOutcomeDescriber
             'missing' => $read['missing'],
             'notices' => array_values(array_map(
                 static fn (PlaceGroup $g): string => $g->message,
-                array_filter($read['groups'], static fn (PlaceGroup $g): bool => in_array($g->kind, [PlaceGroup::OTHER_ORDER, PlaceGroup::BYSTANDERS], true))
+                array_filter($read['groups'], static fn (PlaceGroup $g): bool => $g->severity === PlaceGroup::INFO && in_array($g->kind, [PlaceGroup::OTHER_ORDER, PlaceGroup::BYSTANDERS, PlaceGroup::PLAN_BULL], true))
             )),
-            'outcome' => $this->outcome($read['snapshot'], $read['groups'], $read['plan'], $companyId, $orderCode),
-            'exposure' => ['bulls' => $bulls, 'females' => $this->exposedFemales($read['snapshot'], $read['plan'])],
+            'outcome' => $this->outcome($read['snapshot'], $read['groups'], $read['plan'], $companyId, $orderCode, $read['given_up']),
+            'exposure' => ['bulls' => $bulls + $this->bullsJoining($read['given_up'], $read['plan'], $read['snapshot']), 'females' => $this->exposedFemales($read['snapshot'], $read['plan'])],
         ];
     }
 
     /**
      * @param list<PlaceGroup> $groups
+     * @param list<array{batch_id: int, place: string, plan: array<string, mixed>}> $givenUp
      * @return list<string>
      */
-    private function outcome(PlaceSnapshot $place, array $groups, ServicePlacePlan $plan, int $companyId, ?string $orderCode): array
+    private function outcome(PlaceSnapshot $place, array $groups, ServicePlacePlan $plan, int $companyId, ?string $orderCode, array $givenUp): array
     {
         $day = date('d/m', (int) strtotime($place->date));
         $service = $orderCode !== null ? "al servicio {$orderCode}" : 'al servicio';
@@ -92,8 +93,28 @@ final class ServiceOutcomeDescriber
                 $lines[] = ($count === 1 ? '1 no apta' : "{$count} no aptas") . " de {$name} " . ($count === 1 ? 'queda' : 'quedan') . ' con los toros.';
             }
         }
+        foreach ($givenUp as $row) {
+            $lines[] = PlannedServiceReview::sentence($row, $this->batches->findById($row['batch_id'])?->getName() ?? 'El lote', $plan->planBullIds);
+        }
 
         return $lines;
+    }
+
+    /**
+     * Planned bulls the user sends to this place (the ones that go elsewhere serve there).
+     *
+     * @param list<array{batch_id: int, place: string, plan: array<string, mixed>}> $givenUp
+     */
+    private function bullsJoining(array $givenUp, ServicePlacePlan $plan, PlaceSnapshot $place): int
+    {
+        $here = [];
+        foreach ($givenUp as $row) {
+            if ($row['place'] === $place->placeName()) {
+                array_push($here, ...array_column($row['plan']['bulls'], 'id'));
+            }
+        }
+
+        return count(array_intersect($here, $plan->planBullIds));
     }
 
     /** @param array{batch_id: int, paddock_id: int, entry: ?ServiceEntryKind} $move */

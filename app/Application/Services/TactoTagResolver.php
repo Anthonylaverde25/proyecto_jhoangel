@@ -15,7 +15,7 @@ use App\Core\ValueObjects\CaravanTagMatch;
  * The vientres a dictated tacto can refer to, and which one each said tag is.
  *
  * With an order (the user named the batch or the order) only its vientres are in scope; without
- * one, every vientre of every order whose tacto is open: a cow is in one open order at a time,
+ * one, every vientre of every order whose tacto is open: a cow has her tacto in one open order,
  * so the tag alone tells the order. A tag never resolves to a guess: several candidates or none
  * become a problem the user answers.
  *
@@ -66,7 +66,11 @@ final class TactoTagResolver
                 continue;
             }
             if ($orderId === null) {
-                array_push($inScope, ...$this->candidatesOf($detail));
+                // With the bulls of two orders: the tacto goes to her service, so she is there once.
+                array_push($inScope, ...array_values(array_filter(
+                    $this->candidatesOf($detail),
+                    static fn (array $c): bool => ($c['female']['other_order'] ?? null) === null
+                )));
             } else {
                 array_push($elsewhere, ...$this->candidatesOf($detail));
             }

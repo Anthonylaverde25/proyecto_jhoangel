@@ -55,7 +55,7 @@ final class MarkFemalesNotDiagnosedUseCase
 
             foreach ($dto->females as $female) {
                 $reason = NotDiagnosedReason::tryFrom($female['reason']);
-                if ($reason === null) {
+                if ($reason === null || !in_array($reason, NotDiagnosedReason::declarable(), true)) {
                     throw ServiceOrderDomainException::domainError("Motivo de \"sin diagnóstico\" desconocido: {$female['reason']}.");
                 }
 

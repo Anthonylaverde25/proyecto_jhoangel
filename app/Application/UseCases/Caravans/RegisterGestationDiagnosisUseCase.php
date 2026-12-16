@@ -7,6 +7,7 @@ namespace App\Application\UseCases\Caravans;
 use App\Application\DTOs\GestationDiagnosisResult;
 use App\Application\DTOs\RegisterGestationDiagnosisDTO;
 use App\Application\Services\CaravanBatchRelocation;
+use App\Application\Services\OtherOrdersTacto;
 use App\Core\Entities\CaravanEntity;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\AnimalCategory;
@@ -21,9 +22,11 @@ use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
 use App\Core\Interfaces\IServiceOrderInseminationRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
+use App\Core\Services\ConceptionOriginCheck;
 use App\Core\Services\DiagnosedConceptionCheck;
 use App\Core\ValueObjects\ConceptionOutsideService;
 use App\Core\ValueObjects\FemaleReproductiveDetails;
+use App\Core\ValueObjects\OtherServiceExposure;
 use App\Core\ValueObjects\SireEntry;
 use Illuminate\Support\Facades\DB;
 
@@ -37,6 +40,9 @@ use Illuminate\Support\Facades\DB;
  * Declared months that place the conception outside the female's service are recorded anyway: the
  * order gets an open incident, the row carries the warning, and the order's bull is not confirmed
  * as the sire (she may have come pregnant). A later tacto that fits settles the incident.
+ *
+ * A female that was with the bulls of two orders is checked once, in her service: both groups of
+ * bulls are possible sires, months that fit either are not a warning, and the other order is told.
  */
 final class RegisterGestationDiagnosisUseCase
 {
@@ -46,7 +52,8 @@ final class RegisterGestationDiagnosisUseCase
         private readonly IServiceOrderIncidentRepository $incidentRepository,
         private readonly IBatchRepository $batchRepository,
         private readonly CaravanBatchRelocation $relocation,
-        private readonly IServiceOrderInseminationRepository $inseminations
+        private readonly IServiceOrderInseminationRepository $inseminations,
+        private readonly OtherOrdersTacto $otherOrders
     ) {
     }
 
@@ -97,6 +104,8 @@ final class RegisterGestationDiagnosisUseCase
         $this->assertKeepsCurrentGestation($serviceOrder, $caravan, $identification);
 
         $diagnosisDate = $this->resolveDiagnosisDate($dto->diagnosisDate, $serviceOrder);
+        $others = $this->otherOrders->exposuresOf($dto->caravanId, $serviceOrder, $diagnosisDate);
+        $this->otherOrders->assertBelongsHere($dto->caravanId, $identification, $serviceOrder, $others);
         if (!$dto->isPregnant) {
             $this->assertEmptyCanBeFinal($dto, $serviceOrder, $caravan, $identification, $diagnosisDate);
         }
@@ -104,12 +113,18 @@ final class RegisterGestationDiagnosisUseCase
         $category = $caravan->getReproductiveDetails()?->getArrivalCategory() ?? AnimalCategory::VACA;
 
         if ($dto->isPregnant) {
-            return $this->registerPregnant($dto, $companyId, $caravan, $serviceOrder, $roundId, $diagnosisDate, $category);
+            $result = $this->registerPregnant($dto, $companyId, $caravan, $serviceOrder, $roundId, $diagnosisDate, $category, $others);
+        } else {
+            $result = new GestationDiagnosisResult($this->registerEmpty($dto, $companyId, $caravan, $roundId, $diagnosisDate, $category));
+            // Leaving the batch now ends her days with the bulls: read again what is over.
+            $others = $this->otherOrders->exposuresOf($dto->caravanId, $serviceOrder, $diagnosisDate);
         }
+        $this->otherOrders->markChecked($serviceOrder, $dto->caravanId, $dto->isPregnant, $others, $diagnosisDate, $dto->userId);
 
-        return new GestationDiagnosisResult($this->registerEmpty($dto, $companyId, $caravan, $roundId, $diagnosisDate, $category));
+        return $result;
     }
 
+    /** @param list<OtherServiceExposure> $others */
     private function registerPregnant(
         RegisterGestationDiagnosisDTO $dto,
         int $companyId,
@@ -117,21 +132,22 @@ final class RegisterGestationDiagnosisUseCase
         ServiceOrderEntity $serviceOrder,
         int $roundId,
         string $diagnosisDate,
-        AnimalCategory $category
+        AnimalCategory $category,
+        array $others
     ): GestationDiagnosisResult {
         [$stage, $months] = $this->resolveGestationDetails($dto->gestationStage, $dto->gestationMonths);
         $previousVerdict = $this->serviceOrderRepository->findLatestDiagnosedVerdict($dto->serviceOrderId, $dto->caravanId);
         $caravan->recordFemaleDetails(new FemaleReproductiveDetails(false, $category));
-        $outside = $this->checkConception($serviceOrder, $dto->caravanId, $diagnosisDate, $months);
+        $outside = $this->checkConception($serviceOrder, $dto->caravanId, $diagnosisDate, $months, $others);
 
         $activeGestation = $caravan->getActiveGestation();
         if ($activeGestation !== null && $activeGestation->getServiceOrderId() === $dto->serviceOrderId) {
             // A re-check of the same pregnancy: it keeps its sires and states its stage again.
             $activeGestation->restage($stage, $months);
-            $this->settleSoleSire($caravan, $serviceOrder, $outside, $months !== null);
+            $this->settleSoleSire($caravan, $serviceOrder, $outside, $months !== null, $others !== []);
         } else {
             $caravan->startNewGestation($diagnosisDate, $stage, $months, $dto->serviceOrderId);
-            $this->assignSires($caravan, $serviceOrder, confirmSoleBull: $outside === null);
+            $this->assignSires($caravan, $serviceOrder, $others, confirmSoleBull: $outside === null);
         }
 
         $saved = $this->caravanRepository->save($caravan);
@@ -162,8 +178,13 @@ final class RegisterGestationDiagnosisUseCase
         return new GestationDiagnosisResult($saved, $outside);
     }
 
-    /** Only declared months are checked: a stage alone is not a figure to hold against the service. */
-    private function checkConception(ServiceOrderEntity $serviceOrder, int $femaleId, string $diagnosisDate, ?float $months): ?ConceptionOutsideService
+    /**
+     * Only declared months are checked: a stage alone is not a figure to hold against the service.
+     * Months that fit her earlier days with other bulls are asked about at the closing instead.
+     *
+     * @param list<OtherServiceExposure> $others
+     */
+    private function checkConception(ServiceOrderEntity $serviceOrder, int $femaleId, string $diagnosisDate, ?float $months, array $others): ?ConceptionOutsideService
     {
         if ($months === null) {
             return null;
@@ -171,14 +192,27 @@ final class RegisterGestationDiagnosisUseCase
 
         $window = $serviceOrder->getServiceWindowFor($femaleId, $diagnosisDate);
 
-        return $window !== null ? DiagnosedConceptionCheck::evaluate($diagnosisDate, $months, $window) : null;
+        if ($window === null || ConceptionOriginCheck::earlierThatFits($diagnosisDate, $months, $window, self::before($window['from'], $others)) !== null) {
+            return null;
+        }
+
+        return DiagnosedConceptionCheck::evaluate($diagnosisDate, $months, $window);
+    }
+
+    /**
+     * @param list<OtherServiceExposure> $others
+     * @return list<OtherServiceExposure>
+     */
+    private static function before(string $day, array $others): array
+    {
+        return array_values(array_filter($others, static fn (OtherServiceExposure $other): bool => $other->from < $day));
     }
 
     /**
      * A re-check with months decides the sire again: outside the service nobody is confirmed;
      * inside it, the sole bull of the order is (as at a first tacto).
      */
-    private function settleSoleSire(CaravanEntity $caravan, ServiceOrderEntity $serviceOrder, ?ConceptionOutsideService $outside, bool $hasMonths): void
+    private function settleSoleSire(CaravanEntity $caravan, ServiceOrderEntity $serviceOrder, ?ConceptionOutsideService $outside, bool $hasMonths, bool $hadOtherBulls): void
     {
         $gestation = $caravan->getActiveGestation();
         if ($gestation === null || !$hasMonths) {
@@ -188,6 +222,11 @@ final class RegisterGestationDiagnosisUseCase
         if ($outside !== null) {
             $gestation->unconfirmSires();
 
+            return;
+        }
+
+        // With other bulls behind her, one possible sire is one only when the list has nobody else.
+        if ($hadOtherBulls && count($gestation->getSires()) !== 1) {
             return;
         }
 
@@ -370,52 +409,55 @@ final class RegisterGestationDiagnosisUseCase
     }
 
     /**
-     * The bulls that were with her (and live semen sires on AI orders) become candidate sires.
-     * The sire is confirmed at the chute only when there was a single candidate all along (one
-     * natural bull, or one semen sire without repaso) and the months fit; otherwise paternity is
-     * settled later, on the calf.
+     * The bulls that were with her (and live semen sires on AI orders) become candidate sires, the
+     * ones of other orders she was with too. The sire is confirmed at the chute only when there was
+     * a single candidate all along (one natural bull, or one semen sire without repaso) and the
+     * months fit; otherwise paternity is settled later, on the calf.
+     *
+     * @param list<OtherServiceExposure> $others
      */
-    private function assignSires(CaravanEntity $caravan, ServiceOrderEntity $serviceOrder, bool $confirmSoleBull): void
+    private function assignSires(CaravanEntity $caravan, ServiceOrderEntity $serviceOrder, array $others, bool $confirmSoleBull): void
     {
         $activeGestation = $caravan->getActiveGestation();
         if ($activeGestation === null) {
             return;
         }
 
-        if ($serviceOrder->isInsemination()) {
-            $entriesByKey = [];
-            $liveByFemale = $this->inseminations->liveSiresByOrder((int) $serviceOrder->getId(), $serviceOrder->getCompanyId());
-            foreach ($liveByFemale[(int) $caravan->getId()] ?? [] as $ins) {
-                if ($ins['caravan_id'] !== null) {
-                    $entry = new SireEntry((int) $ins['caravan_id'], (string) ($ins['caravan_identification'] ?? $ins['sire_name']), false);
-                } else {
-                    $entry = new SireEntry(null, $ins['sire_name'], false, (int) $ins['semen_sire_id']);
-                }
-                $entriesByKey[$entry->key()] = $entry;
-            }
-            foreach ($serviceOrder->getSireCandidateIdsFor((int) $caravan->getId()) as $maleId) {
-                $entry = new SireEntry($maleId, '', false);
-                $entriesByKey[$entry->key()] = $entry;
-            }
-
-            $entries = array_values($entriesByKey);
-            $confirmSingleAi = $confirmSoleBull && !$serviceOrder->hadRepasoBulls() && count($entries) === 1;
-            foreach ($entries as $entry) {
-                $activeGestation->addSire(new SireEntry(
-                    $entry->getSireId(),
-                    $entry->getSireIdentification(),
-                    $confirmSingleAi,
-                    $entry->getSemenSireId()
-                ));
-            }
-
-            return;
+        $femaleId = (int) $caravan->getId();
+        $entries = $this->sireEntriesOf($serviceOrder, $femaleId);
+        foreach ($others as $other) {
+            $order = $this->serviceOrderRepository->findById($other->orderId, $serviceOrder->getCompanyId());
+            $entries += $order !== null ? $this->sireEntriesOf($order, $femaleId) : [];
         }
 
-        $soleBullId = $confirmSoleBull ? $serviceOrder->getSoleBullId() : null;
-        foreach ($serviceOrder->getSireCandidateIdsFor((int) $caravan->getId()) as $maleId) {
-            $activeGestation->addSire(new SireEntry($maleId, '', $maleId === $soleBullId));
+        $alone = count($entries) === 1;
+        $soleBullId = $serviceOrder->getSoleBullId();
+        foreach ($entries as $entry) {
+            $confirmed = $confirmSoleBull && ($serviceOrder->isInsemination()
+                ? $alone && !$serviceOrder->hadRepasoBulls()
+                : $entry->getSireId() !== null && $entry->getSireId() === $soleBullId && ($others === [] || $alone));
+            $activeGestation->addSire(new SireEntry($entry->getSireId(), $entry->getSireIdentification(), $confirmed, $entry->getSemenSireId()));
         }
+    }
+
+    /** @return array<string, SireEntry> who could have sired her pregnancy in that order, by key */
+    private function sireEntriesOf(ServiceOrderEntity $order, int $femaleId): array
+    {
+        $entries = [];
+        if ($order->isInsemination()) {
+            foreach ($this->inseminations->liveSiresByOrder((int) $order->getId(), $order->getCompanyId())[$femaleId] ?? [] as $ins) {
+                $entry = $ins['caravan_id'] !== null
+                    ? new SireEntry((int) $ins['caravan_id'], (string) ($ins['caravan_identification'] ?? $ins['sire_name']), false)
+                    : new SireEntry(null, $ins['sire_name'], false, (int) $ins['semen_sire_id']);
+                $entries[$entry->key()] = $entry;
+            }
+        }
+        foreach ($order->getSireCandidateIdsFor($femaleId) as $maleId) {
+            $entry = new SireEntry($maleId, '', false);
+            $entries[$entry->key()] = $entry;
+        }
+
+        return $entries;
     }
 
     private function raisePregnantOutsideServiceBatch(

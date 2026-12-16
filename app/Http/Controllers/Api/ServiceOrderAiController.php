@@ -120,16 +120,27 @@ class ServiceOrderAiController extends Controller
         }
     }
 
-    /** What closing the order on a day would leave and which decisions it needs; writes nothing. */
+    /**
+     * What closing the order on a day would leave and which decisions it needs; writes nothing.
+     * `diagnoses` (POST): the verdicts that will be sent with the closing.
+     */
     public function closingPreview(Request $request, int $id): JsonResponse
     {
-        $date = (string) $request->query('closing_date', date('Y-m-d'));
+        $date = (string) $request->input('closing_date', date('Y-m-d'));
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1 || $date > date('Y-m-d')) {
             return response()->json(['message' => 'La fecha de cierre tiene que ser hoy o anterior (AAAA-MM-DD).'], 422);
         }
 
+        $loading = [];
+        foreach (array_filter((array) $request->input('diagnoses', []), 'is_array') as $row) {
+            $loading[(int) ($row['caravan_id'] ?? 0)] = [
+                'is_pregnant' => filter_var($row['is_pregnant'] ?? false, FILTER_VALIDATE_BOOLEAN),
+                'months' => is_numeric($row['gestation_months'] ?? null) ? (float) $row['gestation_months'] : null,
+            ];
+        }
+
         try {
-            return response()->json(['data' => ($this->previewClosing)($id, (int) $request->header('X-Company-ID'), $date)]);
+            return response()->json(['data' => ($this->previewClosing)($id, (int) $request->header('X-Company-ID'), $date, $loading)]);
         } catch (ServiceOrderDomainException $e) {
             return $this->domainError($e);
         }

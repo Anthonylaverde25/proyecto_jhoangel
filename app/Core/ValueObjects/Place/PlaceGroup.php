@@ -24,6 +24,8 @@ final readonly class PlaceGroup
     public const OTHER_BATCH = 'OTHER_BATCH';
     /** The paddock a batch is moved out to has bulls of another service too. */
     public const ENTRY_ELSEWHERE = 'ENTRY_ELSEWHERE';
+    /** A bull of the planned service that the batch gives up by entering this one. */
+    public const PLAN_BULL = 'PLAN_BULL';
     public const SERVED = 'SERVED';
     public const BYSTANDERS = 'BYSTANDERS';
 
@@ -35,9 +37,13 @@ final readonly class PlaceGroup
     public const MOVE = 'MOVE';
     /** Serve the other batch too. */
     public const INCLUDE = 'INCLUDE';
+    /** The planned bull enters the service with its batch. */
+    public const BULL_GOES = 'BULL_GOES';
+    /** The planned bull stays out: the batch is left with the bulls already there. */
+    public const BULL_STAYS = 'BULL_STAYS';
 
     /** Every answer a question may take. */
-    public const ACTIONS = [self::SET_ASIDE, self::ACCEPT, self::MOVE, self::INCLUDE];
+    public const ACTIONS = [self::SET_ASIDE, self::ACCEPT, self::MOVE, self::INCLUDE, self::BULL_GOES, self::BULL_STAYS];
 
     /**
      * @param list<array{id: int, tag: string, reason?: string}> $caravans

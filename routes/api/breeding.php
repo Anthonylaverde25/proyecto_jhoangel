@@ -116,7 +116,7 @@ Route::post('/service-orders/{id}/void', VoidServiceOrderController::class)
 // ─── Tacto (breeding.diagnosis) ──────────────────────────────────────────────
 Route::middleware('permission:breeding.diagnosis.view')->group(function (): void {
     Route::get('/service-orders/{id}/diagnosis', [ServiceOrderController::class, 'diagnosis'])->whereNumber('id');
-    Route::get('/service-orders/{id}/closing-preview', [ServiceOrderAiController::class, 'closingPreview'])->whereNumber('id');
+    Route::match(['get', 'post'], '/service-orders/{id}/closing-preview', [ServiceOrderAiController::class, 'closingPreview'])->whereNumber('id');
 });
 
 Route::middleware('permission:breeding.diagnosis.write')->group(function (): void {

@@ -240,6 +240,15 @@ class GestationEntity
         $this->sires = $sires;
     }
 
+    /**
+     * She got pregnant in an earlier service than the one she was checked in: the pregnancy moves
+     * to that order and keeps every possible sire.
+     */
+    public function moveToService(int $serviceOrderId): void
+    {
+        $this->serviceOrderId = $serviceOrderId;
+    }
+
     public function addSire(SireEntry $sire): void
     {
         $this->sires[] = $sire;

@@ -15,6 +15,7 @@ use App\Core\Enums\ServiceOrderKind;
 use App\Core\Enums\ServiceOrderMaleStatus;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Core\Interfaces\IServiceOrderRepository;
+use App\Core\ValueObjects\OtherServiceExposure;
 use App\Models\Batch;
 use App\Models\Caravan;
 use App\Models\CaravanMovement;
@@ -24,6 +25,7 @@ use App\Models\ServiceOrderBatch;
 use App\Models\ServiceOrderFemale;
 use App\Models\ServiceOrderLocation;
 use App\Models\ServiceOrderFemaleDiagnosis;
+use App\Models\ServiceOrderHistory;
 use App\Models\ServiceOrderMale;
 use Illuminate\Support\Facades\DB;
 
@@ -1011,6 +1013,83 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             'exposed_until' => $row->exposed_until?->format('Y-m-d'),
             'gestation_id' => $row->gestation_id !== null ? (int) $row->gestation_id : null,
         ];
+    }
+
+    public function findOtherExposures(array $femaleIds, int $exceptOrderId, int $companyId): array
+    {
+        if ($femaleIds === []) {
+            return [];
+        }
+
+        $rows = DB::table('service_order_females as f')
+            ->join('service_orders as o', 'o.id', '=', 'f.service_order_id')
+            ->where('o.company_id', $companyId)
+            ->where('o.id', '!=', $exceptOrderId)
+            ->whereIn('o.status', [...ServiceOrderStatus::openValues(), ServiceOrderStatus::SUCCESS->value])
+            ->whereIn('f.female_caravan_id', $femaleIds)
+            ->whereNotNull('f.exposed_from')
+            ->where(static fn ($query) => $query
+                ->whereNull('f.reproductive_status')
+                ->orWhereIn('f.reproductive_status', [FemaleReproductiveVerdict::UNCHECKED->value, FemaleReproductiveVerdict::NOT_DIAGNOSED->value]))
+            // A pregnancy ended after those days settles them.
+            ->whereNotExists(static fn ($query) => $query->selectRaw('1')
+                ->from('caravan_gestations as g')
+                ->whereColumn('g.caravan_id', 'f.female_caravan_id')
+                ->whereColumn('g.end_date', '>=', 'f.exposed_from'))
+            ->orderByDesc('f.exposed_from')
+            ->orderByDesc('o.id')
+            ->get(['f.female_caravan_id', 'f.exposed_from', 'f.exposed_until', 'f.entry_kind', 'f.reproductive_status', 'o.id', 'o.code', 'o.status']);
+
+        $exposures = [];
+        foreach ($rows as $row) {
+            $exposures[(int) $row->female_caravan_id][] = new OtherServiceExposure(
+                (int) $row->female_caravan_id,
+                (int) $row->id,
+                (string) $row->code,
+                ServiceOrderStatus::from((string) $row->status),
+                substr((string) $row->exposed_from, 0, 10),
+                $row->exposed_until !== null ? substr((string) $row->exposed_until, 0, 10) : null,
+                ServiceEntryKind::tryFrom((string) $row->entry_kind) ?? ServiceEntryKind::CHOSEN,
+                $row->reproductive_status !== FemaleReproductiveVerdict::NOT_DIAGNOSED->value,
+            );
+        }
+
+        return $exposures;
+    }
+
+    public function findIdsByCode(array $codes, int $companyId): array
+    {
+        return $codes === [] ? [] : ServiceOrder::withoutGlobalScopes()
+            ->where('company_id', $companyId)
+            ->whereIn('code', $codes)
+            ->pluck('id', 'code')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+    }
+
+    public function addHistoryNote(int $orderId, int $companyId, ?int $userId, string $note): void
+    {
+        $status = (string) ServiceOrder::withoutGlobalScopes()->where('company_id', $companyId)->whereKey($orderId)->value('status');
+        ServiceOrderHistory::create([
+            'company_id' => $companyId,
+            'service_order_id' => $orderId,
+            'action_user_id' => $userId,
+            'from_status' => $status,
+            'to_status' => $status,
+            'action_reason' => $note,
+        ]);
+    }
+
+    public function refreshFinalPregnancyRate(int $orderId, int $companyId): void
+    {
+        $order = $this->findById($orderId, $companyId);
+        if ($order === null || $order->getStatus() !== ServiceOrderStatus::SUCCESS) {
+            return;
+        }
+
+        ServiceOrder::withoutGlobalScopes()->whereKey($orderId)->update([
+            'final_pregnancy_rate' => $order->getDiagnosisSummary($order->getDiagnosisCompletedAt())->pregnancyRate(),
+        ]);
     }
 
     public function findLatestDiagnosedVerdict(int $orderId, int $femaleId): ?FemaleReproductiveVerdict

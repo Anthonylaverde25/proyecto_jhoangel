@@ -7,6 +7,7 @@ namespace App\Http\Requests\ServiceOrders;
 use App\Application\DTOs\RegisterGestationDiagnosisDTO;
 use App\Application\DTOs\ServiceOrders\CloseServiceOrderDiagnosisDTO;
 use App\Application\DTOs\ServiceOrders\MarkFemalesNotDiagnosedDTO;
+use App\Core\Enums\ConceptionOrigin;
 use App\Core\Enums\NotDiagnosedReason;
 use App\Core\Enums\NotInseminatedReason;
 use App\Core\Enums\ServiceClosureBullAction;
@@ -33,6 +34,11 @@ class CloseServiceOrderDiagnosisRequest extends FormRequest
             'observations'                          => 'nullable|string|max:1000',
             'completed_by_employee_id'              => ['nullable', 'integer', 'min:1'],
 
+            // When the ones that were with other bulls before this service got pregnant.
+            'conception_origins'                     => 'nullable|array',
+            'conception_origins.*.female_caravan_id' => 'required|integer|distinct',
+            'conception_origins.*.origin'            => ['required', Rule::enum(ConceptionOrigin::class)],
+
             'diagnoses'                             => 'nullable|array',
             'diagnoses.*.caravan_id'                => 'required|integer|exists:caravans,id',
             'diagnoses.*.is_pregnant'               => 'required|boolean',
@@ -42,7 +48,7 @@ class CloseServiceOrderDiagnosisRequest extends FormRequest
 
             'not_diagnosed'                         => 'nullable|array',
             'not_diagnosed.*.female_caravan_id'     => 'required|integer|exists:caravans,id',
-            'not_diagnosed.*.reason'                => ['required', Rule::enum(NotDiagnosedReason::class)],
+            'not_diagnosed.*.reason'                => ['required', Rule::enum(NotDiagnosedReason::class)->only(NotDiagnosedReason::declarable())],
             'not_diagnosed.*.notes'                 => 'nullable|string|max:255',
 
             'empties_target_batch_id'               => 'nullable|integer|exists:batches,id',
@@ -108,7 +114,13 @@ class CloseServiceOrderDiagnosisRequest extends FormRequest
             $emptiesTargets[(int) $target['batch_id']] = (int) $target['target_batch_id'];
         }
 
+        $conceptionOrigins = [];
+        foreach ((array) ($validated['conception_origins'] ?? []) as $answer) {
+            $conceptionOrigins[(int) $answer['female_caravan_id']] = ConceptionOrigin::from((string) $answer['origin']);
+        }
+
         return new CloseServiceOrderDiagnosisDTO(
+            conceptionOrigins: $conceptionOrigins,
             serviceOrderId: $serviceOrderId,
             companyId: $companyId,
             userId: $userId,

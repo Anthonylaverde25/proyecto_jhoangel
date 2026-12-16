@@ -25,10 +25,11 @@ final class ServiceStartPolicy
      * exposure only takes it while it lasts.
      *
      * @param array{id: int, code: string, status: string, entry_kind?: string}|null $unclosedOrder the order still open on the batch
+     * @param string|null $startingCode the planned order being started, named in the message
      *
      * @throws ServiceOrderDomainException
      */
-    public function assertBatchCanStartService(BatchEntity $batch, ?array $unclosedOrder, ServiceEntryKind $kind = ServiceEntryKind::CHOSEN): void
+    public function assertBatchCanStartService(BatchEntity $batch, ?array $unclosedOrder, ServiceEntryKind $kind = ServiceEntryKind::CHOSEN, ?string $startingCode = null): void
     {
         if (!$batch->isOwn()) {
             throw ServiceOrderDomainException::domainError(
@@ -56,7 +57,7 @@ final class ServiceStartPolicy
         $code = $unclosedOrder['code'];
         if (($unclosedOrder['entry_kind'] ?? null) === ServiceEntryKind::UNPLANNED->value) {
             throw ServiceOrderDomainException::domainError(
-                "El lote '{$batch->getName()}' está con los toros de {$code}, sin planificar. Movelo a otro potrero antes de iniciar otro servicio."
+                "El lote '{$batch->getName()}' está con los toros de {$code}, sin planificar. Movelo a otro potrero antes de iniciar " . ($startingCode ?? 'otro servicio') . '.'
             );
         }
         if (in_array($unclosedOrder['status'], [ServiceOrderStatus::DRAFT->value, ServiceOrderStatus::APPROVED->value], true)) {

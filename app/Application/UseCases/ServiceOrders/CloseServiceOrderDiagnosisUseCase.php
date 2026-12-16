@@ -9,6 +9,7 @@ use App\Application\DTOs\ServiceOrders\MarkFemalesNotDiagnosedDTO;
 use App\Application\DTOs\ServiceOrders\StartBatchServiceOrderDTO;
 use App\Application\DTOs\TransferOrders\EmitTransferOrderDTO;
 use App\Application\Services\CaravanBatchRelocation;
+use App\Application\Services\ConceptionOriginReview;
 use App\Application\Services\OrderCompletionResolver;
 use App\Application\Services\ServiceBullWithdrawal;
 use App\Application\UseCases\Batches\StartBatchServiceOrderUseCase;
@@ -21,6 +22,7 @@ use App\Core\Enums\ServiceClosureBullAction;
 use App\Core\Enums\ServiceClosureRemainingFemalesAction;
 use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceOrderStatus;
+use App\Core\Exceptions\ConceptionOriginException;
 use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IBatchRepository;
@@ -37,6 +39,8 @@ use Illuminate\Support\Facades\DB;
  * 1. The verdicts still missing are registered (screen) — the sheet path registers them before.
  * 2. Every female must have a final verdict as of the closing day: an empty scanned while still
  *    exposed is not final. Otherwise nothing is kept (one transaction) and the pending are named.
+ *    A female whose months point to days before this service waits for the user's word on when she
+ *    got pregnant (ConceptionOriginReview).
  * 3. Bulls still in the batch (an order closed in service): they leave now, leave on a scheduled
  *    day (issued transfer order) or stay. When they do not leave now, the non-pregnant females
  *    that would stay with them either leave the batch now or go on in a continuation order:
@@ -56,7 +60,8 @@ final class CloseServiceOrderDiagnosisUseCase
         private readonly CreateTransferOrderUseCase $createTransferOrder,
         private readonly IServiceOrderInseminationRepository $inseminations,
         private readonly OrderCompletionResolver $completionResolver,
-        private readonly IServiceOrderPlaceRepository $places
+        private readonly IServiceOrderPlaceRepository $places,
+        private readonly ConceptionOriginReview $conceptionOrigins
     ) {
     }
 
@@ -83,7 +88,7 @@ final class CloseServiceOrderDiagnosisUseCase
 
         try {
             return DB::transaction(fn (): array => $this->close($dto, $order, $closingDate));
-        } catch (ServiceOrderDomainException $e) {
+        } catch (ServiceOrderDomainException|ConceptionOriginException $e) {
             throw $e;
         } catch (DomainException $e) {
             // Errors of the diagnosis, the continuation or the transfer order, shown as they are.
@@ -132,6 +137,9 @@ final class CloseServiceOrderDiagnosisUseCase
         if ($summary->pendingCount() > 0) {
             throw ServiceOrderDomainException::pendingDiagnoses($summary->getPendingFemaleIds());
         }
+
+        // 2b. When the ones that were with other bulls before got pregnant: it changes the figures.
+        $this->conceptionOrigins->apply($order, $dto->conceptionOrigins, $closingDate, (int) $dto->userId);
 
         // 3. Bulls and the females that would stay with them.
         $activeBullIds = $order->getStatus() === ServiceOrderStatus::APPROVED ? $order->getActiveMaleCaravanIds() : [];

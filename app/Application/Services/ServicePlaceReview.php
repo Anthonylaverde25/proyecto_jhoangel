@@ -44,6 +44,7 @@ final class ServicePlaceReview
         private readonly MoveBatchToPaddockUseCase $moveBatch,
         private readonly PlaceBatchReader $placeBatches,
         private readonly JoinableServices $services,
+        private readonly PlannedServiceReview $plannedServices,
     ) {
     }
 
@@ -56,7 +57,7 @@ final class ServicePlaceReview
      * @param list<int> $bullIds
      * @param list<PlaceDecision> $decisions the answers given so far
      * @param PlaceEncounter|null $encounter a move: only the batches that meet the bulls are asked about
-     * @return array{snapshot: PlaceSnapshot, groups: list<PlaceGroup>, plan: ServicePlacePlan, missing: array<string, string>}
+     * @return array{snapshot: PlaceSnapshot, groups: list<PlaceGroup>, plan: ServicePlacePlan, missing: array<string, string>, given_up: list<array{batch_id: int, place: string, plan: array<string, mixed>}>}
      */
     public function read(array $servedBatchIds, ServicePlaceChoice $choice, string $date, int $companyId, array $bullIds, array $decisions = [], ?int $orderId = null, ?PlaceEncounter $encounter = null): array
     {
@@ -83,11 +84,25 @@ final class ServicePlaceReview
         $entering = array_map(static fn (PlaceBatch $b): int => $b->id, array_filter($snapshot->batches, static fn (PlaceBatch $b): bool => $b->included));
         $plan = new ServicePlacePlan(array_values(array_unique([...$servedBatchIds, ...$entering])), $snapshot->paddockId);
 
+        // A batch that enters gives up its own planned service: each of its bulls is asked about.
+        $givenUp = $this->plannedServices->read(
+            $encounter === null ? $plan->servedBatchIds : array_values($entering),
+            $this->enteringElsewhere($groups, $byGroup, $companyId),
+            $orderId,
+            $snapshot->placeName(),
+            $date,
+            $companyId
+        );
+        $groups = $this->withPlanBulls($groups, $givenUp);
+
         $missing = $this->policy->unresolved($groups, $decisions);
         foreach ($groups as $group) {
             $decision = $byGroup[$group->key] ?? null;
             if ($decision === null || isset($missing[$group->key]) || $group->severity !== PlaceGroup::DECIDE) {
                 continue;
+            }
+            if (($bullId = PlannedServiceReview::bullGoing($decision)) !== null) {
+                $plan->planBullIds[] = $bullId;
             }
             $problem = $group->kind === PlaceGroup::ENTRY_ELSEWHERE
                 ? $plan->enterElsewhere((int) $group->batchId, $decision->action === PlaceGroup::INCLUDE ? ServiceEntryKind::CHOSEN : ServiceEntryKind::UNPLANNED)
@@ -102,7 +117,7 @@ final class ServicePlaceReview
             }
         }
 
-        return ['snapshot' => $snapshot, 'groups' => $groups, 'plan' => $plan, 'missing' => $missing];
+        return ['snapshot' => $snapshot, 'groups' => $groups, 'plan' => $plan, 'missing' => $missing, 'given_up' => $givenUp];
     }
 
     /**
@@ -156,7 +171,7 @@ final class ServicePlaceReview
                 $companyId,
                 $userId,
                 $source,
-                answers: ServiceEntryAnswers::of($move['batch_id'], $move['entry'])
+                answers: ServiceEntryAnswers::of($move['batch_id'], $move['entry'], $plan->planBullIds)
             );
         }
     }
@@ -276,8 +291,8 @@ final class ServicePlaceReview
                 || $decision->destinationPaddockId === $place->paddockId) {
                 continue;
             }
-            $services = array_values($this->services->in($decision->destinationPaddockId, $companyId));
-            if (count($services) !== 1) {
+            $service = $this->plannedServices->serviceIn($decision->destinationPaddockId, $companyId);
+            if ($service === null) {
                 continue;
             }
             $paddock = $this->paddocks->findById($decision->destinationPaddockId, $companyId);
@@ -287,7 +302,7 @@ final class ServicePlaceReview
                 PlaceGroup::DECIDE,
                 $group->batchId,
                 $group->batchName,
-                "En {$paddock?->name} están los toros de {$services[0]->getCode()}: {$group->batchName} va a quedar con ellos.",
+                "En {$paddock?->name} están los toros de {$service->getCode()}: {$group->batchName} va a quedar con ellos.",
                 $group->caravans,
                 array_values(array_diff($group->options, [PlaceGroup::MOVE])),
                 null,
@@ -297,6 +312,56 @@ final class ServicePlaceReview
         }
 
         return $result;
+    }
+
+    /**
+     * The batches moved out that enter the service of the paddock they go to.
+     *
+     * @param list<PlaceGroup> $groups
+     * @param array<string, PlaceDecision> $byGroup
+     * @return array<int, array{order: \App\Core\Entities\ServiceOrderEntity, place: string}> by batch
+     */
+    private function enteringElsewhere(array $groups, array $byGroup, int $companyId): array
+    {
+        $entering = [];
+        foreach ($groups as $group) {
+            $paddockId = ($byGroup["batch:{$group->batchId}"] ?? null)?->destinationPaddockId;
+            if ($group->kind !== PlaceGroup::ENTRY_ELSEWHERE || ($byGroup[$group->key] ?? null)?->action !== PlaceGroup::INCLUDE || $paddockId === null) {
+                continue;
+            }
+            $service = $this->plannedServices->serviceIn($paddockId, $companyId);
+            if ($service !== null) {
+                $entering[(int) $group->batchId] = ['order' => $service, 'place' => $this->paddocks->findById($paddockId, $companyId)?->name ?? 'ese potrero'];
+            }
+        }
+
+        return $entering;
+    }
+
+    /**
+     * The bulls of each plan given up, right after the question of the batch that gives it up.
+     *
+     * @param list<PlaceGroup> $groups
+     * @param list<array{batch_id: int, place: string, plan: array<string, mixed>}> $givenUp
+     * @return list<PlaceGroup>
+     */
+    private function withPlanBulls(array $groups, array $givenUp): array
+    {
+        foreach ($givenUp as $row) {
+            $at = null;
+            $name = '';
+            foreach ($groups as $i => $group) {
+                if ($group->batchId === $row['batch_id'] && in_array($group->kind, [PlaceGroup::OTHER_BATCH, PlaceGroup::ENTRY_ELSEWHERE], true)) {
+                    $at = $i + 1;
+                    $name = (string) $group->batchName;
+                }
+            }
+            if ($at !== null) {
+                array_splice($groups, $at, 0, $this->plannedServices->questions($row, $name));
+            }
+        }
+
+        return array_values($groups);
     }
 
     /**

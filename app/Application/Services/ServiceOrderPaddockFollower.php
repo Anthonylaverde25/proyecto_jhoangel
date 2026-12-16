@@ -191,7 +191,8 @@ final class ServiceOrderPaddockFollower
 
         // Only a batch that enters the service gives its own planned one up (H1).
         if ($kind === ServiceEntryKind::CHOSEN) {
-            $this->plannedOrders->absorb($batchId, $batch->name, $order, $joining, $date, $companyId, $userId);
+            $entering = array_values(array_filter($joining, static fn (int $id): bool => $answers->kindOf($id) === ServiceEntryKind::CHOSEN));
+            $this->plannedOrders->absorb($batchId, $batch->name, $order, $entering, $date, $companyId, $userId, $answers->planBullIds);
             $this->reportUnfit($batch, $order->getCode(), $orderId, $date, $companyId, $userId, $answers);
         }
     }

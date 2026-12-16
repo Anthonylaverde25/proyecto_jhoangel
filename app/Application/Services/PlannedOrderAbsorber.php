@@ -12,12 +12,13 @@ use App\Core\Interfaces\IServiceOrderRepository;
  * A batch with a planned service joins a service already running (H1, user's decision 10/12):
  * the plan gives way to what is happening.
  *
- * - Every batch of the planned order joins the running one → the planned order is cancelled and
- *   its bulls enter the running service, each one only if it can (fitness, another service,
- *   presence on the day); the ones that cannot are told.
+ * - Every batch of the planned order joins the running one → the planned order is cancelled. Each of
+ *   its bulls enters the running service only if the user says so and it can (fitness, another
+ *   service, presence on the day).
  * - The planned order still has batches that do not join → it only loses this batch; it stays
  *   planned for the rest, with its bulls.
  *
+ * A batch left with the bulls without planning it keeps its plan: never call it for one.
  * preview() and absorb() share the rule, so the move preview says exactly what the write does.
  */
 final class PlannedOrderAbsorber
@@ -35,20 +36,21 @@ final class PlannedOrderAbsorber
      * @param ServiceOrderEntity|null $running null while the service is being started: the plan is
      *        described without bulls (the user picks them in the start)
      * @param list<int> $joining every batch joining the running order in this operation
+     * @param int|null $startingOrderId the planned order being started, which gives nothing up
      * @return list<array{order_id: int, code: string, action: string, remaining_batch_ids: list<int>, bulls: list<array{id: int, tag: string}>, skipped_bulls: list<array{id: int, tag: string, reason: string}>}>
      */
-    public function preview(int $batchId, ?ServiceOrderEntity $running, array $joining, string $day, int $companyId, bool $withBulls = true): array
+    public function preview(int $batchId, ?ServiceOrderEntity $running, array $joining, string $day, int $companyId, ?int $startingOrderId = null): array
     {
         $plans = [];
         foreach ($this->orders->findPlannedOrderIdsServingBatch($batchId, $companyId) as $plannedId) {
             $planned = $this->orders->findById($plannedId, $companyId);
-            if ($planned === null || ($running !== null && $plannedId === $running->getId())) {
+            if ($planned === null || $plannedId === $startingOrderId || ($running !== null && $plannedId === $running->getId())) {
                 continue;
             }
             $covered = array_merge($joining, [$batchId], $running !== null ? $this->orders->servedBatchIdsOf((int) $running->getId()) : []);
             $remaining = array_values(array_diff($this->orders->servedBatchIdsOf($plannedId), $covered));
             $cancel = $remaining === [];
-            $assessed = $cancel && $withBulls && $running !== null
+            $assessed = $cancel && $running !== null
                 ? $this->bulls->assess($running, array_values(array_diff($planned->getMaleCaravanIds(), $running->getActiveMaleCaravanIds())), $day, $companyId)
                 : ['fit' => [], 'skipped' => []];
 
@@ -66,45 +68,14 @@ final class PlannedOrderAbsorber
     }
 
     /**
-     * One sentence per planned order, for the move preview (future) and the novedad (past).
-     *
-     * @param list<array<string, mixed>> $plans
-     */
-    public static function describe(array $plans, string $batchName, bool $future = false): string
-    {
-        $parts = [];
-        foreach ($plans as $plan) {
-            if ($plan['action'] === self::DROP_BATCH) {
-                $parts[] = $future
-                    ? "{$batchName} sale de la planificada {$plan['code']}, que sigue para sus otros lotes."
-                    : "{$batchName} salió de la planificada {$plan['code']}, que sigue para sus otros lotes.";
-                continue;
-            }
-            $tags = implode(', ', array_column($plan['bulls'], 'tag'));
-            $text = $future ? "La planificada {$plan['code']} se cancela" : "La planificada {$plan['code']} se canceló";
-            if ($tags !== '') {
-                $text .= $future ? " y sus toros entran al servicio: {$tags}" : " y sus toros entraron al servicio: {$tags}";
-            }
-            $text .= '.';
-            foreach ($plan['skipped_bulls'] as $bull) {
-                $text .= " {$bull['tag']} no " . ($future ? 'entra' : 'entró') . ": {$bull['reason']}";
-            }
-            $parts[] = $text;
-        }
-
-        return implode(' ', $parts);
-    }
-
-    /**
      * Carries the rule out; call inside the move's transaction, after the batch joined.
      *
      * @param list<int> $joining
-     * @param bool $withBulls false when a service starts: its bulls were picked by the user
-     * @return list<array<string, mixed>> what was done, as preview() describes it
+     * @param list<int> $bullsGoing the planned bulls the user sends with their batches; the others stay out
      */
-    public function absorb(int $batchId, string $batchName, ServiceOrderEntity $running, array $joining, string $day, int $companyId, ?int $userId, bool $withBulls = true): array
+    public function absorb(int $batchId, string $batchName, ServiceOrderEntity $running, array $joining, string $day, int $companyId, ?int $userId, array $bullsGoing = []): void
     {
-        $plans = $this->preview($batchId, $running, $joining, $day, $companyId, $withBulls);
+        $plans = $this->preview($batchId, $running, $joining, $day, $companyId);
         $date = date('d/m/Y', (int) strtotime($day));
 
         foreach ($plans as $plan) {
@@ -124,13 +95,11 @@ final class PlannedOrderAbsorber
             $planned->changeStatus(ServiceOrderStatus::CANCELLED, $actor);
             $this->orders->save($planned, $actor, "Cancelada: {$batchName} se sumó al servicio {$running->getCode()} el {$date}.");
 
-            $fit = array_column($plan['bulls'], 'id');
-            if ($fit !== []) {
-                $tags = implode(', ', array_column($plan['bulls'], 'tag'));
-                $this->bulls->add($running, $fit, $day, $companyId, $actor, "Toros de la planificada {$plan['code']} ingresados el {$date} con {$batchName}: {$tags}");
+            $going = array_values(array_filter($plan['bulls'], static fn (array $bull): bool => in_array($bull['id'], $bullsGoing, true)));
+            if ($going !== []) {
+                $tags = implode(', ', array_column($going, 'tag'));
+                $this->bulls->add($running, array_column($going, 'id'), $day, $companyId, $actor, "Toros de la planificada {$plan['code']} ingresados el {$date} con {$batchName}: {$tags}");
             }
         }
-
-        return $plans;
     }
 }

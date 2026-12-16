@@ -283,7 +283,8 @@ class ServiceIncidentsTest extends VeterinaryTestCase
         $this->assertSame([$plannedBull->id], array_column($joins['planned_orders'][0]['bulls'], 'id'));
         $this->assertStringContainsString('Ahí están los toros de', implode(' ', $preview->json('warnings') ?? $preview->json('data.warnings')));
 
-        $this->moveTo($second, $this->south, [$second])->assertOk();
+        $bullGoes = ['group' => "plan_bull:{$plannedId}:{$plannedBull->id}", 'action' => 'BULL_GOES'];
+        $this->moveTo($second, $this->south, [$second], [$bullGoes])->assertOk();
 
         $this->assertSame('CANCELLED', ServiceOrder::whereKey($plannedId)->value('status'));
         $active = ServiceOrderMale::where('service_order_id', $orderId)->where('status', 'ACTIVE')->pluck('male_caravan_id')->map(fn ($id) => (int) $id)->all();
@@ -389,12 +390,12 @@ class ServiceIncidentsTest extends VeterinaryTestCase
     }
 
     /** @param list<Batch> $entering batches the user says enter the service */
-    private function moveTo(Batch $batch, Paddock $paddock, array $entering = [])
+    private function moveTo(Batch $batch, Paddock $paddock, array $entering = [], array $others = [])
     {
         return $this->apiAs('POST', "/batches/{$batch->id}/paddock-move", [
             'paddock_id' => $paddock->id,
             'date' => self::MOVE,
-            'place_decisions' => array_map(static fn (Batch $b): array => ['group' => "batch:{$b->id}", 'action' => 'INCLUDE'], $entering),
+            'place_decisions' => [...array_map(static fn (Batch $b): array => ['group' => "batch:{$b->id}", 'action' => 'INCLUDE'], $entering), ...$others],
         ]);
     }
 

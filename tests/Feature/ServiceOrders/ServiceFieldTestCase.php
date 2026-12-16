@@ -113,7 +113,7 @@ abstract class ServiceFieldTestCase extends VeterinaryTestCase
             'lots' => [[
                 'batch_id' => $batch->id,
                 'male_caravan_ids' => array_map(fn (string $tag): int => $this->bull($tag)->id, $bulls),
-                'other_batch_ids' => array_map(static fn (Batch $other): int => $other->id, $others),
+                'served_batch_ids' => array_map(static fn (Batch $other): int => $other->id, $others),
             ]],
         ])->assertSuccessful()->json('orders.0.id');
     }

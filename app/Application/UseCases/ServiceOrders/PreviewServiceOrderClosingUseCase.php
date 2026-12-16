@@ -7,6 +7,7 @@ namespace App\Application\UseCases\ServiceOrders;
 use App\Application\Services\AiServiceOrderClosingPolicy;
 use App\Core\Enums\FemaleReproductiveVerdict;
 use App\Core\Enums\ServiceClosureBullAction;
+use App\Application\Services\ConceptionOriginReview;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IServiceOrderRepository;
 
@@ -19,16 +20,18 @@ final class PreviewServiceOrderClosingUseCase
 {
     public function __construct(
         private readonly IServiceOrderRepository $serviceOrderRepository,
-        private readonly AiServiceOrderClosingPolicy $policy
+        private readonly AiServiceOrderClosingPolicy $policy,
+        private readonly ConceptionOriginReview $conceptionOrigins
     ) {
     }
 
     /**
+     * @param array<int, array{is_pregnant: bool, months: ?float}> $loading verdicts that come with the closing, by female
      * @return array<string, mixed>
      *
      * @throws ServiceOrderDomainException
      */
-    public function __invoke(int $orderId, int $companyId, string $closingDate): array
+    public function __invoke(int $orderId, int $companyId, string $closingDate, array $loading = []): array
     {
         $order = $this->serviceOrderRepository->findById($orderId, $companyId)
             ?? throw ServiceOrderDomainException::domainError('La orden de servicio no existe.');
@@ -71,6 +74,8 @@ final class PreviewServiceOrderClosingUseCase
             // Empties scanned before an early pregnancy is detectable: re-check them or close anyway.
             'empties_to_confirm' => $named($summary->toArray()['empty_to_confirm_female_ids']),
             'blocker' => $this->policy->blocker($order, $summary->pendingCount()),
+            // Pregnant ones that were with other bulls before: when it happened is the user's word.
+            'conception_questions' => $this->conceptionOrigins->questions($order, $loading, $closingDate),
             'needs_bull_decision' => $needsBullDecision,
             'bulls_in_batch' => $bulls,
             'bull_actions' => $needsBullDecision ? array_map(static fn (ServiceClosureBullAction $a): string => $a->value, ServiceClosureBullAction::cases()) : [],

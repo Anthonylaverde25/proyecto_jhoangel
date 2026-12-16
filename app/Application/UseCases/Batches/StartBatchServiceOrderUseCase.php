@@ -91,10 +91,14 @@ final class StartBatchServiceOrderUseCase
             throw ServiceOrderDomainException::domainError("El lote con ID {$dto->batchId} no existe.");
         }
 
+        $startingCode = $dto->plannedOrderId !== null
+            ? $this->serviceOrderRepository->findById($dto->plannedOrderId, $dto->companyId)?->getCode()
+            : null;
         $this->startPolicy->assertBatchCanStartService(
             $batch,
             $this->serviceOrderRepository->findUnclosedOrderOnBatch($dto->batchId),
-            $this->entryKindOf($dto, $dto->batchId)
+            $this->entryKindOf($dto, $dto->batchId),
+            $startingCode
         );
         // Every other served batch passes the same check.
         foreach ($dto->otherServedBatchIds as $otherId) {
@@ -105,7 +109,7 @@ final class StartBatchServiceOrderUseCase
             if ($other === null) {
                 throw ServiceOrderDomainException::domainError("El lote con ID {$otherId} no existe.");
             }
-            $this->startPolicy->assertBatchCanStartService($other, $this->serviceOrderRepository->findUnclosedOrderOnBatch($otherId), $this->entryKindOf($dto, $otherId));
+            $this->startPolicy->assertBatchCanStartService($other, $this->serviceOrderRepository->findUnclosedOrderOnBatch($otherId), $this->entryKindOf($dto, $otherId), $startingCode);
         }
 
         // 1b. The place where the bulls go out (P12): what stands there is settled by the user's
@@ -333,7 +337,7 @@ final class StartBatchServiceOrderUseCase
                     $joining = array_values(array_diff($servedBatchIds, $unplannedBatchIds));
                     foreach ($running !== null ? $joining : [] as $servedId) {
                         $name = $this->batchRepository->findById($servedId)?->getName() ?? "#{$servedId}";
-                        $this->plannedOrders->absorb($servedId, $name, $running, $joining, $dto->plannedStartDate, $dto->companyId, $dto->userId, false);
+                        $this->plannedOrders->absorb($servedId, $name, $running, $joining, $dto->plannedStartDate, $dto->companyId, $dto->userId);
                     }
                 }
 
