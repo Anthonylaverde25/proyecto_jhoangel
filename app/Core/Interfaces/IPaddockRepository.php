@@ -41,7 +41,8 @@ interface IPaddockRepository
 
     /**
      * The resident animals of every occupied paddock today, by category: the same definition as a
-     * batch's composition (in possession, bulls out on a service left out).
+     * batch's composition (in possession, bulls out on a service left out). A category of both sexes
+     * (Ternero) also carries its sexes.
      *
      * @return array<int, list<PaddockCategoryWeight>> by paddock id
      */

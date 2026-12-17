@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace App\Core\Services;
 
 /**
- * The weight curve of each category of a batch.
+ * The weight curve of each category of a batch. A category of both sexes (Ternero) has one curve per
+ * sex: males and females grow apart, and one line would move when either of them enters or leaves.
  *
  * Each point is the average, on that day, of the latest weight of each animal of the category. With
  * the plain average of what was weighed that day, re-weighing one cow would draw the whole category
@@ -17,10 +18,10 @@ namespace App\Core\Services;
 final class CategoryWeightSeries
 {
     /**
-     * @param list<array{caravan_id: int, category_id: ?int, category_name: ?string, weight: float, date: string}> $readings oldest first
-     * @param array<string, int> $headsByCategory category key (see key()) => head of the category today
-     * @return list<array{weighing_date: string, category_id: ?int, category_name: ?string, average_weight: float, weighed_count: int, head_count: int}>
-     *         one row per day a category was weighed, oldest first
+     * @param list<array{caravan_id: int, category_id: ?int, category_name: ?string, sex: ?string, weight: float, date: string}> $readings oldest first
+     * @param array<string, int> $headsByCategory curve key (see key()) => head of the curve today
+     * @return list<array{weighing_date: string, category_id: ?int, category_name: ?string, sex: ?string, average_weight: float, weighed_count: int, head_count: int}>
+     *         one row per day a curve was weighed, oldest first
      */
     public function build(array $readings, array $headsByCategory): array
     {
@@ -36,7 +37,7 @@ final class CategoryWeightSeries
             $weighedToday = [];
 
             foreach ($dayReadings as $reading) {
-                $key = self::key($reading['category_id']);
+                $key = self::key($reading['category_id'], $reading['sex']);
                 $latest[$key][$reading['caravan_id']] = $reading['weight'];
                 $weighedToday[$key] = $reading;
             }
@@ -48,6 +49,7 @@ final class CategoryWeightSeries
                     'weighing_date' => (string) $date,
                     'category_id' => $reading['category_id'],
                     'category_name' => $reading['category_name'],
+                    'sex' => $reading['sex'],
                     'average_weight' => round(array_sum($weights) / count($weights), 2),
                     'weighed_count' => count($weights),
                     'head_count' => $headsByCategory[$key] ?? count($weights),
@@ -59,8 +61,8 @@ final class CategoryWeightSeries
     }
 
     /** A null category stands for the animals with none on record, and they are one group too. */
-    public static function key(?int $categoryId): string
+    public static function key(?int $categoryId, ?string $sex = null): string
     {
-        return (string) ($categoryId ?? 'none');
+        return ($categoryId ?? 'none') . ($sex !== null ? ":{$sex}" : '');
     }
 }

@@ -230,6 +230,38 @@ class PaddockMoveTest extends PaddockTestCase
         $this->assertCount(3, $weights);
     }
 
+    public function test_occupancy_tells_the_calves_whole_and_per_sex_across_the_batches(): void
+    {
+        $norte = $this->paddock('Norte');
+        $vientres = $this->batch('Vientres 1');
+        $recria = $this->batch('Recría 1');
+        $this->weigh($this->animal('RX-921', $vientres), 400);
+        $this->weigh($this->animal('RX-922', $vientres, 'TERNERO', 'M'), 90);
+        $this->weigh($this->animal('RX-923', $recria, 'TERNERO', 'M'), 110);
+        $this->weigh($this->animal('RX-924', $recria, 'TERNERO', 'H'), 70);
+        $this->animal('RX-925', $recria, 'TERNERO', 'H');
+        foreach ([$vientres, $recria] as $batch) {
+            $this->api('POST', "/batches/{$batch->id}/paddock-move", ['paddock_id' => $norte->id, 'date' => now()->toDateString()])->assertOk();
+        }
+
+        $weights = collect(collect($this->api('GET', '/paddocks/occupancy')->assertOk()->json('paddocks'))->firstWhere('name', 'Norte')['category_weights']);
+
+        $this->assertCount(2, $weights);
+        $calves = $weights->firstWhere('heads', 4);
+        // The calf with no weight is a head, and adds no kilos.
+        $this->assertSame(3, $calves['weighed']);
+        $this->assertEqualsWithDelta(270.0, $calves['total_kg'], 0.01);
+        $this->assertEqualsWithDelta(90.0, $calves['average_kg'], 0.01);
+        $this->assertSame(['M', 'H'], array_column($calves['sexes'], 'sex'));
+        $this->assertSame([2, 2], array_column($calves['sexes'], 'heads'));
+        $this->assertSame([2, 1], array_column($calves['sexes'], 'weighed'));
+        $this->assertEqualsWithDelta(100.0, $calves['sexes'][0]['average_kg'], 0.01);
+        $this->assertEqualsWithDelta(200.0, $calves['sexes'][0]['total_kg'], 0.01);
+        $this->assertEqualsWithDelta(70.0, $calves['sexes'][1]['total_kg'], 0.01);
+        // A category of one sex is not told per sex.
+        $this->assertNull($weights->firstWhere('heads', 1)['sexes']);
+    }
+
     private function weigh(\App\Models\Caravan $caravan, float $kg): void
     {
         \App\Models\CaravanWeight::create([

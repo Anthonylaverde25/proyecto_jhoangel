@@ -25,14 +25,17 @@ interface IBatchOverviewRepository
     public function sexComposition(int $batchId): array;
 
     /**
-     * @return list<array{category_id: ?int, name: ?string, count: int, weighed_count: int, average_weight: ?float, sexes: ?list<array{sex: string, count: int, weighed_count: int, average_weight: ?float}>}> largest first
+     * The total weight adds the animals with a weight on record: the others add nothing to it.
+     *
+     * @return list<array{category_id: ?int, name: ?string, count: int, weighed_count: int, average_weight: ?float, total_weight: ?float, sexes: ?list<array{sex: string, count: int, weighed_count: int, average_weight: ?float, total_weight: ?float}>}> largest first
      */
     public function categoryComposition(int $batchId): array;
 
     /**
-     * Every weight on record of the animals in the batch today, oldest first.
+     * Every weight on record of the animals in the batch today, oldest first. The sex comes only in a
+     * category of both sexes (Ternero), the one that is told per sex.
      *
-     * @return list<array{caravan_id: int, category_id: ?int, category_name: ?string, weight: float, date: string}>
+     * @return list<array{caravan_id: int, category_id: ?int, category_name: ?string, sex: ?string, weight: float, date: string}>
      */
     public function categoryWeightReadings(int $batchId): array;
 

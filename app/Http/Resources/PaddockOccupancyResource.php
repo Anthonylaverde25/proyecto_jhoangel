@@ -33,9 +33,12 @@ class PaddockOccupancyResource extends JsonResource
             'category_weights' => array_map(static fn (PaddockCategoryWeight $c) => [
                 'category_id' => $c->categoryId,
                 'name' => $c->name,
-                'heads' => $c->heads,
-                'weighed' => $c->weighed,
-                'average_kg' => $c->averageKg,
+                ...self::weightFigures($c),
+                // Ternero is told per sex as well, males first; null for a category of one sex.
+                'sexes' => $c->sexes === [] ? null : array_map(
+                    static fn (PaddockCategoryWeight $s) => ['sex' => $s->sex, ...self::weightFigures($s)],
+                    $c->sexes,
+                ),
             ], $o->categoryWeights),
             'batches' => array_map(fn (PaddockOccupant $occupant) => [
                 'id' => $occupant->batch->id,
@@ -49,6 +52,17 @@ class PaddockOccupancyResource extends JsonResource
                 'females' => $o->femaleHeads[$occupant->batch->id] ?? 0,
             ], $o->occupants),
             'service' => $o->service,
+        ];
+    }
+
+    /** @return array{heads: int, weighed: int, average_kg: ?float, total_kg: ?float} */
+    private static function weightFigures(PaddockCategoryWeight $row): array
+    {
+        return [
+            'heads' => $row->heads,
+            'weighed' => $row->weighed,
+            'average_kg' => $row->averageKg,
+            'total_kg' => $row->totalKg,
         ];
     }
 }

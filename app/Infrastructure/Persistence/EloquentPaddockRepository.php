@@ -112,11 +112,23 @@ class EloquentPaddockRepository implements IPaddockRepository
 
     public function categoryWeightsByPaddock(int $companyId): array
     {
+        $sexes = [];
+        foreach ($this->residentWeights($companyId)
+            ->where('animal_categories.sex', 'BOTH')
+            ->groupBy('bps.paddock_id', 'caravans.category_id', 'animal_categories.name', 'caravans.sex')
+            ->orderByDesc('row_sex')
+            ->get(['bps.paddock_id', 'caravans.category_id', 'animal_categories.name', DB::raw('caravans.sex as row_sex'), ...$this->weightColumns()]) as $row) {
+            $sexes[(int) $row->paddock_id][(int) $row->category_id][] = $this->categoryWeight($row, sex: $row->row_sex);
+        }
+
         $byPaddock = [];
         foreach ($this->residentWeights($companyId)->groupBy('bps.paddock_id', 'caravans.category_id', 'animal_categories.name')
             ->orderByDesc('total')
             ->get(['bps.paddock_id', 'caravans.category_id', 'animal_categories.name', ...$this->weightColumns()]) as $row) {
-            $byPaddock[(int) $row->paddock_id][] = $this->categoryWeight($row);
+            $byPaddock[(int) $row->paddock_id][] = $this->categoryWeight(
+                $row,
+                sexes: $sexes[(int) $row->paddock_id][(int) $row->category_id] ?? [],
+            );
         }
 
         return $byPaddock;
@@ -161,10 +173,12 @@ class EloquentPaddockRepository implements IPaddockRepository
             DB::raw('COUNT(*) as total'),
             DB::raw('COUNT(caravan_weights.id) as weighed'),
             DB::raw('AVG(caravan_weights.weight) as average'),
+            DB::raw('SUM(caravan_weights.weight) as total_kg'),
         ];
     }
 
-    private function categoryWeight(object $row, ?int $batchId = null, ?string $batchName = null, ?string $sex = null): PaddockCategoryWeight
+    /** @param list<PaddockCategoryWeight> $sexes */
+    private function categoryWeight(object $row, ?int $batchId = null, ?string $batchName = null, ?string $sex = null, array $sexes = []): PaddockCategoryWeight
     {
         return new PaddockCategoryWeight(
             $row->category_id !== null ? (int) $row->category_id : null,
@@ -175,6 +189,8 @@ class EloquentPaddockRepository implements IPaddockRepository
             $batchId,
             $batchName,
             $sex,
+            $row->total_kg !== null ? round((float) $row->total_kg, 2) : null,
+            $sexes,
         );
     }
 

@@ -48,6 +48,7 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
                 DB::raw('COUNT(*) as total'),
                 DB::raw('COUNT(caravan_weights.id) as weighed'),
                 DB::raw('AVG(caravan_weights.weight) as average'),
+                DB::raw('SUM(caravan_weights.weight) as total_kg'),
             ])
             ->groupBy('category_id')
             ->map(fn ($rows) => $rows->map(fn ($row) => [
@@ -55,6 +56,7 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
                 'count' => (int) $row->total,
                 'weighed_count' => (int) $row->weighed,
                 'average_weight' => $row->average !== null ? round((float) $row->average, 2) : null,
+                'total_weight' => $row->total_kg !== null ? round((float) $row->total_kg, 2) : null,
             ])->values()->all());
 
         return $this->compositionQuery($batchId)
@@ -66,6 +68,7 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
                 DB::raw('COUNT(*) as total'),
                 DB::raw('COUNT(caravan_weights.id) as weighed'),
                 DB::raw('AVG(caravan_weights.weight) as average'),
+                DB::raw('SUM(caravan_weights.weight) as total_kg'),
             ])
             ->map(fn ($row) => [
                 'category_id' => $row->category_id !== null ? (int) $row->category_id : null,
@@ -73,6 +76,7 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
                 'count' => (int) $row->total,
                 'weighed_count' => (int) $row->weighed,
                 'average_weight' => $row->average !== null ? round((float) $row->average, 2) : null,
+                'total_weight' => $row->total_kg !== null ? round((float) $row->total_kg, 2) : null,
                 // A category of both sexes (Ternero) is weighed per sex: its rows, males first.
                 'sexes' => $bySex[$row->category_id] ?? null,
             ])
@@ -105,6 +109,7 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
                 'caravans.id as caravan_id',
                 'caravans.category_id',
                 'animal_categories.name as category_name',
+                DB::raw("CASE WHEN animal_categories.sex = 'BOTH' THEN caravans.sex END as row_sex"),
                 'caravan_weights.weight',
                 'caravan_weights.weighing_date',
             ])
@@ -112,6 +117,7 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
                 'caravan_id' => (int) $row->caravan_id,
                 'category_id' => $row->category_id !== null ? (int) $row->category_id : null,
                 'category_name' => $row->category_name,
+                'sex' => $row->row_sex,
                 'weight' => (float) $row->weight,
                 'date' => substr((string) $row->weighing_date, 0, 10),
             ])

@@ -195,6 +195,42 @@ class BatchOverviewApiTest extends EntryOrderTestCase
         $this->apiAs('GET', '/batches/999999/weights/by-category')->assertStatus(422);
     }
 
+    public function test_calves_have_a_total_and_one_curve_per_sex(): void
+    {
+        $batch = $this->criaBatch('Rodeo Terneros');
+        $weigh = function (Caravan $caravan, float $weight, string $date, bool $current): void {
+            $caravan->weights()->create([
+                'weighing_type_id' => \App\Models\WeighingType::idOf(\App\Core\Enums\WeighingTypeCode::CONTROL),
+                'weight' => $weight,
+                'weighing_date' => $date,
+                'current' => $current,
+            ]);
+        };
+
+        $male = $this->animal('SX-M-1', $batch, 'M', 'TERNERO');
+        $female = $this->animal('SX-H-1', $batch, 'H', 'TERNERO');
+        $this->animal('SX-H-2', $batch, 'H', 'TERNERO');
+        $weigh($male, 80.0, '2026-09-01', false);
+        $weigh($female, 70.0, '2026-09-01', true);
+        $weigh($male, 100.0, '2026-10-01', true);
+
+        $calves = $this->apiAs('GET', "/batches/{$batch->id}/overview")->assertOk()->json('category_composition.0');
+        $this->assertSame([3, 2], [$calves['count'], $calves['weighed_count']]);
+        $this->assertEqualsWithDelta(85.0, $calves['average_weight'], 0.001);
+        $this->assertEqualsWithDelta(170.0, $calves['total_weight'], 0.001, 'The calf with no weight adds nothing');
+        $this->assertEqualsWithDelta(100.0, $calves['sexes'][0]['total_weight'], 0.001);
+        $this->assertEqualsWithDelta(70.0, $calves['sexes'][1]['total_weight'], 0.001);
+
+        $series = $this->apiAs('GET', "/batches/{$batch->id}/weights/by-category")->assertOk()->json();
+        $rows = array_map(static fn (array $p): array => [$p['weighing_date'], $p['sex'], $p['weighed_count'], $p['head_count']], $series);
+        $this->assertEqualsCanonicalizing([
+            ['2026-09-01', 'M', 1, 1],
+            ['2026-09-01', 'H', 1, 2],
+            ['2026-10-01', 'M', 1, 1],
+        ], $rows);
+        $this->assertEqualsWithDelta(100.0, $series[2]['average_weight'], 0.001);
+    }
+
     private function animal(string $identification, Batch $batch, string $sex, string $category): Caravan
     {
         return Caravan::create([
