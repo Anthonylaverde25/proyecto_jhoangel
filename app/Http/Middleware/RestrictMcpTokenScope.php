@@ -52,6 +52,7 @@ final class RestrictMcpTokenScope
             'api/weaning-orders/ai-execute',
             'api/batches/*/ai-paddock-move',
             'api/paddocks/*/ai-rotate',
+            'api/batches/*/ai-weighings',
             'api/paddocks/*/ai-weighings',
             'api/service-incidents/*/ai-register-service',
         ],

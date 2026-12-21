@@ -7,6 +7,7 @@ namespace App\Infrastructure\Persistence;
 use App\Core\Entities\CaravanWeightEntity;
 use App\Core\Enums\WeighingTypeCode;
 use App\Core\Interfaces\ICaravanWeightRepository;
+use App\Core\ValueObjects\WeightsAroundDay;
 use App\Models\CaravanWeight;
 use App\Models\WeighingType;
 use App\Application\Mappers\CaravanWeightMapper;
@@ -42,6 +43,36 @@ class EloquentCaravanWeightRepository implements ICaravanWeightRepository
             ->get();
 
         return $models->map(fn($model) => CaravanWeightMapper::toEntity($model))->toArray();
+    }
+
+    public function aroundDay(array $caravanIds, string $date): array
+    {
+        if ($caravanIds === []) {
+            return [];
+        }
+
+        // Oldest first: the last row seen on each side of the day is the one that counts.
+        return CaravanWeight::query()
+            ->whereIn('caravan_id', $caravanIds)
+            ->orderBy('weighing_date')
+            ->orderBy('id')
+            ->toBase()
+            ->get(['caravan_id', 'weight', 'weighing_date'])
+            ->groupBy('caravan_id')
+            ->map(static function ($rows) use ($date): WeightsAroundDay {
+                $day = static fn (object $row): string => substr((string) $row->weighing_date, 0, 10);
+                $before = $rows->last(static fn (object $row): bool => $day($row) < $date);
+                $sameDay = $rows->last(static fn (object $row): bool => $day($row) === $date);
+                $after = $rows->last(static fn (object $row): bool => $day($row) > $date);
+
+                return new WeightsAroundDay(
+                    $before !== null ? (float) $before->weight : null,
+                    $before !== null ? $day($before) : null,
+                    $sameDay !== null ? round((float) $sameDay->weight, 2) : null,
+                    $after !== null ? $day($after) : null,
+                );
+            })
+            ->all();
     }
 
     public function markAllNonCurrentForCaravan(int $caravanId): void

@@ -12,9 +12,11 @@ use App\Application\UseCases\WeighingOrders\AssignWeighingOrderUseCase;
 use App\Application\UseCases\WeighingOrders\BuildWeighingOrderWhatsAppShareUseCase;
 use App\Application\UseCases\WeighingOrders\GetPaddockWeighingCompositionUseCase;
 use App\Application\UseCases\WeighingOrders\GetWeighingOrderUseCase;
-use App\Application\UseCases\WeighingOrders\PreviewPaddockWeighingUseCase;
 use App\Application\UseCases\WeighingOrders\ListBatchWeighingsUseCase;
+use App\Application\UseCases\WeighingOrders\PreviewBatchWeighingUseCase;
+use App\Application\UseCases\WeighingOrders\PreviewPaddockWeighingUseCase;
 use App\Application\UseCases\WeighingOrders\RecordWeighingOrderWhatsAppNotificationUseCase;
+use App\Application\UseCases\WeighingOrders\RegisterAiBatchWeighingUseCase;
 use App\Application\UseCases\WeighingOrders\RegisterBatchWeighingUseCase;
 use App\Application\UseCases\WeighingOrders\RegisterPaddockWeighingUseCase;
 use App\Core\ValueObjects\PaddockCategoryWeight;
@@ -22,6 +24,7 @@ use App\Core\Enums\AiWriteAction;
 use App\Core\Exceptions\WeighingOrderDomainException;
 use App\Core\Interfaces\ICompanyContext;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\WeighingOrders\AiBatchWeighingRequest;
 use App\Http\Requests\WeighingOrders\AiPaddockWeighingRequest;
 use App\Http\Requests\WeighingOrders\AssignWeighingOrderRequest;
 use App\Http\Requests\WeighingOrders\RecordWeighingOrderNotificationRequest;
@@ -70,6 +73,36 @@ class WeighingOrderController extends Controller
         try {
             $dto = RegisterPaddockWeighingDTO::fromArray($request->validated(), $id, $this->companyId(), $request->user()?->id);
             $order = $useCase($dto);
+        } catch (WeighingOrderDomainException $e) {
+            return $this->domainError($e);
+        }
+
+        return response()->json(new WeighingOrderResource($order), 201);
+    }
+
+    /**
+     * A batch weighing from an AI channel: with `dry_run` the review the user confirms (nothing is
+     * written); without it, the same write as the screen, journaled as an AI write.
+     */
+    public function aiRegisterBatch(
+        AiBatchWeighingRequest $request,
+        int $id,
+        PreviewBatchWeighingUseCase $preview,
+        RegisterAiBatchWeighingUseCase $register,
+        AiClientWriteJournal $journal,
+        AiClientOriginResolver $origins,
+    ): JsonResponse {
+        try {
+            $dto = RegisterBatchWeighingDTO::fromArray([...$request->validated(), 'batch_id' => $id], $this->companyId(), $request->user()?->id);
+            if ($request->dryRun()) {
+                return response()->json($preview($dto));
+            }
+            $order = $journal->within(
+                $origins->resolve($request),
+                AiWriteAction::BATCH_WEIGHING,
+                fn () => $register($dto),
+                AiWriteSubjects::batchWeighing(...),
+            );
         } catch (WeighingOrderDomainException $e) {
             return $this->domainError($e);
         }
@@ -189,7 +222,7 @@ class WeighingOrderController extends Controller
 
     private function domainError(WeighingOrderDomainException $e): JsonResponse
     {
-        $status = in_array($e->getErrorCode(), ['WEIGHING_ORDER_NOT_FOUND', 'PADDOCK_NOT_FOUND'], true) ? 404 : 422;
+        $status = in_array($e->getErrorCode(), ['WEIGHING_ORDER_NOT_FOUND', 'PADDOCK_NOT_FOUND', 'BATCH_NOT_FOUND'], true) ? 404 : 422;
 
         return response()->json(['message' => $e->getMessage(), 'code' => $e->getErrorCode()], $status);
     }

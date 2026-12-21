@@ -27,6 +27,7 @@ enum AiWriteAction: string
     case WEANING_EXECUTE = 'weaning.execute';
     case PADDOCK_MOVE = 'paddock.move';
     case PADDOCK_ROTATE = 'paddock.rotate';
+    case BATCH_WEIGHING = 'batch.weighing';
     case PADDOCK_WEIGHING = 'paddock.weighing';
     case UNPLANNED_SERVICE_REGISTER = 'service_order.unplanned';
 
@@ -53,6 +54,7 @@ enum AiWriteAction: string
             self::WEANING_EXECUTE => 'Destete con orden',
             self::PADDOCK_MOVE => 'Cambio de potrero',
             self::PADDOCK_ROTATE => 'Rotación de potrero',
+            self::BATCH_WEIGHING => 'Pesada de lote',
             self::PADDOCK_WEIGHING => 'Pesada de potrero',
             self::UNPLANNED_SERVICE_REGISTER => 'Cruce registrado como servicio',
         };

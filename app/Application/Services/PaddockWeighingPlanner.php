@@ -33,6 +33,7 @@ final class PaddockWeighingPlanner
      *     weights: array<int, float>,
      *     averages: list<CategoryAverageWeighing>,
      *     batchOf: array<int, int>,
+     *     animals: array<int, array{batchId: int, categoryId: ?int, sex: string}>,
      *     measure: BatchWeighingMeasure
      * } weight and batch by caravan id, and the average each batch receives
      *
@@ -76,6 +77,7 @@ final class PaddockWeighingPlanner
             'weights' => $result['weights'],
             'averages' => $result['averages'],
             'batchOf' => array_map(static fn (array $a): int => $a['batchId'], $animals),
+            'animals' => $animals,
             'measure' => $fromLoads
                 ? BatchWeighingMeasure::fromLoads(array_column($dto->cages, 'load'), $result['averages'])
                 : BatchWeighingMeasure::fromCategoryAverages($result['averages']),

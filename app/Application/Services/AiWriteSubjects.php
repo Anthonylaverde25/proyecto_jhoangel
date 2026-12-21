@@ -369,24 +369,17 @@ final class AiWriteSubjects
 
         $subjects = [];
         foreach ($byBatch as $batchId => $averages) {
-            $parts = array_map(
-                static fn (CategoryAverageWeighing $a): string => sprintf('%s %s kg (%d cab.)', $a->label(), self::kg($a->averageWeight), $a->headCount),
-                $averages
-            );
             $subjects[] = new AiWriteSubject(
                 AiWriteSubject::BATCH,
                 $batchId,
                 (string) $averages[0]->batchName,
-                sprintf('%s · %s en %s el %s', implode(' · ', $parts), $order->getCode(), $order->getPaddockName() ?? 'el potrero', self::day($order->getWeighingDate())),
+                sprintf('%s · %s en %s el %s', self::averages($averages), $order->getCode(), $order->getPaddockName() ?? 'el potrero', self::day($order->getWeighingDate())),
                 [
                     'weighing_order_id' => $order->getId(),
                     'code' => $order->getCode(),
                     'paddock' => $order->getPaddockName(),
                     'averages' => array_map(static fn (CategoryAverageWeighing $a): array => [
-                        'category' => $a->categoryName,
-                        'sex' => $a->sex,
-                        'heads' => $a->headCount,
-                        'average_kg' => $a->averageWeight,
+                        ...self::averageDetail($a),
                         'weighed_together' => $a->weighedTogether,
                     ], $averages),
                 ],
@@ -394,6 +387,48 @@ final class AiWriteSubjects
         }
 
         return $subjects;
+    }
+
+    /**
+     * A batch weighing, e.g. "Vaca Adulta 450 kg (30 cab.) · Ternero · machos 92 kg (6 cab.) · PS-20261217-0001 el 17/12/2026".
+     *
+     * @return list<AiWriteSubject>
+     */
+    public static function batchWeighing(WeighingOrderEntity $order): array
+    {
+        $averages = $order->getMeasure()?->averagesByCategory() ?? [];
+
+        return [new AiWriteSubject(
+            AiWriteSubject::BATCH,
+            (int) $order->getBatchId(),
+            (string) $order->getBatchName(),
+            sprintf('%s · %s el %s', self::averages($averages), $order->getCode(), self::day($order->getWeighingDate())),
+            [
+                'weighing_order_id' => $order->getId(),
+                'code' => $order->getCode(),
+                'averages' => array_map(self::averageDetail(...), array_values($averages)),
+            ],
+        )];
+    }
+
+    /** @param CategoryAverageWeighing[] $averages */
+    private static function averages(array $averages): string
+    {
+        return implode(' · ', array_map(
+            static fn (CategoryAverageWeighing $a): string => sprintf('%s %s kg (%d cab.)', $a->label(), self::kg($a->averageWeight), $a->headCount),
+            $averages
+        ));
+    }
+
+    /** @return array{category: ?string, sex: ?string, heads: int, average_kg: float} */
+    private static function averageDetail(CategoryAverageWeighing $average): array
+    {
+        return [
+            'category' => $average->categoryName,
+            'sex' => $average->sex,
+            'heads' => $average->headCount,
+            'average_kg' => $average->averageWeight,
+        ];
     }
 
     private static function kg(float $weight): string

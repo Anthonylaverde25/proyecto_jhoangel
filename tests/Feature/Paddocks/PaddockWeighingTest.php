@@ -245,6 +245,23 @@ class PaddockWeighingTest extends PaddockTestCase
         $this->assertSame(0, DB::table('ai_client_writes')->count());
     }
 
+    public function test_the_ai_review_warns_of_an_average_the_history_makes_hard_to_believe(): void
+    {
+        $review = $this->api('POST', "/paddocks/{$this->norte->id}/ai-weighings", [
+            'weighing_type' => 'BATCH_AVERAGE',
+            'weighing_date' => now()->toDateString(),
+            'entry' => 'BY_CATEGORY',
+            'dry_run' => true,
+            'averages' => [
+                ['batch_ids' => [$this->vientres->id], 'category_id' => $this->category('VACA'), 'head_count' => 3, 'average_weight' => 48],
+                ['batch_ids' => [$this->recria->id], 'category_id' => $this->category('TERNERO'), 'head_count' => 2, 'average_weight' => 215],
+            ],
+        ])->assertOk();
+
+        $this->assertCount(1, $review->json('warnings'));
+        $this->assertStringStartsWith('Vientres · Vaca Adulta: pesaban 430 kg', $review->json('warnings.0'));
+    }
+
     public function test_a_confirmed_ai_weighing_is_traced_once_per_batch(): void
     {
         $this->api('POST', "/paddocks/{$this->norte->id}/ai-weighings", [

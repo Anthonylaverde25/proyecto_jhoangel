@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Core\Interfaces;
 
 use App\Core\Entities\CaravanWeightEntity;
+use App\Core\ValueObjects\WeightsAroundDay;
 
 interface ICaravanWeightRepository
 {
@@ -17,6 +18,14 @@ interface ICaravanWeightRepository
      * @return CaravanWeightEntity[]
      */
     public function findByCaravanId(int $caravanId): array;
+
+    /**
+     * What the history of each animal says around a day, in one read.
+     *
+     * @param list<int> $caravanIds
+     * @return array<int, WeightsAroundDay> by caravan id; an animal never weighed is absent
+     */
+    public function aroundDay(array $caravanIds, string $date): array;
 
     public function markAllNonCurrentForCaravan(int $caravanId): void;
 

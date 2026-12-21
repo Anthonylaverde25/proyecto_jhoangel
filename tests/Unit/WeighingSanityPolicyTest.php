@@ -6,6 +6,7 @@ namespace Tests\Unit;
 
 use App\Core\Entities\CaravanWeightEntity;
 use App\Core\Services\WeighingSanityPolicy;
+use App\Core\ValueObjects\WeightsAroundDay;
 use PHPUnit\Framework\TestCase;
 
 /** The same limit cases as weighingSanity.ts: 15–1200 kg and −1.5 to +2.5 kg/day. */
@@ -58,5 +59,34 @@ final class WeighingSanityPolicyTest extends TestCase
     public function test_an_impossible_weight_and_a_sudden_change_are_both_reported(): void
     {
         $this->assertCount(2, $this->policy->warnings(1500, '2026-10-11', $this->previous(300, '2026-10-01')));
+    }
+
+    public function test_a_group_is_checked_against_the_mean_change_of_its_animals(): void
+    {
+        $cows = [new WeightsAroundDay(440, '2026-12-11'), new WeightsAroundDay(456, '2026-12-11'), new WeightsAroundDay];
+
+        $this->assertSame([], $this->policy->groupWarnings('Vaca Adulta', 450, '2026-12-17', $cows));
+        $this->assertSame(
+            ['Vaca Adulta: pesaban 448 kg (última pesada: 11/12/2026) y ahora 84 kg, -60,7 kg/día. Revisá el número.'],
+            $this->policy->groupWarnings('Vaca Adulta', 84, '2026-12-17', $cows)
+        );
+    }
+
+    public function test_a_group_never_weighed_is_only_checked_for_what_is_possible(): void
+    {
+        $this->assertSame([], $this->policy->groupWarnings('Ternero', 450, '2026-12-17', [new WeightsAroundDay]));
+        $this->assertCount(1, $this->policy->groupWarnings('Ternero', 9, '2026-12-17', [new WeightsAroundDay]));
+    }
+
+    public function test_a_group_weighed_the_same_day_or_later_is_told(): void
+    {
+        $this->assertSame(
+            ['Vaca Adulta: ya hay una pesada del 17/12/2026 con 445 kg de promedio. Si registrás esta, aquella queda en el historial.'],
+            $this->policy->groupWarnings('Vaca Adulta', 450, '2026-12-17', [new WeightsAroundDay(448, '2026-12-11', 445)])
+        );
+        $this->assertSame(
+            ['Vaca Adulta: ya hay una pesada posterior, del 11/12/2026 en 1 de 2 cabezas: esta entra al historial y ahí el peso actual no cambia.'],
+            $this->policy->groupWarnings('Vaca Adulta', 450, '2026-12-01', [new WeightsAroundDay(afterDate: '2026-12-11'), new WeightsAroundDay])
+        );
     }
 }

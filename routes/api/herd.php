@@ -172,9 +172,10 @@ Route::middleware('permission:herd.weighings.write')->group(function (): void {
     Route::post('/caravans/bulk-weights', [CaravanController::class, 'bulkRecordWeights']);
     Route::post('/weighing-orders/register-batch', [WeighingOrderController::class, 'registerBatch']);
     Route::post('/paddocks/{id}/weighings', [WeighingOrderController::class, 'registerPaddock'])->whereNumber('id');
-    // The same weighing from an AI client (see RestrictMcpTokenScope): `dry_run` is the review step.
+    // The same weighings from an AI client (see RestrictMcpTokenScope): `dry_run` is the review step.
+    Route::post('/batches/{id}/ai-weighings', [WeighingOrderController::class, 'aiRegisterBatch'])->whereNumber('id');
     Route::post('/paddocks/{id}/ai-weighings', [WeighingOrderController::class, 'aiRegisterPaddock'])->whereNumber('id');
-    // The only weighing open to an AI client (see RestrictMcpTokenScope).
+    // One animal weighed, from an AI client.
     Route::post('/caravans/{id}/ai-weighing', RecordAiWeighingController::class)->whereNumber('id');
 });
 
