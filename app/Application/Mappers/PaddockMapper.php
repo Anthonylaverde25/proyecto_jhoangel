@@ -60,6 +60,8 @@ final class PaddockMapper
             movedByUserId: $model->moved_by_user_id !== null ? (int) $model->moved_by_user_id : null,
             paddockName: $model->relationLoaded('paddock') ? $model->paddock?->name : null,
             batchName: $model->relationLoaded('batch') ? $model->batch?->name : null,
+            // The paddock the batch went to when it left by a move (set by the paddock's history query).
+            wentToPaddockName: isset($model->went_to_paddock_name) ? (string) $model->went_to_paddock_name : null,
         );
     }
 

@@ -40,8 +40,9 @@ final class BringBatchesToPaddockUseCase
         array $decisions,
         ?int $joinOrderId = null,
         ?array $bullIdsGoing = null,
+        ?bool $sameDayTogether = null,
     ): array {
-        return DB::transaction(function () use ($toPaddockId, $batchIds, $date, $companyId, $userId, $bullsGo, $decisions, $joinOrderId, $bullIdsGoing): array {
+        return DB::transaction(function () use ($toPaddockId, $batchIds, $date, $companyId, $userId, $bullsGo, $decisions, $joinOrderId, $bullIdsGoing, $sameDayTogether): array {
             $source = PaddockStaySource::MANUAL;
             $moves = ($this->preview)($toPaddockId, $batchIds, $date, $companyId, $joinOrderId);
             MoveBatchToPaddockUseCase::requireJoinChoice($moves);
@@ -54,7 +55,7 @@ final class BringBatchesToPaddockUseCase
                 $moves = ($this->preview)($toPaddockId, $moving, $date, $companyId, $joinOrderId);
             }
 
-            ($this->moveGroup)($moves, $toPaddockId, $companyId, $userId, $source, $bullsGo, $settled !== null ? $settled['plan']->entries() : new ServiceEntryAnswers(), $joinOrderId, $bullIdsGoing);
+            ($this->moveGroup)($moves, $toPaddockId, $companyId, $userId, $source, $bullsGo, $settled !== null ? $settled['plan']->entries() : new ServiceEntryAnswers(), $joinOrderId, $bullIdsGoing, $sameDayTogether);
 
             if ($settled !== null) {
                 $this->review->recordAccepted($settled['plan'], $settled['order_id'], $companyId, $userId);

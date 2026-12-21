@@ -47,6 +47,13 @@ interface IServiceOrderIncidentRepository
     public function resolve(int $incidentId, string $resolution, ?int $userId): void;
 
     /**
+     * Adds keys to the incident's metadata (what was learned about it later).
+     *
+     * @param array<string, mixed> $extra
+     */
+    public function annotate(int $incidentId, array $extra): void;
+
+    /**
      * Open incidents of a type, of any order (in one paddock when given), oldest first.
      *
      * @return list<array{id: int, service_order_id: ?int, paddock_id: ?int, metadata: array<string, mixed>}>

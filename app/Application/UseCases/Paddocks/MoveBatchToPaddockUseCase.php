@@ -44,15 +44,16 @@ final class MoveBatchToPaddockUseCase
         ServiceEntryAnswers $answers = new ServiceEntryAnswers(),
         ?int $joinOrderId = null,
         ?array $bullIdsGoing = null,
+        ?bool $sameDayTogether = null,
     ): PaddockMovePreview {
-        return DB::transaction(function () use ($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, $followService, $answers, $joinOrderId, $bullIdsGoing) {
+        return DB::transaction(function () use ($batchId, $paddockId, $date, $companyId, $userId, $source, $bullsGo, $followService, $answers, $joinOrderId, $bullIdsGoing, $sameDayTogether) {
             $move = $this->planner->plan($batchId, $paddockId, $date, $companyId, [], $joinOrderId);
             if ($followService) {
                 self::requireJoinChoice([$move]);
             }
             $this->apply($move, $companyId, $userId, $source);
             if ($followService) {
-                $this->follower->afterMove([$batchId], $paddockId, $move->date, $companyId, $userId, $source, $bullsGo, $answers, $joinOrderId, $bullIdsGoing);
+                $this->follower->afterMove([$batchId], $paddockId, $move->date, $companyId, $userId, $source, $bullsGo, $answers, $joinOrderId, $bullIdsGoing, $sameDayTogether);
             }
 
             return $move;

@@ -101,6 +101,28 @@ final class ServiceOrderEntity
         return $this->joinedBullStays;
     }
 
+    /** @var array{paddock_id: ?int, paddock_name: ?string, ended_on: string}|null */
+    private ?array $bullsLeftAlone = null;
+
+    /** @param array{paddock_id: ?int, paddock_name: ?string, ended_on: string}|null $place */
+    public function withBullsLeftAlone(?array $place): void
+    {
+        $this->bullsLeftAlone = $place;
+    }
+
+    /**
+     * A natural service whose last females left while the bulls stayed: the service ended that day
+     * (it goes on to the tacto) and the bulls are still there, until a withdrawal or a new order.
+     *
+     * @return array{paddock_id: ?int, paddock_name: ?string, ended_on: string}|null
+     */
+    public function getBullsLeftAlone(): ?array
+    {
+        return $this->status === ServiceOrderStatus::APPROVED && !$this->isControlledService() && !$this->isInsemination()
+            ? $this->bullsLeftAlone
+            : null;
+    }
+
     public function getBullReplacements(): array
     {
         return $this->bullReplacements;

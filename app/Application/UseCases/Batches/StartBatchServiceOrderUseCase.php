@@ -6,6 +6,7 @@ namespace App\Application\UseCases\Batches;
 
 use App\Application\DTOs\ServiceOrders\StartBatchServiceOrderDTO;
 use App\Application\Services\BullPresenceGuard;
+use App\Application\Services\LoneBullsTakeover;
 use App\Application\Services\PendingTactoFemales;
 use App\Application\Services\PostpartumRestReview;
 use App\Application\Services\ServiceOrderPlacement;
@@ -67,7 +68,8 @@ final class StartBatchServiceOrderUseCase
         private readonly ServicePlaceReview $placeReview,
         private readonly PlannedOrderAbsorber $plannedOrders,
         private readonly HeiferDestinationReview $heiferReview,
-        private readonly HeiferDestinationApplier $heiferDestination
+        private readonly HeiferDestinationApplier $heiferDestination,
+        private readonly LoneBullsTakeover $loneBulls
     ) {
     }
 
@@ -227,18 +229,25 @@ final class StartBatchServiceOrderUseCase
             $sanitaryStatusByBull[$maleId] = $this->fitnessPolicy->assertFit($maleId, $dto->companyId, (string) $bull->identification);
         }
 
-        // 4. No animal may be in another active service.
-        $conflicts = $this->serviceOrderRepository->findActiveOrdersByCaravans(
-            array_merge($femaleIds, $maleCaravanIdsToStart),
-            $dto->companyId
-        );
+        // 4. No animal may be in another active service, but the bulls an ended service left alone
+        // in a paddock: the new order takes them and the old one's torada is withdrawn that day.
+        $takenOver = $this->loneBulls->takeable($maleCaravanIdsToStart, $dto->companyId);
+        $conflicts = array_values(array_diff(
+            $this->serviceOrderRepository->findActiveOrdersByCaravans(array_merge($femaleIds, $maleCaravanIdsToStart), $dto->companyId),
+            array_keys($takenOver)
+        ));
         if ($conflicts !== []) {
             throw ServiceOrderDomainException::activeOrderConflict('caravan', (int) reset($conflicts));
         }
+        $this->loneBulls->assertCanTakeOn($takenOver, $dto->plannedStartDate, $dto->companyId);
 
         // 5. Nor, on the start day, in another batch: a back-dated start must not overlap a stay
-        // already recorded in another order, nor land before the bull's last movement.
+        // already recorded in another order, nor land before the bull's last movement. A bull taken
+        // over is handed over that very day.
         foreach ($maleCaravans as $bull) {
+            if (isset($takenOver[(int) $bull->id])) {
+                continue;
+            }
             $this->bullPresence->assertCanJoinOn((int) $bull->id, (string) $bull->identification, $dto->plannedStartDate, $dto->companyId);
         }
 
@@ -248,7 +257,7 @@ final class StartBatchServiceOrderUseCase
             ->get();
 
         try {
-            $orderId = DB::transaction(function () use ($dto, $batch, $femaleCaravans, $maleCaravans, $sanitaryStatusByBull, $plannedSemen, $isInsemination, $maleCaravanIdsToStart, $servedBatchIds, $placePlan, $unplannedBatchIds, $unplannedFemaleIds, $heifers): int {
+            $orderId = DB::transaction(function () use ($dto, $batch, $femaleCaravans, $maleCaravans, $sanitaryStatusByBull, $plannedSemen, $isInsemination, $maleCaravanIdsToStart, $servedBatchIds, $placePlan, $unplannedBatchIds, $unplannedFemaleIds, $heifers, $takenOver): int {
                 $attributes = [
                     'status'                => ServiceOrderStatus::APPROVED->value,
                     'service_type'          => $dto->serviceType,
@@ -273,6 +282,11 @@ final class StartBatchServiceOrderUseCase
                         'requested_by_user_id'    => $dto->userId,
                         'employee_id'             => $dto->employeeId,
                     ]);
+
+                // The lone bulls change order the start day: the old one keeps their days and goes on to its tacto.
+                if ($takenOver !== []) {
+                    $this->loneBulls->handOver($takenOver, $dto->plannedStartDate, (string) $order->code, $dto->companyId, $dto->userId);
+                }
 
                 $sireByFemale = [];
                 if ($dto->isControlledService) {

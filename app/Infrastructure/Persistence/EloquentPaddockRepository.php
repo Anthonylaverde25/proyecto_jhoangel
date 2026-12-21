@@ -285,7 +285,18 @@ class EloquentPaddockRepository implements IPaddockRepository
 
     public function staysOfPaddock(int $paddockId, int $companyId): array
     {
-        return $this->history($companyId)->where('paddock_id', $paddockId)->get()
+        return $this->history($companyId)->where('paddock_id', $paddockId)
+            // Where each batch went: the stay of the same batch that opened the day this one closed by a move.
+            ->addSelect(['went_to_paddock_name' => DB::table('batch_paddock_stays as next')
+                ->join('paddocks', 'paddocks.id', '=', 'next.paddock_id')
+                ->whereColumn('next.batch_id', 'batch_paddock_stays.batch_id')
+                ->whereColumn('next.entered_on', 'batch_paddock_stays.left_on')
+                ->whereColumn('next.paddock_id', '!=', 'batch_paddock_stays.paddock_id')
+                ->where('batch_paddock_stays.exit_source', PaddockStayExitSource::MOVED->value)
+                ->orderByDesc('next.id')
+                ->limit(1)
+                ->select('paddocks.name')])
+            ->get()
             ->map(fn (BatchPaddockStay $model) => PaddockMapper::stayToEntity($model))->all();
     }
 

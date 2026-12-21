@@ -15,6 +15,7 @@ use App\Core\Interfaces\IPaddockRepository;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Entities\ServiceOrderBatchEntity;
+use App\Core\Entities\ServiceOrderEntity;
 use App\Core\ValueObjects\PaddockMoveService;
 use App\Core\Services\PaddockMovePolicy;
 use App\Core\Services\PaddockOccupancyPolicy;
@@ -109,13 +110,29 @@ final class PaddockMovePlanner
 
         $open = $this->services->in($paddockId, $companyId);
         $arriving = $this->placeBatches->read([$batchId], [$batchId], $companyId)[0];
+        if ($open === [] && ($this->occupancy->exposableFemales($arriving) !== [] || $arriving->waitsForFemales())) {
+            foreach ($here as $hereId) {
+                $lone = $this->orders->findById($hereId, $companyId);
+                $endedOn = $lone?->getBullsLeftAlone()['ended_on'] ?? null;
+                if ($lone !== null && $endedOn !== null) {
+                    $bulls = [];
+                    foreach ($lone->getMaleDetails() as $male) {
+                        if (($male['status'] ?? 'ACTIVE') === 'ACTIVE') {
+                            $bulls[] = ['id' => (int) $male['male_caravan_id'], 'tag' => (string) ($male['identification'] ?? $male['male_caravan_id'])];
+                        }
+                    }
+
+                    return $preview->withLoneBulls(['order_id' => $hereId, 'code' => $lone->getCode(), 'ended_on' => $endedOn, 'bulls' => $bulls]);
+                }
+            }
+        }
         if ($open === [] || ($this->occupancy->exposableFemales($arriving) === [] && !$arriving->waitsForFemales())) {
             return $preview; // nobody there for the bulls: it shares the paddock and joins nothing
         }
         $orderId = ServiceOrderPaddockFollower::orderToJoin(array_keys($open), [], $joinOrderId);
         if ($orderId === null && count($open) > 1) {
             $codes = array_map(static fn ($order): string => $order->getCode(), array_values($open));
-            $options = array_map(static fn ($order): array => ['order_id' => (int) $order->getId(), 'code' => $order->getCode()], array_values($open));
+            $options = array_map(fn ($order): array => $this->joinOption($order), array_values($open));
 
             return $preview->withJoin(
                 ['order_id' => null, 'code' => null, 'options' => $options, 'planned_orders' => []],
@@ -130,10 +147,28 @@ final class PaddockMovePlanner
         $plans = $this->plannedOrders->preview($batchId, $order, $moving, $date, $companyId);
         $warning = "Ahí están los toros de {$order->getCode()}.";
         $options = count($open) > 1
-            ? array_map(static fn ($o): array => ['order_id' => (int) $o->getId(), 'code' => $o->getCode()], array_values($open))
+            ? array_map(fn ($o): array => $this->joinOption($o), array_values($open))
             : [];
 
         return $preview->withJoin(['order_id' => $orderId, 'code' => $order->getCode(), 'options' => $options, 'planned_orders' => $plans], $warning);
+    }
+
+    /**
+     * A service the batch can join in a juntada, with the bulls it has there today: the batch meets
+     * all of them, whichever order takes it to the tacto.
+     *
+     * @return array{order_id: int, code: string, bulls: list<string>}
+     */
+    private function joinOption(ServiceOrderEntity $order): array
+    {
+        $bulls = [];
+        foreach ($order->getMaleDetails() as $male) {
+            if (($male['status'] ?? 'ACTIVE') === 'ACTIVE') {
+                $bulls[] = (string) ($male['identification'] ?? $male['male_caravan_id']);
+            }
+        }
+
+        return ['order_id' => (int) $order->getId(), 'code' => $order->getCode(), 'bulls' => $bulls];
     }
 
     /**
@@ -164,7 +199,7 @@ final class PaddockMovePlanner
                 ? $this->joining->preview($orderId, $paddockId, $date, $companyId)
                 : [],
             $this->places->currentLocationOf($orderId, $companyId)?->paddockId !== $paddockId
-                ? $this->joining->separationPreview($orderId, $companyId)
+                ? $this->joining->separationPreview($orderId, $companyId, $date)
                 : [],
         );
     }

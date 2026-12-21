@@ -29,6 +29,69 @@ final class UnplannedCrossingDetector
     ) {
     }
 
+    /**
+     * Females that meet the bulls an ended service left in the paddock: the same crossing, told with
+     * that order, so the user registers a new service with them or says they were separated.
+     */
+    public function checkLoneBulls(int $orderId, int $paddockId, string $date, int $companyId, ?int $userId): void
+    {
+        if ($this->incidents->openInPaddock($companyId, $paddockId, ServiceOrderIncidentType::UNPLANNED_CROSSING) !== null) {
+            return;
+        }
+        $order = $this->orders->findById($orderId, $companyId);
+        $endedOn = $order?->getBullsLeftAlone()['ended_on'] ?? null;
+        if ($order === null || $endedOn === null) {
+            return;
+        }
+        $batchIds = [];
+        foreach ($this->paddocks->batchesIn($paddockId, $companyId) as $batch) {
+            if ($batch->canOccupyAPaddock()) {
+                $batchIds[] = $batch->id;
+            }
+        }
+        $femaleBatches = [];
+        $femaleCount = 0;
+        foreach ($batchIds === [] ? [] : $this->placeBatches->read($batchIds, [], $companyId) as $batch) {
+            $females = $this->policy->exposableFemales($batch);
+            if ($females !== []) {
+                $femaleCount += count($females);
+                $femaleBatches[] = ['id' => $batch->id, 'name' => $batch->name, 'female_ids' => array_column($females, 'id')];
+            }
+        }
+        $bulls = [];
+        foreach ($order->getMaleDetails() as $male) {
+            if (($male['status'] ?? 'ACTIVE') === 'ACTIVE') {
+                $bulls[] = ['id' => (int) $male['male_caravan_id'], 'tag' => (string) ($male['identification'] ?? $male['male_caravan_id'])];
+            }
+        }
+        if ($bulls === [] || $femaleBatches === []) {
+            return;
+        }
+
+        $paddock = $this->paddocks->findById($paddockId, $companyId)?->name ?? "#{$paddockId}";
+        $vientres = $femaleCount === 1 ? '1 vientre' : "{$femaleCount} vientres";
+        $this->incidents->raise(
+            $companyId,
+            null,
+            null,
+            ServiceOrderIncidentType::UNPLANNED_CROSSING,
+            'Desde el ' . date('d/m/Y', (int) strtotime($date)) . " en {$paddock} están los toros de {$order->getCode()} ("
+                . implode(', ', array_column($bulls, 'tag')) . '), cuyo servicio terminó el ' . date('d/m/Y', (int) strtotime($endedOn))
+                . ", junto a {$vientres} de " . implode(', ', array_column($femaleBatches, 'name'))
+                . '. Si es un servicio nuevo, registralo con esos toros; si no, separalos.',
+            [
+                'date' => $date,
+                'bull_ids' => array_column($bulls, 'id'),
+                'bull_tags' => array_column($bulls, 'tag'),
+                'female_batches' => $femaleBatches,
+                'lone_order_id' => $orderId,
+                'lone_order_code' => $order->getCode(),
+            ],
+            $userId,
+            $paddockId
+        );
+    }
+
     /** Call after a movement into the paddock, inside the same transaction. */
     public function check(int $paddockId, string $date, int $companyId, ?int $userId): void
     {

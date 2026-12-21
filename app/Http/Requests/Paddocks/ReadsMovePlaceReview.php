@@ -24,6 +24,8 @@ trait ReadsMovePlaceReview
             // Two services that split up: the bulls that go with the moving batches (the rest stay).
             'bull_ids_going' => ['sometimes', 'array', 'min:1'],
             'bull_ids_going.*' => ['integer', 'min:1'],
+            // Two services that split up the same day they joined: whether they were together at all.
+            'same_day_together' => ['sometimes', 'nullable', 'boolean'],
         ];
     }
 
@@ -46,5 +48,13 @@ trait ReadsMovePlaceReview
         return $this->has('bull_ids_going')
             ? array_values(array_unique(array_map('intval', (array) $this->validated('bull_ids_going'))))
             : null;
+    }
+
+    /** null: not answered (asked only when a juntada splits up the day it began) */
+    public function sameDayTogether(): ?bool
+    {
+        $value = $this->validated('same_day_together');
+
+        return $value === null ? null : (bool) $value;
     }
 }

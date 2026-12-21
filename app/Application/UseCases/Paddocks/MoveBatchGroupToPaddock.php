@@ -35,6 +35,7 @@ final class MoveBatchGroupToPaddock
         ServiceEntryAnswers $answers,
         ?int $joinOrderId,
         ?array $bullIdsGoing,
+        ?bool $sameDayTogether = null,
     ): void {
         if ($moves === []) {
             return;
@@ -54,7 +55,8 @@ final class MoveBatchGroupToPaddock
             $bullsGo,
             $answers,
             $joinOrderId,
-            $bullIdsGoing
+            $bullIdsGoing,
+            $sameDayTogether
         );
     }
 }

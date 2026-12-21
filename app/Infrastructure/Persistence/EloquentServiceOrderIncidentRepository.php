@@ -131,6 +131,17 @@ class EloquentServiceOrderIncidentRepository implements IServiceOrderIncidentRep
             ]);
     }
 
+    public function annotate(int $incidentId, array $extra): void
+    {
+        $incident = ServiceOrderIncident::withoutGlobalScopes()->find($incidentId);
+        if ($incident === null) {
+            return;
+        }
+        $current = is_array($incident->metadata) ? $incident->metadata : (json_decode((string) $incident->metadata, true) ?: []);
+        $incident->metadata = [...$current, ...$extra];
+        $incident->save();
+    }
+
     public function listByOrder(int $serviceOrderId): array
     {
         return ServiceOrderIncident::withoutGlobalScopes()

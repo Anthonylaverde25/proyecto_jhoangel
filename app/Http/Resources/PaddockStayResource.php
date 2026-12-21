@@ -30,7 +30,7 @@ class PaddockStayResource extends JsonResource
             'source' => $s->source->value,
             'source_label' => $s->source->label(),
             'exit_source' => $s->exitSource?->value,
-            'exit_source_label' => $s->exitSource?->label(),
+            'exit_source_label' => $s->wentToPaddockName !== null ? "Pasó a {$s->wentToPaddockName}" : $s->exitSource?->label(),
         ];
     }
 }

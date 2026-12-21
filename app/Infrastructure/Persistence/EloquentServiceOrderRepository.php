@@ -6,6 +6,7 @@ namespace App\Infrastructure\Persistence;
 
 use App\Application\Mappers\ServiceOrderMapper;
 use App\Core\Entities\ServiceOrderEntity;
+use App\Core\Enums\BullReplacementReason;
 use App\Core\Enums\FemaleReproductiveVerdict;
 use App\Core\Enums\NotDiagnosedReason;
 use App\Core\Enums\ReproductiveAptitudeStatus;
@@ -172,7 +173,9 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         }
 
         $entity = ServiceOrderMapper::toEntity($model);
-        $entity->withJoinedBullStays((new EloquentServiceOrderPlaceRepository())->joinedBullStaysOf($id, $companyId));
+        $places = new EloquentServiceOrderPlaceRepository();
+        $entity->withJoinedBullStays($places->joinedBullStaysOf($id, $companyId));
+        $entity->withBullsLeftAlone($places->bullsLeftAloneIn($id, $companyId));
 
         return $entity;
     }
@@ -237,6 +240,8 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
 
     public function findBullsInActiveOrders(int $companyId): array
     {
+        $alone = [];
+
         return DB::table('service_order_males')
             ->join('service_orders', 'service_order_males.service_order_id', '=', 'service_orders.id')
             ->join('caravans', 'service_order_males.male_caravan_id', '=', 'caravans.id')
@@ -267,7 +272,59 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
                 'batch_id'       => $row->batch_id !== null ? (int) $row->batch_id : null,
             ])
             ->values()
+            ->map(function (array $bull) use (&$alone, $companyId): array {
+                // His order's service ended with him still there: a new order may take him (LoneBullsTakeover).
+                $alone[$bull['order_id']] ??= (new EloquentServiceOrderPlaceRepository())->bullsLeftAloneIn($bull['order_id'], $companyId) !== null;
+
+                return $bull + ['left_alone' => $alone[$bull['order_id']]];
+            })
             ->all();
+    }
+
+    public function findBullsRetiredForHealth(int $companyId): array
+    {
+        $health = [ServiceOrderMaleStatus::RETIRED_INJURED->value, ServiceOrderMaleStatus::RETIRED_SANITARY->value];
+        $rows = DB::table('service_order_males as m')
+            ->join('service_orders as o', 'o.id', '=', 'm.service_order_id')
+            ->join('caravans as c', 'c.id', '=', 'm.male_caravan_id')
+            ->where('o.company_id', $companyId)
+            ->whereIn('m.status', $health)
+            ->whereNotNull('m.retired_at')
+            ->orderByDesc('m.retired_at')
+            ->get(['m.male_caravan_id', 'c.identification', 'o.id', 'o.code', 'm.retired_at', 'm.exit_reason'])
+            ->unique('male_caravan_id');
+
+        $bulls = [];
+        foreach ($rows as $row) {
+            $bullId = (int) $row->male_caravan_id;
+            $retiredOn = substr((string) $row->retired_at, 0, 10);
+            // Cleared since: he went into another order afterwards, or a vet looked at him again.
+            $servedAgain = DB::table('service_order_males')
+                ->where('male_caravan_id', $bullId)
+                ->where('service_order_id', '!=', (int) $row->id)
+                ->whereDate('joined_at', '>=', $retiredOn)
+                ->exists();
+            $evaluatedAgain = DB::table('bull_health_evaluations')
+                ->where('company_id', $companyId)
+                ->where('caravan_id', $bullId)
+                ->whereDate('last_evaluation_date', '>', $retiredOn)
+                ->exists();
+            if ($servedAgain || $evaluatedAgain) {
+                continue;
+            }
+            $reason = $row->exit_reason !== null ? BullReplacementReason::tryFrom((string) $row->exit_reason) : null;
+            $bulls[] = [
+                'caravan_id'     => $bullId,
+                'identification' => (string) $row->identification,
+                'order_id'       => (int) $row->id,
+                'order_code'     => (string) $row->code,
+                'retired_on'     => $retiredOn,
+                'reason'         => $reason?->value,
+                'reason_label'   => $reason?->label() ?? 'un motivo de salud',
+            ];
+        }
+
+        return $bulls;
     }
 
     public function verifyAnimalsSexAndOwnership(array $caravanIds, int $companyId): array
@@ -975,7 +1032,17 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
             ->orderBy('id', 'desc')
             ->get();
 
-        return $models->map(fn($model) => ServiceOrderMapper::toEntity($model))->toArray();
+        $places = new EloquentServiceOrderPlaceRepository();
+
+        return $models->map(function ($model) use ($places, $companyId) {
+            $entity = ServiceOrderMapper::toEntity($model);
+            // Only a running order can have its bulls left alone; the list tells it like the detail does.
+            if ($entity->getStatus() === ServiceOrderStatus::APPROVED) {
+                $entity->withBullsLeftAlone($places->bullsLeftAloneIn((int) $model->id, $companyId));
+            }
+
+            return $entity;
+        })->toArray();
     }
 
     public function recordBullSanitaryStatusAtEntry(int $orderId, int $maleId, ?ReproductiveAptitudeStatus $status): void

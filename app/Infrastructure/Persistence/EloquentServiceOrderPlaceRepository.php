@@ -153,6 +153,63 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
             ->all();
     }
 
+    public function bullsLeftAloneIn(int $serviceOrderId, int $companyId): ?array
+    {
+        $rows = DB::table('service_order_batches')
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $serviceOrderId)
+            ->whereNotNull('served_from')
+            ->get(['served_until']);
+        if ($rows->isEmpty() || $rows->contains(static fn (object $row): bool => $row->served_until === null)) {
+            return null;
+        }
+        $location = DB::table('service_order_locations as l')
+            ->leftJoin('paddocks as p', 'p.id', '=', 'l.paddock_id')
+            ->where('l.company_id', $companyId)
+            ->where('l.service_order_id', $serviceOrderId)
+            ->whereNull('l.left_on')
+            ->orderByDesc('l.entered_on')
+            ->first(['l.paddock_id', 'p.name']);
+        if ($location === null) {
+            return null;
+        }
+
+        return [
+            'paddock_id' => $location->paddock_id !== null ? (int) $location->paddock_id : null,
+            'paddock_name' => $location->name !== null ? (string) $location->name : null,
+            'ended_on' => substr((string) $rows->max('served_until'), 0, 10),
+        ];
+    }
+
+    public function servingBulls(int $companyId): array
+    {
+        return DB::table('service_order_locations as l')
+            ->join('service_orders as o', 'o.id', '=', 'l.service_order_id')
+            ->join('service_order_males as m', 'm.service_order_id', '=', 'o.id')
+            ->join('caravans as c', 'c.id', '=', 'm.male_caravan_id')
+            ->where('l.company_id', $companyId)
+            ->whereNull('l.left_on')
+            ->whereNotNull('l.paddock_id')
+            ->whereIn('o.status', ['DRAFT', 'APPROVED', 'SERVICE_ENDED'])
+            ->where('m.status', 'ACTIVE')
+            ->whereNull('m.retired_at')
+            ->orderBy('l.entered_on')
+            ->orderBy('c.identification')
+            ->get(['m.male_caravan_id', 'c.identification', 'o.id', 'o.code', 'c.batch_id', 'l.paddock_id', 'l.entered_on'])
+            ->unique('male_caravan_id')
+            ->map(static fn (object $row): array => [
+                'caravan_id' => (int) $row->male_caravan_id,
+                'tag' => (string) $row->identification,
+                'order_id' => (int) $row->id,
+                'code' => (string) $row->code,
+                'batch_id' => $row->batch_id !== null ? (int) $row->batch_id : null,
+                'paddock_id' => (int) $row->paddock_id,
+                'since' => substr((string) $row->entered_on, 0, 10),
+            ])
+            ->values()
+            ->all();
+    }
+
     public function joiningsOf(int $serviceOrderId, int $companyId): array
     {
         $joinings = [];
@@ -231,7 +288,54 @@ final class EloquentServiceOrderPlaceRepository implements IServiceOrderPlaceRep
             }
         }
 
-        return [...$stays, ...$this->strandedBullStaysOf($serviceOrderId, $companyId)];
+        return [...$stays, ...$this->sameDayBullStaysOf($serviceOrderId, $companyId), ...$this->strandedBullStaysOf($serviceOrderId, $companyId)];
+    }
+
+    /**
+     * Juntadas that split up the day they began and that the user said lasted some hours
+     * (SERVICES_JOINED with same_day_together): the other order's bulls, for that single day. A
+     * juntada with no answer or marked as a loading mistake adds nothing.
+     *
+     * @return list<array{male_caravan_id: int, identification: string, joined_at: string, retired_at: string, service_order_id: int, code: string}>
+     */
+    private function sameDayBullStaysOf(int $serviceOrderId, int $companyId): array
+    {
+        $incidents = DB::table('service_order_incidents')
+            ->where('company_id', $companyId)
+            ->where('service_order_id', $serviceOrderId)
+            ->where('type', 'SERVICES_JOINED')
+            ->get(['metadata']);
+
+        $stays = [];
+        foreach ($incidents as $incident) {
+            $meta = json_decode((string) $incident->metadata, true) ?: [];
+            if (($meta['same_day_together'] ?? false) !== true) {
+                continue;
+            }
+            $otherId = (int) ($meta['other_order_id'] ?? 0);
+            $day = substr((string) ($meta['date'] ?? ''), 0, 10);
+            if ($otherId === 0 || $day === '') {
+                continue;
+            }
+            $bulls = DB::table('service_order_males as m')
+                ->join('caravans as bull', 'bull.id', '=', 'm.male_caravan_id')
+                ->where('m.service_order_id', $otherId)
+                ->where(static fn ($q) => $q->whereNull('m.joined_at')->orWhereDate('m.joined_at', '<=', $day))
+                ->where(static fn ($q) => $q->whereNull('m.retired_at')->orWhereDate('m.retired_at', '>=', $day))
+                ->get(['m.male_caravan_id', 'bull.identification']);
+            foreach ($bulls as $bull) {
+                $stays[] = [
+                    'male_caravan_id' => (int) $bull->male_caravan_id,
+                    'identification' => (string) $bull->identification,
+                    'joined_at' => $day,
+                    'retired_at' => $day,
+                    'service_order_id' => $otherId,
+                    'code' => (string) ($meta['other_order_code'] ?? "#{$otherId}"),
+                ];
+            }
+        }
+
+        return $stays;
     }
 
     /**

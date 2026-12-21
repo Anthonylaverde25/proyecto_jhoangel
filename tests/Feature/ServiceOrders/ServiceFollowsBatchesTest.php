@@ -97,6 +97,47 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         $this->assertSame(6, ServiceOrderFemale::where('service_order_id', $orderId)->where('exit_reason', 'LEFT_PADDOCK')->where('exposed_until', self::MOVE)->count());
     }
 
+    public function test_bulls_left_alone_end_the_service_and_a_new_order_takes_them(): void
+    {
+        $orderId = $this->startOnBoth();
+        $bull = Caravan::where('identification', 'ANTHONY-TORO-TEST-004')->sole();
+        $this->apiAs('POST', "/paddocks/{$this->south->id}/rotate", ['to_paddock_id' => $this->north->id, 'date' => self::MOVE, 'bulls_stay' => true])->assertOk();
+
+        // The service ended that day; the bulls are still in the south, counted there.
+        $order = $this->apiAs('GET', "/service-orders/{$orderId}")->assertOk()->json('data') ?? $this->apiAs('GET', "/service-orders/{$orderId}")->json();
+        $this->assertSame(['paddock_id' => $this->south->id, 'paddock_name' => 'Potrero Sur', 'ended_on' => self::MOVE], $order['bulls_left_alone']);
+        $this->assertTrue(\App\Models\ServiceOrderHistory::where('service_order_id', $orderId)->where('action_reason', 'like', 'Servicio terminado el 07/12/2026%')->exists());
+        $south = collect($this->apiAs('GET', '/paddocks/occupancy')->assertOk()->json('paddocks'))->firstWhere('id', $this->south->id);
+        $this->assertTrue($south['is_occupied']);
+        $this->assertSame(self::MOVE, $south['service']['ended_on']);
+        $this->assertSame([$bull->id], array_column($south['bulls_serving_here'], 'caravan_id'));
+
+        // A batch with females entering there joins nobody: the move proposes a new order and a crossing stays open.
+        $newcomers = $this->batch('Vientres 3');
+        $this->stay($newcomers, $this->north);
+        $this->female('N-001', $newcomers);
+        $preview = $this->apiAs('POST', "/batches/{$newcomers->id}/paddock-move/preview", ['paddock_id' => $this->south->id, 'date' => self::LATER])->assertOk()->json();
+        $this->assertSame($orderId, $preview['lone_bulls']['order_id']);
+        $this->assertSame([$bull->id], array_column($preview['lone_bulls']['bulls'], 'id'));
+        $this->assertNull($preview['joins_service']);
+        $this->apiAs('POST', "/batches/{$newcomers->id}/paddock-move", ['paddock_id' => $this->south->id, 'date' => self::LATER])->assertOk();
+        $this->assertSame(0, ServiceOrderBatch::where('service_order_id', $orderId)->where('batch_id', $newcomers->id)->count());
+        $crossing = \App\Models\ServiceOrderIncident::where('type', 'UNPLANNED_CROSSING')->where('paddock_id', $this->south->id)->sole();
+        $this->assertSame($orderId, (int) $crossing->metadata['lone_order_id']);
+
+        // A new order takes the bulls: the old one's torada is withdrawn that day, the crossing is settled.
+        $newId = (int) $this->apiAs('POST', "/batches/{$newcomers->id}/start-service", [
+            'male_caravan_ids' => [$bull->id],
+            'planned_start_date' => self::LATER,
+            'service_type' => 'single',
+        ])->assertStatus(201)->json('id');
+        $this->assertSame('BULLS_WITHDRAWN', ServiceOrder::findOrFail($orderId)->status->value ?? ServiceOrder::findOrFail($orderId)->status);
+        $this->assertNull($this->openLocation($orderId));
+        $this->assertSame([$bull->id], \App\Models\ServiceOrderMale::where('service_order_id', $newId)->where('status', 'ACTIVE')->pluck('male_caravan_id')->map(fn ($v) => (int) $v)->all());
+        $this->assertSame('RESOLVED', $crossing->fresh()->status);
+        $this->assertSame($this->torada->id, (int) $bull->fresh()->batch_id);
+    }
+
     public function test_a_batch_that_arrives_where_the_bulls_are_joins_the_order(): void
     {
         $orderId = $this->startOnBoth();
@@ -135,10 +176,14 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         $this->assertSame(2, ServiceOrderBatch::where('service_order_id', $orderId)->whereNull('served_until')->count());
         $this->assertSame([$other->id], ServiceOrderBatch::where('service_order_id', $otherId)->whereNull('served_until')->pluck('batch_id')->all());
 
-        // The juntada is told on both orders.
+        // The juntada is told on both orders, each from its own side.
+        $detail = fn (int $id): string => \App\Models\ServiceOrderIncident::where('service_order_id', $id)->where('type', 'SERVICES_JOINED')->sole()->detail;
+        $otherCode = ServiceOrder::findOrFail($otherId)->code;
+        $ownCode = ServiceOrder::findOrFail($orderId)->code;
+        $this->assertStringContainsString("Esta orden pasó a {$this->north->name}, donde están los toros de {$otherCode}.", $detail($orderId));
+        $this->assertStringContainsString("Los toros de {$ownCode} llegaron a {$this->north->name}, donde está esta orden.", $detail($otherId));
         foreach ([$orderId, $otherId] as $id) {
-            $incident = \App\Models\ServiceOrderIncident::where('service_order_id', $id)->where('type', 'SERVICES_JOINED')->sole();
-            $this->assertStringContainsString('quedan juntas desde el 07/12/2026', $incident->detail);
+            $this->assertStringContainsString('Desde el 07/12/2026 las dos quedan juntas', $detail($id));
         }
 
         // From that day the females meet the other order's bull: it is a candidate sire, the order has no sole bull.
@@ -183,6 +228,44 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
         }
         $stays = app(\App\Core\Interfaces\IServiceOrderRepository::class)->findById($orderId, $this->company->id)->getJoinedBullStays();
         $this->assertSame([[$otherBull->id, self::MOVE, self::LATER]], array_map(static fn (array $s): array => [$s['male_caravan_id'], $s['joined_at'], $s['retired_at']], $stays));
+    }
+
+    public function test_a_juntada_split_up_the_day_it_began_asks_whether_they_were_together(): void
+    {
+        [$orderId, $otherId, , $otherBull] = $this->joinedInTheNorth();
+        $back = ['to_paddock_id' => $this->south->id, 'batch_ids' => [$this->cows->id, $this->heifers->id], 'date' => self::MOVE];
+
+        // Same day: the preview flags it and the move is not taken without an answer.
+        $preview = $this->apiAs('POST', "/paddocks/{$this->north->id}/rotate/preview", $back)->assertOk()->json('moves.0.service.separation.0');
+        $this->assertTrue($preview['same_day']);
+        $this->apiAs('POST', "/paddocks/{$this->north->id}/rotate", $back)
+            ->assertStatus(422)->assertJsonValidationErrors(['same_day_together']);
+
+        // Some hours together: the other order's bull is a possible sire for that day.
+        $this->apiAs('POST', "/paddocks/{$this->north->id}/rotate", [...$back, 'same_day_together' => true])->assertOk();
+        $mine = app(\App\Core\Interfaces\IServiceOrderRepository::class)->findById($orderId, $this->company->id);
+        $cow = Caravan::where('identification', 'V-001')->sole();
+        $this->assertContains($otherBull->id, $mine->getSireCandidateIdsFor($cow->id));
+        $this->assertSame([[$otherBull->id, self::MOVE, self::MOVE]], array_map(static fn (array $s): array => [$s['male_caravan_id'], $s['joined_at'], $s['retired_at']], $mine->getJoinedBullStays()));
+        $incident = \App\Models\ServiceOrderIncident::where('service_order_id', $otherId)->where('type', 'SERVICES_JOINED')->sole();
+        $this->assertStringContainsString('estuvieron juntos unas horas', (string) $incident->resolution);
+    }
+
+    public function test_a_same_day_juntada_marked_as_a_loading_mistake_adds_no_sire(): void
+    {
+        [$orderId, , , $otherBull] = $this->joinedInTheNorth();
+
+        $this->apiAs('POST', "/paddocks/{$this->north->id}/rotate", [
+            'to_paddock_id' => $this->south->id, 'batch_ids' => [$this->cows->id, $this->heifers->id], 'date' => self::MOVE,
+            'same_day_together' => false,
+        ])->assertOk();
+
+        $mine = app(\App\Core\Interfaces\IServiceOrderRepository::class)->findById($orderId, $this->company->id);
+        $cow = Caravan::where('identification', 'V-001')->sole();
+        $this->assertNotContains($otherBull->id, $mine->getSireCandidateIdsFor($cow->id));
+        $this->assertSame([], $mine->getJoinedBullStays());
+        $incident = \App\Models\ServiceOrderIncident::where('service_order_id', $orderId)->where('type', 'SERVICES_JOINED')->sole();
+        $this->assertStringStartsWith('Error de carga', (string) $incident->resolution);
     }
 
     public function test_a_batch_without_bulls_entering_two_services_must_say_which_it_joins(): void
@@ -407,12 +490,35 @@ class ServiceFollowsBatchesTest extends VeterinaryTestCase
 
         // The paddock says which service runs in it and where the bulls can be let out.
         $south = collect($this->apiAs('GET', '/paddocks/occupancy')->assertOk()->json('paddocks'))->firstWhere('id', $this->south->id);
-        $this->assertSame(['order_id' => $orderId, 'code' => $code, 'together' => []], $south['service']);
+        $this->assertSame(['order_id' => $orderId, 'code' => $code, 'ended_on' => null, 'together' => []], $south['service']);
         $this->assertSame([3, 3], array_column($south['batches'], 'females'));
 
         // A batch nobody serves carries no service.
         $this->assertNull($this->apiAs('POST', "/batches/{$this->empties->id}/paddock-move/preview", ['paddock_id' => $this->north->id, 'date' => self::MOVE])
             ->assertOk()->json('service'));
+    }
+
+    public function test_a_paddock_counts_the_bulls_serving_in_it_and_they_stay_in_their_torada(): void
+    {
+        $this->stay($this->torada, $this->north);
+        $orderId = $this->startOnBoth();
+        $bull = Caravan::where('identification', 'ANTHONY-TORO-TEST-004')->sole();
+
+        $paddocks = collect($this->apiAs('GET', '/paddocks/occupancy')->assertOk()->json('paddocks'));
+        $south = $paddocks->firstWhere('id', $this->south->id);
+        $north = $paddocks->firstWhere('id', $this->north->id);
+
+        // South: its batches plus the bull serving them; north: the Torada without him.
+        $this->assertSame(array_sum(array_column($south['batches'], 'heads')) + 1, $south['heads']);
+        $this->assertSame([$bull->id], array_column($south['bulls_serving_here'], 'caravan_id'));
+        $this->assertSame('Torada', $south['bulls_serving_here'][0]['batch_name']);
+        $this->assertSame(array_sum(array_column($north['batches'], 'heads')) - 1, $north['heads']);
+        $this->assertSame($this->south->id, $north['bulls_serving_away'][0]['paddock_id']);
+        $this->assertSame(1, collect($north['batches'])->firstWhere('id', $this->torada->id)['serving_away']);
+
+        // He never leaves his batch.
+        $this->assertSame($this->torada->id, (int) $bull->fresh()->batch_id);
+        $this->assertNotNull($orderId);
     }
 
     /** @return array{int, int, Caravan, Caravan} both orders' bulls in the north since MOVE */

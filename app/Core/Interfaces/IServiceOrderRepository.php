@@ -42,9 +42,18 @@ interface IServiceOrderRepository
      * that order: the same rule findActiveOrdersByCaravans() enforces, so a sheet can mark them
      * before the user picks them.
      *
-     * @return list<array{caravan_id: int, identification: string, order_id: int, order_code: string, since: ?string, paddock_name: ?string, has_location: bool, batch_id: ?int}>
+     * @return list<array{caravan_id: int, identification: string, order_id: int, order_code: string, since: ?string, paddock_name: ?string, has_location: bool, batch_id: ?int, left_alone: bool}> left_alone: his order's service ended with him still in the paddock
      */
     public function findBullsInActiveOrders(int $companyId): array;
+
+    /**
+     * Bulls whose last exit from an order was for health (injured or sanitary) and that nothing has
+     * cleared since: no later order and no veterinary evaluation after that day. A screen that offers
+     * them for a service asks first; it never hides them.
+     *
+     * @return list<array{caravan_id: int, identification: string, order_id: int, order_code: string, retired_on: string, reason: ?string, reason_label: string}>
+     */
+    public function findBullsRetiredForHealth(int $companyId): array;
 
     /**
      * The batch each bull of the order goes back to: his own (the Torada), which he does not leave

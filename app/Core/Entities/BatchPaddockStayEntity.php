@@ -26,6 +26,7 @@ final readonly class BatchPaddockStayEntity
         public ?int $movedByUserId,
         public ?string $paddockName = null,
         public ?string $batchName = null,
+        public ?string $wentToPaddockName = null,
     ) {
     }
 

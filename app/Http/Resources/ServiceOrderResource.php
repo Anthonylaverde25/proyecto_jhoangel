@@ -27,6 +27,8 @@ class ServiceOrderResource extends JsonResource
             'batches'              => $this->resource->getServedBatches(),
             'code'                 => $this->resource->getCode(),
             'status'               => $this->resource->getStatus()->value,
+            // Service ended (its last females left) with the bulls still there: until a withdrawal or a new order.
+            'bulls_left_alone'     => $this->resource->getBullsLeftAlone(),
             'kind'                 => $this->resource->getKind()->value,
             'is_unplanned'         => $this->resource->isUnplanned(),
             'requested_by_user_id' => $this->resource->getRequestedByUserId(),

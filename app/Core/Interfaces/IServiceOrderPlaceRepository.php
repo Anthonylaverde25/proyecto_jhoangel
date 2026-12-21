@@ -45,6 +45,23 @@ interface IServiceOrderPlaceRepository
     public function ordersInPaddock(int $paddockId, int $companyId): array;
 
     /**
+     * The bulls serving today where their order is (an open location with a paddock), with their own
+     * batch: a paddock counts who is in it, while each bull keeps belonging to his batch (his Torada).
+     * A place not registered gives no row: the bull stays counted with his batch.
+     *
+     * @return list<array{caravan_id: int, tag: string, order_id: int, code: string, batch_id: ?int, paddock_id: int, since: string}>
+     */
+    public function servingBulls(int $companyId): array;
+
+    /**
+     * The order served batches, none is served now and its location is still open: its last
+     * females left and the bulls stayed (service ended, bulls not withdrawn). Null otherwise.
+     *
+     * @return array{paddock_id: ?int, paddock_name: ?string, ended_on: string}|null
+     */
+    public function bullsLeftAloneIn(int $serviceOrderId, int $companyId): ?array;
+
+    /**
      * The days the order's bulls shared a paddock with another order's bulls (a juntada), one row per
      * stretch; until null = they are still together.
      *

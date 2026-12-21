@@ -199,6 +199,12 @@ class ServiceOrderIssuanceController extends Controller
         return response()->json(['bulls' => $this->orders->findBullsInActiveOrders($this->activeCompanyId())]);
     }
 
+    /** Bulls that left their last order for health and nothing cleared since: the selectors ask first. */
+    public function bullsRetiredForHealth(): JsonResponse
+    {
+        return response()->json(['bulls' => $this->orders->findBullsRetiredForHealth($this->activeCompanyId())]);
+    }
+
     /** Where these bulls were on a day, to fill in the trip of a registered service. */
     public function bullLocations(Request $request): JsonResponse
     {

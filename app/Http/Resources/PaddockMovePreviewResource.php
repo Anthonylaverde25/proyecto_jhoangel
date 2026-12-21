@@ -37,6 +37,8 @@ class PaddockMovePreviewResource extends JsonResource
             'service' => $m->service?->toArray(),
             // The running service the batch joins by entering there, and its planned orders that give way (H1/H4).
             'joins_service' => $m->joinsService,
+            // Bulls an ended service left in the target paddock: a new order with this batch is proposed, never assumed.
+            'lone_bulls' => $m->loneBulls,
         ];
     }
 }

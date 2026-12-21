@@ -35,8 +35,10 @@ final class JoinableServices
         return $open;
     }
 
+    /** A service that ended with its bulls left alone takes nobody: a new order takes them (LoneBullsTakeover). */
     public static function takesBatches(ServiceOrderEntity $order): bool
     {
-        return $order->getStatus() === ServiceOrderStatus::APPROVED && !$order->isControlledService() && !$order->isInsemination();
+        return $order->getStatus() === ServiceOrderStatus::APPROVED && !$order->isControlledService() && !$order->isInsemination()
+            && $order->getBullsLeftAlone() === null;
     }
 }

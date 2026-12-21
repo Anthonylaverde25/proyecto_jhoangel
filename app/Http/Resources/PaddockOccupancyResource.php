@@ -50,8 +50,13 @@ class PaddockOccupancyResource extends JsonResource
                 'days' => PaddockDays::since($occupant->enteredOn),
                 // Females today: the batches where the bulls can be let out (P12).
                 'females' => $o->femaleHeads[$occupant->batch->id] ?? 0,
+                // Its bulls serving in another paddock: still its own, counted where they are.
+                'serving_away' => count(array_filter($o->bullsServingAway, static fn (array $b): bool => $b['batch_id'] === $occupant->batch->id)),
             ], $o->occupants),
             'service' => $o->service,
+            // Who is physically here: heads above already count them where they are.
+            'bulls_serving_here' => $o->bullsServingHere,
+            'bulls_serving_away' => $o->bullsServingAway,
         ];
     }
 

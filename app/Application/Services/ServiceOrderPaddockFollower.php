@@ -57,9 +57,9 @@ final class ServiceOrderPaddockFollower
      * @param int|null $joinOrderId with several orders' bulls in the paddock, the one a batch without bulls joins
      * @param list<int>|null $bullIdsGoing two services splitting up: the bulls that go with the batches (null: each keeps its own)
      */
-    public function afterMove(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo = null, ServiceEntryAnswers $answers = new ServiceEntryAnswers(), ?int $joinOrderId = null, ?array $bullIdsGoing = null): void
+    public function afterMove(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo = null, ServiceEntryAnswers $answers = new ServiceEntryAnswers(), ?int $joinOrderId = null, ?array $bullIdsGoing = null, ?bool $sameDayTogether = null): void
     {
-        $this->follow($movedBatchIds, $toPaddockId, $date, $companyId, $userId, $source, $bullsGo, $answers, $joinOrderId, $bullIdsGoing);
+        $this->follow($movedBatchIds, $toPaddockId, $date, $companyId, $userId, $source, $bullsGo, $answers, $joinOrderId, $bullIdsGoing, $sameDayTogether);
         // Females left with another order's bulls part from them when either side moves.
         $this->joining->releaseStranded($date, $companyId, $userId);
     }
@@ -68,11 +68,11 @@ final class ServiceOrderPaddockFollower
      * @param list<int> $movedBatchIds
      * @param list<int>|null $bullIdsGoing
      */
-    private function follow(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo, ServiceEntryAnswers $answers, ?int $joinOrderId, ?array $bullIdsGoing): void
+    private function follow(array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo, ServiceEntryAnswers $answers, ?int $joinOrderId, ?array $bullIdsGoing, ?bool $sameDayTogether = null): void
     {
         $followed = [];
         foreach ($this->ordersServing($movedBatchIds, $companyId) as $orderId) {
-            if ($this->leave($orderId, $movedBatchIds, $toPaddockId, $date, $companyId, $userId, $source, $bullsGo, $bullIdsGoing)) {
+            if ($this->leave($orderId, $movedBatchIds, $toPaddockId, $date, $companyId, $userId, $source, $bullsGo, $bullIdsGoing, $sameDayTogether)) {
                 $followed[] = $orderId;
             }
         }
@@ -88,6 +88,12 @@ final class ServiceOrderPaddockFollower
         if ($orderHere === null) {
             // No service here: bulls without an order and females together is a crossing (P13/P16).
             $this->crossings->check($toPaddockId, $date, $companyId, $userId);
+
+            return;
+        }
+        // Bulls an ended service left here: nobody joins it; with females it is a crossing until a new order takes them.
+        if ($this->orders->findById($orderHere, $companyId)?->getBullsLeftAlone() !== null) {
+            $this->crossings->checkLoneBulls($orderHere, $toPaddockId, $date, $companyId, $userId);
 
             return;
         }
@@ -107,7 +113,7 @@ final class ServiceOrderPaddockFollower
 
     /** @return bool whether the bulls went with the batches */
     /** @param list<int>|null $bullIdsGoing */
-    private function leave(int $orderId, array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo, ?array $bullIdsGoing = null): bool
+    private function leave(int $orderId, array $movedBatchIds, ?int $toPaddockId, string $date, int $companyId, ?int $userId, PaddockStaySource $source, ?bool $bullsGo, ?array $bullIdsGoing = null, ?bool $sameDayTogether = null): bool
     {
         $moving = [];
         $staying = [];
@@ -126,7 +132,7 @@ final class ServiceOrderPaddockFollower
 
         if ($bullsGo ?? $staying === []) {
             // Leaving a paddock shared with another order's bulls: the two services split up.
-            $this->joining->separate($orderId, $date, $companyId, $userId, $bullIdsGoing);
+            $this->joining->separate($orderId, $date, $companyId, $userId, $bullIdsGoing, $sameDayTogether);
             if ($location !== null) {
                 $this->places->closeLocation($location->id, $companyId, $date);
             }
@@ -142,6 +148,13 @@ final class ServiceOrderPaddockFollower
 
         foreach ($moving as $row) {
             $this->stopServing($orderId, $row->id, $row->batchId, $date, $companyId);
+        }
+        // Its last females left and the bulls stayed: the service ends that day and the order goes on to
+        // the tacto. The bulls stay where they are, in their Torada, until a withdrawal or a new order.
+        if ($moving !== [] && $staying === []) {
+            $paddock = $location?->paddockId !== null ? ($this->paddocks->findById($location->paddockId, $companyId)?->name ?? 'el potrero') : 'el lugar sin registrar';
+            $day = date('d/m/Y', (int) strtotime($date));
+            $this->orders->addHistoryNote($orderId, $companyId, $userId, "Servicio terminado el {$day}: sus hembras salieron de {$paddock} y los toros quedaron ahí solos. Sigue al tacto con lo que estuvo expuesto.");
         }
 
         return false;

@@ -15,7 +15,7 @@ final readonly class PaddockMoveService
      * @param list<array{id: int, name: ?string}> $servedBatches the batches the order serves today
      * @param list<array{order_id: int, code: string, message: string, heifer_warnings: list<string>}> $joinings
      *        other orders whose bulls are in the target paddock: if the bulls go, the services stay together (a juntada)
-     * @param list<array{order_id: int, code: string, own_bulls: list<array{id: int, tag: string}>, other_bulls: list<array{id: int, tag: string}>}> $separation
+     * @param list<array{order_id: int, code: string, own_bulls: list<array{id: int, tag: string}>, other_bulls: list<array{id: int, tag: string}>, joined_on: ?string, same_day: bool}> $separation
      *        the orders the bulls share the paddock with now: if they go, the services split up and each keeps its own bulls by default
      */
     public function __construct(

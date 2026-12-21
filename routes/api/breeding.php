@@ -41,6 +41,7 @@ use Illuminate\Support\Facades\Route;
 // ─── Selectors (open): where every bull is, which are busy ───────────────────
 Route::get('/service-orders/bull-locations', [ServiceOrderIssuanceController::class, 'bullLocations']);
 Route::get('/service-orders/busy-bulls', [ServiceOrderIssuanceController::class, 'busyBulls']);
+Route::get('/service-orders/bulls-retired-for-health', [ServiceOrderIssuanceController::class, 'bullsRetiredForHealth']);
 
 // ─── Servicio (breeding.services) ────────────────────────────────────────────
 Route::middleware('permission:breeding.services.view,breeding.diagnosis.view,herd.orders.view')->group(function (): void {

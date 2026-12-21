@@ -207,6 +207,7 @@ class PaddockController extends Controller
             $request->placeDecisions(),
             $request->joinOrderId(),
             $request->bullIdsGoing(),
+            $request->sameDayTogether(),
         );
 
         return $this->moves($request, $moves);
@@ -267,7 +268,7 @@ class PaddockController extends Controller
         $companyId = $this->activeCompanyId();
         $userId = $this->userId($request);
 
-        return ($this->paddocks->move)($batchId, $request->paddockId(), $date, $companyId, $userId, $source, $request->bullsGo(), $request->placeDecisions(), $request->joinOrderId(), $request->bullIdsGoing());
+        return ($this->paddocks->move)($batchId, $request->paddockId(), $date, $companyId, $userId, $source, $request->bullsGo(), $request->placeDecisions(), $request->joinOrderId(), $request->bullIdsGoing(), $request->sameDayTogether());
     }
 
     /** @return list<PaddockMovePreview> */
@@ -278,7 +279,7 @@ class PaddockController extends Controller
         $companyId = $this->activeCompanyId();
         $userId = $this->userId($request);
 
-        return ($this->paddocks->rotate)($fromPaddockId, $to, $request->batchIds(), $date, $companyId, $userId, $source, $request->bullsGo(), $request->placeDecisions(), $request->joinOrderId(), $request->bullIdsGoing());
+        return ($this->paddocks->rotate)($fromPaddockId, $to, $request->batchIds(), $date, $companyId, $userId, $source, $request->bullsGo(), $request->placeDecisions(), $request->joinOrderId(), $request->bullIdsGoing(), $request->sameDayTogether());
     }
 
     /**

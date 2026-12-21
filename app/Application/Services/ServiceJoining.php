@@ -70,8 +70,8 @@ final class ServiceJoining
 
         foreach ($this->othersIn($paddockId, $orderId, $companyId) as $other) {
             $warnings = implode(' ', $this->heiferWarnings($arriving, $other, $companyId));
-            $text = $this->message($arriving, $other, $paddockId, $date, $companyId) . ($warnings !== '' ? " {$warnings}" : '');
-            foreach ([[$arriving, $other], [$other, $arriving]] as [$own, $partner]) {
+            foreach ([[$arriving, $other, true], [$other, $arriving, false]] as [$own, $partner, $moved]) {
+                $text = $this->incidentText($own, $partner, $moved, $paddockId, $date, $companyId) . ($warnings !== '' ? " {$warnings}" : '');
                 $this->incidents->raise(
                     $companyId,
                     (int) $own->getId(),
@@ -90,9 +90,12 @@ final class ServiceJoining
      * The bulls of each side if the order leaves the paddock it shares now: its own go, the others'
      * stay. Empty when it shares nothing.
      *
-     * @return list<array{order_id: int, code: string, own_bulls: list<array{id: int, tag: string}>, other_bulls: list<array{id: int, tag: string}>}>
+     * With $date, same_day says the juntada began that very day: splitting it up asks whether they
+     * were together at all.
+     *
+     * @return list<array{order_id: int, code: string, own_bulls: list<array{id: int, tag: string}>, other_bulls: list<array{id: int, tag: string}>, joined_on: ?string, same_day: bool}>
      */
-    public function separationPreview(int $orderId, int $companyId): array
+    public function separationPreview(int $orderId, int $companyId, ?string $date = null): array
     {
         $order = $this->orders->findById($orderId, $companyId);
         $paddockId = $this->places->currentLocationOf($orderId, $companyId)?->paddockId;
@@ -102,11 +105,14 @@ final class ServiceJoining
 
         $sides = [];
         foreach ($this->othersIn($paddockId, $orderId, $companyId) as $other) {
+            $joinedOn = $this->joinedOn($orderId, (int) $other->getId(), $companyId);
             $sides[] = [
                 'order_id' => (int) $other->getId(),
                 'code' => $other->getCode(),
                 'own_bulls' => $this->activeBulls($order),
                 'other_bulls' => $this->activeBulls($other),
+                'joined_on' => $joinedOn,
+                'same_day' => $date !== null && $joinedOn !== null && $joinedOn === substr($date, 0, 10),
             ];
         }
 
@@ -119,11 +125,15 @@ final class ServiceJoining
      * from the day and the rest the order that stays. The juntada's incidents are settled with what
      * happened.
      *
+     * A juntada that splits up the day it began asks first whether they were together at all
+     * ($sameDayTogether): yes, for some hours, makes the other order's bulls candidates for that day;
+     * no, a loading mistake, leaves the juntada out of the sire candidates. Never assumed.
+     *
      * @param list<int>|null $bullIdsGoing
      */
-    public function separate(int $orderId, string $date, int $companyId, ?int $userId, ?array $bullIdsGoing): void
+    public function separate(int $orderId, string $date, int $companyId, ?int $userId, ?array $bullIdsGoing, ?bool $sameDayTogether = null): void
     {
-        $sides = $this->separationPreview($orderId, $companyId);
+        $sides = $this->separationPreview($orderId, $companyId, $date);
         if ($sides === []) {
             if ($bullIdsGoing !== null) {
                 throw PaddockException::on('bull_ids_going', 'Los toros de ese servicio no comparten potrero con otro: no hay toros para repartir.');
@@ -133,6 +143,16 @@ final class ServiceJoining
         }
         $order = $this->orders->findById($orderId, $companyId);
         $day = date('d/m/Y', (int) strtotime($date));
+
+        $sameDay = array_values(array_filter($sides, static fn (array $side): bool => $side['same_day']));
+        if ($sameDay !== [] && $sameDayTogether === null) {
+            $codes = implode(' y ', [$order?->getCode() ?? "#{$orderId}", ...array_column($sameDay, 'code')]);
+            throw PaddockException::on('same_day_together', "{$codes} se juntaron y se separan el mismo día, {$day}. ¿Llegaron a estar juntos?");
+        }
+        // A loading mistake: they were never together, so no bull changes rodeo.
+        if ($sameDayTogether === false && count($sameDay) === count($sides)) {
+            $bullIdsGoing = null;
+        }
 
         if ($bullIdsGoing !== null) {
             $known = array_merge(
@@ -162,13 +182,33 @@ final class ServiceJoining
             $partner = $this->orders->findById($side['order_id'], $companyId);
             $text = "Se separaron el {$day}: {$after?->getCode()} sale con " . $this->tagsOrNone($after)
                 . "; {$side['code']} queda con " . $this->tagsOrNone($partner) . '.';
+            $note = [];
+            if ($side['same_day'] && $sameDayTogether === true) {
+                $text = "Se juntaron y se separaron el mismo día ({$day}): estuvieron juntos unas horas, así que los toros de las dos órdenes cuentan como posibles padres ese día. " . $text;
+                $note = ['same_day_together' => true];
+            } elseif ($side['same_day'] && $sameDayTogether === false) {
+                $text = "Error de carga: se juntaron y se separaron el {$day} sin llegar a estar juntos. La juntada no cuenta para los posibles padres.";
+                $note = ['load_error' => true];
+            }
             foreach ([[$orderId, $side['order_id']], [$side['order_id'], $orderId]] as [$id, $partnerId]) {
                 $incidentId = $this->incidents->openForOrder($id, ServiceOrderIncidentType::SERVICES_JOINED, $partnerId);
                 if ($incidentId !== null) {
+                    if ($note !== []) {
+                        $this->incidents->annotate($incidentId, $note);
+                    }
                     $this->incidents->resolve($incidentId, $text, $userId);
                 }
             }
         }
+    }
+
+    /** The day the juntada between the two orders began, from its open incident. */
+    private function joinedOn(int $orderId, int $otherOrderId, int $companyId): ?string
+    {
+        $incidentId = $this->incidents->openForOrder($orderId, ServiceOrderIncidentType::SERVICES_JOINED, $otherOrderId);
+        $date = $incidentId !== null ? ($this->incidents->find($incidentId, $companyId)['metadata']['date'] ?? null) : null;
+
+        return is_string($date) && $date !== '' ? substr($date, 0, 10) : null;
     }
 
     /**
@@ -356,6 +396,22 @@ final class ServiceJoining
 
         return "En {$paddock} están los toros de {$other->getCode()}. {$arriving->getCode()} y {$other->getCode()} quedan juntas desde el {$day}: "
             . 'cada orden sigue con sus lotes y sus toros, y mientras estén juntas las hembras de las dos quedan expuestas a los toros de ambas.';
+    }
+
+    /**
+     * The juntada told from the order that holds the incident: whether it was this order that moved
+     * in, or the other one that arrived where this one was.
+     */
+    private function incidentText(ServiceOrderEntity $own, ServiceOrderEntity $partner, bool $moved, int $paddockId, string $date, int $companyId): string
+    {
+        $paddock = $this->paddocks->findById($paddockId, $companyId)?->name ?? 'ese potrero';
+        $day = date('d/m/Y', (int) strtotime($date));
+        $what = $moved
+            ? "Esta orden pasó a {$paddock}, donde están los toros de {$partner->getCode()}."
+            : "Los toros de {$partner->getCode()} llegaron a {$paddock}, donde está esta orden.";
+
+        return "{$what} Desde el {$day} las dos quedan juntas: cada orden sigue con sus lotes y sus toros, "
+            . 'y mientras estén juntas las hembras de las dos quedan expuestas a los toros de ambas.';
     }
 
     /**

@@ -38,10 +38,11 @@ final class RotatePaddockUseCase
         ServiceEntryAnswers $answers = new ServiceEntryAnswers(),
         ?int $joinOrderId = null,
         ?array $bullIdsGoing = null,
+        ?bool $sameDayTogether = null,
     ): array {
-        return DB::transaction(function () use ($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId, $userId, $source, $bullsGo, $answers, $joinOrderId, $bullIdsGoing) {
+        return DB::transaction(function () use ($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId, $userId, $source, $bullsGo, $answers, $joinOrderId, $bullIdsGoing, $sameDayTogether) {
             $moves = ($this->preview)($fromPaddockId, $toPaddockId, $batchIds, $date, $companyId, $joinOrderId);
-            ($this->moveGroup)($moves, $toPaddockId, $companyId, $userId, $source, $bullsGo, $answers, $joinOrderId, $bullIdsGoing);
+            ($this->moveGroup)($moves, $toPaddockId, $companyId, $userId, $source, $bullsGo, $answers, $joinOrderId, $bullIdsGoing, $sameDayTogether);
 
             return $moves;
         });
