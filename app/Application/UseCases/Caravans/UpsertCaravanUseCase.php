@@ -7,6 +7,7 @@ namespace App\Application\UseCases\Caravans;
 use App\Application\DTOs\RegisterCaravanDTO;
 use App\Application\DTOs\UpsertCaravanResultDTO;
 use App\Application\Services\BatchEntryGuard;
+use App\Application\Services\CaravanBreedEditor;
 use App\Application\Services\CaravanLoadPregnancyGuard;
 use App\Application\Services\CaravanRecategorizer;
 use App\Core\Entities\CaravanEntity;
@@ -35,7 +36,8 @@ final class UpsertCaravanUseCase
         private readonly CaravanRecategorizer $recategorizer,
         private readonly CaravanLoadPregnancyGuard $pregnancyGuard,
         private readonly IBatchRepository $batchRepository,
-        private readonly BatchEntryGuard $entryGuard
+        private readonly BatchEntryGuard $entryGuard,
+        private readonly CaravanBreedEditor $breedEditor
     ) {
     }
 
@@ -147,7 +149,10 @@ final class UpsertCaravanUseCase
             $this->assertBatchTakes($entity, $newBatchId);
         }
 
+        $breedBefore = $this->breedEditor->snapshot((int) $entity->getId());
         $this->caravanRepository->save($entity);
+        // A breed changed by hand (3.4): chosen over the proposal, or a correction of the declared one.
+        $this->breedEditor->afterBreedSaved((int) $entity->getId(), (int) $entity->getCompanyId(), $breedBefore);
 
         // Record weight in caravan_weights
         $weighingDateStr = $dto->entryDate ?? date('Y-m-d');
@@ -241,7 +246,9 @@ final class UpsertCaravanUseCase
             $this->assertBatchTakes($newEntity, $newBatchId);
         }
 
+        $breedBefore = $this->breedEditor->snapshot((int) $entity->getId());
         $savedEntity = $this->caravanRepository->save($newEntity);
+        $this->breedEditor->afterBreedSaved((int) $savedEntity->getId(), $newCompanyId, $breedBefore);
 
         $weighingDateStr = $dto->entryDate ?? date('Y-m-d');
         $weighingDateObj = new \DateTime($weighingDateStr);

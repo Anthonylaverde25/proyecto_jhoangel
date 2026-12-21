@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Database\Seeders;
 
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
@@ -21,10 +23,15 @@ class BreedSeeder extends Seeder
             'Cruza',
             'Shorthorn',
             'Limousin',
+            // Needed to form Brangus and Braford (D12).
+            'Brahman',
         ];
 
         foreach ($breeds as $breed) {
             \App\Models\Breed::firstOrCreate(['name' => $breed]);
         }
+
+        // The generic crossbred breed (SENASA GC): a calf that reaches no purity threshold.
+        \App\Models\Breed::where('name', 'Cruza')->update(['is_crossbred' => true]);
     }
 }

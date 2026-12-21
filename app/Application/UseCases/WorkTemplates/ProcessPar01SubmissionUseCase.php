@@ -78,7 +78,9 @@ final class ProcessPar01SubmissionUseCase
         private readonly BirthOrderExecutionService $orderExecution,
         private readonly SireCheck $sireCheck,
         private readonly BirthSeasonOrders $seasons,
-        private readonly MilestoneWeighingOpener $milestones
+        private readonly MilestoneWeighingOpener $milestones,
+        private readonly \App\Application\Services\CalfBreedResolver $breedResolver,
+        private readonly \App\Application\Services\BreedCompositionPresenter $breedPresenter
     ) {
     }
 
@@ -578,6 +580,9 @@ final class ProcessPar01SubmissionUseCase
             ];
         }
 
+        $breedProposals = $this->breedProposals($items, $dto->companyId);
+        $warnings = array_merge($warnings, $breedProposals['warnings']);
+
         if ($rowsWithMother === 0) {
             $headerErrors[] = $this->headerError('rows', 'NO_ROWS', 'La planilla no tiene vientres cargados.');
         } elseif ($items === [] && $errorsByRow === []) {
@@ -606,6 +611,7 @@ final class ProcessPar01SubmissionUseCase
             'items' => $items,
             'loss_reason_ids' => $lossReasonIds,
             'warnings' => $warnings,
+            'breed_proposals' => $breedProposals['proposals'],
             'already_registered' => $alreadyRegistered,
             'differs' => $differs,
         ];
@@ -850,6 +856,8 @@ final class ProcessPar01SubmissionUseCase
                 'overdue_resolved' => $overdueResolved,
                 'already_registered' => $checked['already_registered'],
                 'warnings' => array_values($warnings),
+                // The breed each calf left blank took from its parents (3.2), by mother.
+                'breed_proposals' => $checked['breed_proposals'] ?? [],
                 'birth_order' => $orderSummary,
                 // Live calves born without weight, pending within the scale, and the problem raised.
                 'pending_weights' => $pendingWeights,
@@ -1015,6 +1023,50 @@ final class ProcessPar01SubmissionUseCase
         }
 
         return $date;
+    }
+
+    /**
+     * A calf whose breed came blank on the paper gets the one proposed by its parents (3.2). Only a
+     * calf left without breed is a warning, with its reason; the proposals go apart, so one per calf
+     * never buries the warnings that need action. A breed written on the paper wins (D7).
+     *
+     * @param list<array<string, mixed>> $items
+     * @return array{warnings: list<array<string, mixed>>, proposals: list<array{row_index: int, mother: string, breed_id: int|null, text: string|null, reason: string|null, reason_label: string|null}>}
+     */
+    private function breedProposals(array $items, int $companyId): array
+    {
+        $births = [];
+        $dates = [];
+        foreach ($items as $item) {
+            if ($item['kind'] !== self::ITEM_RESOLVE || $item['calf'] === null || $item['calf']['breed_id'] !== null) {
+                continue;
+            }
+            $births[$item['index']] = ['mother_id' => (int) $item['mother']->getId(), 'father_id' => $item['calf']['father_id']];
+            $dates[$item['index']] = $item['date'];
+        }
+        if ($births === []) {
+            return ['warnings' => [], 'proposals' => []];
+        }
+
+        $warnings = [];
+        $proposals = [];
+        foreach ($this->breedResolver->forBirths($births, $companyId, (string) max($dates)) as $index => $proposal) {
+            $tag = $items[array_search($index, array_column($items, 'index'), true)]['mother']->getIdentification()->getValue();
+            $shown = $this->breedPresenter->describeProposal($proposal);
+            $proposals[] = [
+                'row_index' => $index,
+                'mother' => $tag,
+                'breed_id' => $proposal->breedId,
+                'text' => $shown['text'],
+                'reason' => $shown['reason'],
+                'reason_label' => $shown['reason_label'],
+            ];
+            if ($proposal->breedId === null) {
+                $warnings[] = $this->warning($index, 'CALF_BREED_MISSING', "La cría de '{$tag}' queda sin raza: " . mb_strtolower((string) $shown['reason_label']) . '.', 'raza');
+            }
+        }
+
+        return ['warnings' => $warnings, 'proposals' => $proposals];
     }
 
     /**

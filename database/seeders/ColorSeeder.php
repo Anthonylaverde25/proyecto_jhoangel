@@ -44,6 +44,7 @@ class ColorSeeder extends Seeder
             'Holando' => ['Overo Negro', 'Overo Colorado'],
             'Shorthorn' => ['Colorado', 'Blanco', 'Rosillo'],
             'Limousin' => ['Colorado', 'Negro'],
+            'Brahman' => ['Blanco', 'Colorado'],
             'Cruza' => ['Negro', 'Colorado', 'Pampa', 'Overo Negro', 'Overo Colorado', 'Rosillo', 'Bayo', 'Blanco', 'Barcino'],
         ];
 

@@ -112,8 +112,14 @@ final class RegisterBirthsByAiUseCase
             'head_count' => count($entry['order']->getAnimals()),
         ], $registered);
         $warnings = $this->warnings($registered, $resolved);
+        $breedProposals = [];
+        foreach ($registered as $entry) {
+            foreach ($entry['result']['breed_proposals'] ?? [] as $proposal) {
+                $breedProposals[(string) $proposal['mother']] = $proposal['text'] ?? 'Sin raza: ' . mb_strtolower((string) $proposal['reason_label']);
+            }
+        }
 
-        return $this->answer($dto, $dto->dryRun || $commit ? $resolved : [], $problems, $warnings, $orders, $commit, $registered, $states);
+        return $this->answer($dto, $dto->dryRun || $commit ? $resolved : [], $problems, $warnings, $orders, $commit, $registered, $states, $breedProposals);
     }
 
     /**
@@ -267,9 +273,10 @@ final class RegisterBirthsByAiUseCase
      * @param list<array<string, mixed>> $orders
      * @param list<array{order: mixed, result: array<string, mixed>, created: bool}> $registered
      * @param array<int, array{state: string, milk_until: ?string}> $states
+     * @param array<string, string> $breedProposals the breed each calf takes from its parents, by mother tag (3.2)
      * @return array{dry_run: bool, recorded: bool, round_date: string, results: list<array<string, mixed>>, problems: list<array<string, mixed>>, warnings: list<array<string, mixed>>, orders: list<array<string, mixed>>, totals: array<string, int>}
      */
-    private function answer(RegisterBirthsByAiDTO $dto, array $resolved, array $problems, array $warnings, array $orders, bool $recorded, array $registered = [], array $states = []): array
+    private function answer(RegisterBirthsByAiDTO $dto, array $resolved, array $problems, array $warnings, array $orders, bool $recorded, array $registered = [], array $states = [], array $breedProposals = []): array
     {
         $results = array_map(static fn (array $item): array => [
             'said' => $item['row']['tag'],
@@ -285,6 +292,7 @@ final class RegisterBirthsByAiUseCase
             // A live calf without weight, weighed later (declared by the user).
             'not_weighed' => $dto->notWeighedRest && $item['row']['outcome'] === 'LIVE' && $item['row']['calf_weight'] === null,
             'calf_breed' => $item['row']['calf_breed'],
+            'calf_breed_proposal' => $breedProposals[(string) $item['candidate']['identification']] ?? null,
             'calf_color' => $item['row']['calf_color'],
             'calf_tag' => $item['row']['calf_tag'],
             'father' => $item['row']['father'],

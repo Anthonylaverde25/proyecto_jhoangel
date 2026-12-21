@@ -7,6 +7,7 @@ namespace App\Application\UseCases\Paternity;
 use App\Application\DTOs\Paternity\ConfirmPaternityDTO;
 use App\Application\Services\Paternity\PaternityCandidates;
 use App\Application\Services\Paternity\SireCheck;
+use App\Application\UseCases\Caravans\RecalculateBreedCompositionUseCase;
 use App\Core\Enums\AnimalSex;
 use App\Core\Exceptions\PaternityException;
 use App\Core\Interfaces\ICaravanRepository;
@@ -28,7 +29,8 @@ final class ConfirmPaternitiesUseCase
         private readonly PaternityCandidates $candidates,
         private readonly ICaravanRepository $caravanRepository,
         private readonly SireCheck $sireCheck,
-        private readonly ISemenSireRepository $semenSireRepository
+        private readonly ISemenSireRepository $semenSireRepository,
+        private readonly RecalculateBreedCompositionUseCase $recalculateBreed
     ) {
     }
 
@@ -145,7 +147,7 @@ final class ConfirmPaternitiesUseCase
             throw PaternityException::many($errors);
         }
 
-        DB::transaction(function () use ($resolved): void {
+        DB::transaction(function () use ($resolved, $companyId): void {
             foreach ($resolved as $row) {
                 $this->repository->confirm(
                     $row['calf_id'],
@@ -156,6 +158,9 @@ final class ConfirmPaternitiesUseCase
                     $row['semen_sire_id']
                 );
             }
+
+            // With the sire known, the calves' breed and that of their descendants (3.3, D6).
+            ($this->recalculateBreed)(array_column($resolved, 'calf_id'), $companyId);
         });
 
         return ['confirmed' => count($resolved), 'warnings' => $warnings];

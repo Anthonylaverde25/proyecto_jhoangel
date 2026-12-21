@@ -46,7 +46,7 @@ class CaravanController extends Controller
     /**
      * One animal's record by id. 404 when it does not exist or belongs to another company.
      */
-    public function show(int $id): JsonResponse
+    public function show(int $id, \App\Application\Services\CaravanBreedDescriber $breeds): JsonResponse
     {
         $entity = ($this->caravan->show)($id);
 
@@ -54,7 +54,10 @@ class CaravanController extends Controller
             return response()->json(['message' => 'Caravana no encontrada.'], 404);
         }
 
-        return response()->json(['data' => new CaravanResource($entity)]);
+        // The breed with its composition and where it comes from (D11), for the record and the AI.
+        return response()->json(['data' => (new CaravanResource($entity))->resolve() + [
+            'breed_composition' => $breeds->describe([$id])[$id] ?? null,
+        ]]);
     }
 
     /**
@@ -104,7 +107,7 @@ class CaravanController extends Controller
     /**
      * Lista paginada y ligera de caravanas para vistas de inventario y tablas de alto rendimiento.
      */
-    public function summary(\Illuminate\Http\Request $request): JsonResponse
+    public function summary(\Illuminate\Http\Request $request, \App\Application\Services\CaravanBreedDescriber $breeds): JsonResponse
     {
         $batchId = $request->query('batch_id');
         $search = $request->query('search');
@@ -126,8 +129,24 @@ class CaravanController extends Controller
         $count = count($result->items);
         $from = $count > 0 ? ($result->page - 1) * $result->perPage + 1 : null;
 
+        // The composition of each animal of the page, in one read (padrón, D11).
+        $rows = CaravanSummaryResource::collection($result->items)->resolve($request);
+        $described = $breeds->describe(array_map(static fn (array $row): int => (int) $row['id'], $rows));
+        $rows = array_map(static function (array $row) use ($described): array {
+            $breed = $described[(int) $row['id']] ?? null;
+            $main = $breed['shares'][0] ?? null;
+
+            return $row + [
+                'breed_source' => $breed['breed_source'] ?? null,
+                'breed_composition_text' => $breed['text'] ?? null,
+                'breed_main_percent' => $main !== null && $main['breed_id'] !== null ? $main['percent'] : null,
+                'breed_main_name' => $main !== null && $main['breed_id'] !== null ? $main['breed_name'] : null,
+                'breed_by_threshold' => $breed['by_threshold'] ?? false,
+            ];
+        }, $rows);
+
         return response()->json([
-            'data' => CaravanSummaryResource::collection($result->items)->resolve($request),
+            'data' => $rows,
             'meta' => [
                 'current_page' => $result->page,
                 'last_page'    => $result->lastPage(),

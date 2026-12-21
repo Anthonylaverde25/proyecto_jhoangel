@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\DB;
 use App\Core\Enums\BatchWeightCause;
 use App\Application\Services\Paternity\SireCheck;
 use App\Application\Services\FirstCalvingPromotion;
+use App\Application\Services\CalfBreedRecorder;
 use App\Core\Enums\CategoryChangeCause;
 
 
@@ -39,7 +40,8 @@ final class RegisterBirthUseCase
         private readonly IBirthOrderRepository $birthOrderRepository,
         private readonly SireCheck $sireCheck,
         private readonly FirstCalvingPromotion $firstCalving,
-        private readonly ISemenSireRepository $semenSireRepository
+        private readonly ISemenSireRepository $semenSireRepository,
+        private readonly CalfBreedRecorder $breedRecorder
     ) {
     }
 
@@ -242,6 +244,9 @@ final class RegisterBirthUseCase
             );
 
             $this->lineageRepository->save($lineageEntity);
+
+            // 7b. The breed: proposed from the parents, or the one that came with the calving (D7).
+            $this->breedRecorder->recordAtBirth((int) $savedCalf->getId(), (int) $mother->getCompanyId(), $dto->calfBreedId);
 
             // Update Mother state to empty
             $motherReproductiveDetails = $mother->getReproductiveDetails();

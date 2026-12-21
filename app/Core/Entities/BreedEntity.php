@@ -10,7 +10,14 @@ final class BreedEntity
         private readonly ?int $id,
         private string $name,
         private readonly array $colors = [],
+        private readonly bool $isCrossbred = false,
     ) {
+    }
+
+    /** The generic crossbred breed ("Cruza"): what a calf is when no breed reaches the threshold. */
+    public function isCrossbred(): bool
+    {
+        return $this->isCrossbred;
     }
 
     public function getId(): ?int

@@ -27,6 +27,16 @@ interface IPaternityRepository
     public function findCalves(int $companyId, ?int $serviceOrderId = null, ?string $search = null, ?array $calfIds = null): array;
 
     /**
+     * The calves still to be born of these mothers, shaped like findCalves (calf_id null): their
+     * current gestation, service order and candidate sires, and its confirmed sire as father, so
+     * the candidates and the breed of a calf can be proposed before the calving is registered.
+     *
+     * @param int[] $motherIds
+     * @return array<int, array<string, mixed>> mother id => row
+     */
+    public function findExpectedCalves(int $companyId, array $motherIds, string $birthDate): array;
+
+    /**
      * Stays of every bull in the given orders.
      *
      * @param int[] $serviceOrderIds

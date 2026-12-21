@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\BatchController;
 use App\Http\Controllers\Api\BirthController;
 use App\Http\Controllers\Api\BirthOrderAiController;
 use App\Http\Controllers\Api\BirthOrderController;
+use App\Http\Controllers\Api\CalfBreedProposalController;
 use App\Http\Controllers\Api\CalvingProgressController;
 use App\Http\Controllers\Api\CaravanController;
 use App\Http\Controllers\Api\ImportOCRGestationController;
@@ -160,6 +161,8 @@ Route::middleware('permission:breeding.births.write')->group(function (): void {
     // Discarding a draft is write; cancelling an issued order is void (checked by the use case).
     Route::post('/birth-orders/{id}/cancel', [BirthOrderController::class, 'cancel'])->whereNumber('id');
     Route::post('/caravans/bulk-birth', [CaravanController::class, 'bulkBirth']);
+    // The breed of each calf, proposed from its parents before the calving is saved (3.2).
+    Route::post('/births/breed-proposals', [CalfBreedProposalController::class, 'propose']);
     Route::post('/paternity/confirmations', [PaternityController::class, 'confirm']);
     // PAR-01 (calving sheet, scanned).
     Route::post('/work-templates/par-01/process', ProcessPar01Controller::class)->middleware('dry.run');

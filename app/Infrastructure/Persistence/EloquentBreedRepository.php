@@ -48,7 +48,8 @@ final class EloquentBreedRepository implements IBreedRepository
                 colors: $model->colors
                     ->map(fn ($color) => ['id' => (int) $color->id, 'name' => (string) $color->name, 'code' => $color->code])
                     ->values()
-                    ->all()
+                    ->all(),
+                isCrossbred: (bool) $model->is_crossbred
             );
         }
 

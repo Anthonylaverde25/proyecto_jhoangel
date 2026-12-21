@@ -10,7 +10,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Breed extends Model
 {
-    protected $fillable = ['name'];
+    protected $fillable = ['name', 'is_crossbred'];
+
+    /**
+     * @var array<string, string>
+     */
+    protected $casts = [
+        'is_crossbred' => 'boolean',
+    ];
 
     /**
      * Coat colors associated with this breed.

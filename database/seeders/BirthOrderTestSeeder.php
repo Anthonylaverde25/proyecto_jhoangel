@@ -8,6 +8,7 @@ use App\Core\Enums\ServiceOrderStatus;
 use App\Models\Activity;
 use App\Models\AnimalCategory;
 use App\Models\Batch;
+use App\Models\Breed;
 use App\Models\BatchWeight;
 use App\Models\BirthOrder;
 use App\Models\BirthOrderAnimal;
@@ -34,6 +35,11 @@ use Illuminate\Support\Facades\DB;
  *  - Sires: PAR-V-01..12 have one candidate sire (PAR-TORO-01), so the system resolves it;
  *    PAR-V-13..24 have two (PAR-TORO-01 and 02), so a calf left without sire waits in
  *    "Sires pendientes"; the rest have none.
+ *  - Breeds, for the breed each calf takes from its parents: PAR-TORO-01 Angus and PAR-TORO-02
+ *    Hereford. PAR-V-01..10 Angus (calf proposed Angus), PAR-V-11 Hereford (calf proposed Cruza
+ *    50 % · 50 %), PAR-V-12 a Cruza 87,5 % Angus · 12,5 % Hereford (calf Angus by the company's
+ *    threshold), PAR-V-13..24 Angus with both bulls (no proposal: "falta confirmar el padre"); the
+ *    rest without breed ("la madre no tiene raza").
  *  - PAR-V-37: an open cow (no gestation) in the first batch, for an unplanned calving.
  *  - PAR-C-USADA: a calf tag already in use, for the duplicated-tag check.
  *  - PAR-V-45: pregnant in SO-PAR-ABIERTA, a service order waiting to be closed: her calving season
@@ -58,6 +64,8 @@ class BirthOrderTestSeeder extends Seeder
     private const FEMALES = 36;
     private const OTHER_BATCH_FROM = 31;
     private const HEIFERS_UP_TO = 10;
+    /** A Cruza 87,5 % Angus served by the Angus bull: her calf reaches the default threshold. */
+    private const THRESHOLD_COW = 12;
     private const SINGLE_SIRE_UP_TO = 12;
     private const TWO_SIRES_UP_TO = 24;
     private const OPEN_COW = 'PAR-V-37';
@@ -130,6 +138,7 @@ class BirthOrderTestSeeder extends Seeder
             $gestationIds[$n] = $this->pregnancy($id, $this->dueDate($n), $sires);
         }
 
+        $this->seedBreeds($bullA, $bullB, $femaleIds);
         $this->seedOrder($companyId, $femaleIds, $gestationIds);
         $this->seedInProgressOrder($companyId, (int) $batch->id, $inProgressIds, $bullA, $categories['TERNERO'] ?? null);
         $this->seedPregnancyInOpenService($companyId, (int) $otherBatch->id, (int) $cowInOpenService->id);
@@ -144,6 +153,43 @@ class BirthOrderTestSeeder extends Seeder
             self::USED_CALF_TAG,
             self::ORDER_CODE
         ));
+    }
+
+    /**
+     * The breeds of the PAR-01 breed cases (see the class comment). Writes them over whatever a load
+     * left, so a re-seed puts them back.
+     *
+     * @param array<int, int> $femaleIds
+     */
+    private function seedBreeds(Caravan $bullA, Caravan $bullB, array $femaleIds): void
+    {
+        $angus = (int) Breed::firstOrCreate(['name' => 'Angus'])->id;
+        $hereford = (int) Breed::firstOrCreate(['name' => 'Hereford'])->id;
+        $cruza = (int) Breed::firstOrCreate(['name' => 'Cruza'])->id;
+        Breed::whereKey($cruza)->update(['is_crossbred' => true]);
+
+        $breedOf = static fn (int $n): ?int => match (true) {
+            $n === self::THRESHOLD_COW => $cruza,
+            $n <= 10 => $angus,
+            $n <= self::SINGLE_SIRE_UP_TO => $hereford,
+            $n <= self::TWO_SIRES_UP_TO => $angus,
+            default => null,
+        };
+
+        DB::table('caravans')->whereIn('id', [$bullA->id])->update(['breed_id' => $angus, 'breed_source' => 'declared']);
+        DB::table('caravans')->whereIn('id', [$bullB->id])->update(['breed_id' => $hereford, 'breed_source' => 'declared']);
+        DB::table('caravan_breed_shares')->whereIn('caravan_id', array_values($femaleIds))->delete();
+        foreach ($femaleIds as $n => $id) {
+            DB::table('caravans')->where('id', $id)->update(['breed_id' => $breedOf($n), 'breed_source' => 'declared']);
+        }
+
+        // 87,5 % Angus: her calf by an Angus bull is 93,75 % Angus, Angus by the default threshold.
+        $thresholdCow = $femaleIds[self::THRESHOLD_COW];
+        DB::table('caravans')->where('id', $thresholdCow)->update(['breed_source' => 'calculated']);
+        DB::table('caravan_breed_shares')->insert([
+            ['caravan_id' => $thresholdCow, 'breed_id' => $angus, 'share' => 57344, 'created_at' => now(), 'updated_at' => now()],
+            ['caravan_id' => $thresholdCow, 'breed_id' => $hereford, 'share' => 8192, 'created_at' => now(), 'updated_at' => now()],
+        ]);
     }
 
     private function tag(int $n): string

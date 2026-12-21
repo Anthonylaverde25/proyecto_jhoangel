@@ -22,6 +22,7 @@ class BreedResource extends JsonResource
             'id'   => $this->resource->getId(),
             'name' => $this->resource->getName(),
             'colors' => $this->resource->getColors(),
+            'is_crossbred' => $this->resource->isCrossbred(),
         ];
     }
 }

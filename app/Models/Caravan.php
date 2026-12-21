@@ -29,6 +29,7 @@ class Caravan extends Model
         'renspa',
         'provenance_metadata',
         'breed_id',
+        'breed_source',
         'color_id',
         'identification',
         'tagged_at',
@@ -120,6 +121,14 @@ class Caravan extends Model
     public function breedRelation(): BelongsTo
     {
         return $this->belongsTo(Breed::class, 'breed_id');
+    }
+
+    /**
+     * The real breed composition, stored only when it differs from what the breed implies (I2).
+     */
+    public function breedShares(): HasMany
+    {
+        return $this->hasMany(CaravanBreedShare::class, 'caravan_id');
     }
 
     /**

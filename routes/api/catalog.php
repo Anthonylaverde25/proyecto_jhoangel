@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Api\ActivityController;
+use App\Http\Controllers\Api\BreedPurityThresholdSettingsController;
 use App\Http\Controllers\Api\ItemCategoryController;
 use App\Http\Controllers\Api\ItemController;
 use App\Http\Controllers\Api\ItemPresentationController;
@@ -29,6 +30,8 @@ Route::middleware('permission:settings.livestock.write')->group(function (): voi
     Route::put('/settings/service-reminder', [ServiceReminderSettingsController::class, 'save']);
     // From what age an entire male can serve, and how long before to warn about him.
     Route::put('/settings/male-service-age', [MaleServiceAgeSettingsController::class, 'save']);
+    // From what share of one breed a calf is that breed instead of Cruza (D13).
+    Route::put('/settings/breed-purity-threshold', [BreedPurityThresholdSettingsController::class, 'save']);
 });
 
 // Paddocks and pens of the company: reading is open (selectors); the catalog is Configuración → Hacienda.
@@ -46,6 +49,8 @@ Route::middleware('permission:settings.livestock.write')->group(function (): voi
 Route::get('/settings/milestone-weighing-windows', [MilestoneWeighingController::class, 'windows']);
 Route::get('/settings/service-reminder', [ServiceReminderSettingsController::class, 'show']);
 Route::get('/settings/male-service-age', [MaleServiceAgeSettingsController::class, 'show']);
+// Read by the screens that register births, to show where a proposal comes from.
+Route::get('/settings/breed-purity-threshold', [BreedPurityThresholdSettingsController::class, 'show']);
 
 // Catalog of items and services (Delivery B1): per company. Reading units and categories is open
 // to any member (selectors); creating and changing them is Configuración → Insumos.

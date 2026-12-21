@@ -88,6 +88,8 @@ Route::middleware('permission:herd.animals.view')->group(function (): void {
 
 Route::middleware('permission:herd.animals.write')->group(function (): void {
     Route::post('/caravans', [CaravanController::class, 'upsert']);
+    // Back to the breed proposed by the parents, after it was chosen by hand (3.4).
+    Route::post('/caravans/{id}/breed/proposal', [\App\Http\Controllers\Api\CalfBreedProposalController::class, 'revert'])->whereNumber('id');
     Route::post('/caravans/bulk', [CaravanController::class, 'bulkStore']);
     Route::post('/caravans/import', ImportCaravansController::class);
     Route::post('/caravans/register-new', RegisterNewCaravansController::class);

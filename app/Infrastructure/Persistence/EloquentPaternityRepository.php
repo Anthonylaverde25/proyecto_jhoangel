@@ -93,6 +93,53 @@ class EloquentPaternityRepository implements IPaternityRepository
         ])->all();
     }
 
+    public function findExpectedCalves(int $companyId, array $motherIds, string $birthDate): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $motherIds)));
+        if ($ids === []) {
+            return [];
+        }
+
+        $mothers = DB::table('caravans as mother')
+            ->leftJoin('caravan_gestations as g', function ($join): void {
+                $join->on('g.caravan_id', '=', 'mother.id')->where('g.is_current', true);
+            })
+            ->where('mother.company_id', $companyId)
+            ->whereIn('mother.id', $ids)
+            ->get(['mother.id as mother_id', 'mother.identification as mother_identification', 'g.id as gestation_id', 'g.service_order_id']);
+
+        $sires = DB::table('gestation_sires as gs')
+            ->leftJoin('caravans as bull', 'bull.id', '=', 'gs.sire_id')
+            ->leftJoin('semen_sires as ss', 'ss.id', '=', 'gs.semen_sire_id')
+            ->whereIn('gs.gestation_id', $mothers->pluck('gestation_id')->filter()->unique()->all())
+            ->get(['gs.gestation_id', 'gs.sire_id', 'gs.semen_sire_id', 'gs.is_confirmed', 'bull.identification as bull_identification', 'ss.name as semen_sire_name'])
+            ->groupBy('gestation_id');
+
+        $rows = [];
+        foreach ($mothers as $mother) {
+            $gestationSires = $mother->gestation_id !== null ? ($sires[$mother->gestation_id] ?? collect()) : collect();
+            $confirmed = $gestationSires->first(fn ($sire): bool => (bool) $sire->is_confirmed);
+            $rows[(int) $mother->mother_id] = [
+                'calf_id' => null,
+                'birth_date' => $birthDate,
+                'father_id' => $confirmed?->sire_id !== null ? (int) $confirmed->sire_id : null,
+                'semen_sire_id' => $confirmed !== null && $confirmed->sire_id === null ? (int) $confirmed->semen_sire_id : null,
+                'mother_id' => (int) $mother->mother_id,
+                'mother_identification' => $mother->mother_identification,
+                'gestation_id' => $mother->gestation_id !== null ? (int) $mother->gestation_id : null,
+                'service_order_id' => $mother->service_order_id !== null ? (int) $mother->service_order_id : null,
+                'gestation_sires' => $gestationSires
+                    ->map(fn ($sire): array => $sire->sire_id !== null
+                        ? ['type' => 'caravan', 'id' => (int) $sire->sire_id, 'semen_sire_id' => null, 'identification' => (string) $sire->bull_identification]
+                        : ['type' => 'semen_sire', 'id' => null, 'semen_sire_id' => (int) $sire->semen_sire_id, 'identification' => (string) $sire->semen_sire_name])
+                    ->values()
+                    ->all(),
+            ];
+        }
+
+        return $rows;
+    }
+
     public function findBullStays(array $serviceOrderIds): array
     {
         $stays = [];
