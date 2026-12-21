@@ -25,6 +25,7 @@ use App\Http\Requests\ExitOrders\ExecuteExitOrderRequest;
 use App\Http\Requests\ExitOrders\ExitDteRequest;
 use App\Http\Requests\ExitOrders\ExitLineDeathRequest;
 use App\Http\Requests\ExitOrders\ExitReasonRequest;
+use App\Http\Requests\ExitOrders\VoidExitSaleRequest;
 use App\Http\Requests\ExitOrders\IssueExitOrderRequest;
 use App\Http\Requests\ExitOrders\RecordExitOrderNotificationRequest;
 use App\Http\Requests\ExitOrders\RegisterExitRequest;
@@ -163,6 +164,24 @@ final class ExitOrderController extends Controller
     public function cancel(ExitReasonRequest $request, int $id): JsonResponse
     {
         return $this->order(($this->useCases->cancel)($id, (string) $request->validated('reason'), $this->activeCompanyId(), $request->user()?->id));
+    }
+
+    /** What voiding the sale would undo, before confirming it. */
+    public function voidPreview(int $id): JsonResponse
+    {
+        return response()->json(($this->useCases->voidPreview)($id, $this->activeCompanyId()));
+    }
+
+    /** «Anular venta»: the animals that left go back as if they had never left. */
+    public function voidSale(VoidExitSaleRequest $request, int $id): JsonResponse
+    {
+        return $this->order(($this->useCases->voidSale)(
+            $id,
+            (string) $request->validated('reason'),
+            (bool) $request->validated('dte_acknowledged', false),
+            $this->activeCompanyId(),
+            $request->user()?->id,
+        ));
     }
 
     public function addDte(ExitDteRequest $request, int $id): JsonResponse

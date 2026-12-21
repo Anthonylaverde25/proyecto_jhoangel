@@ -107,6 +107,8 @@ Route::controller(ExitOrderController::class)->group(function (): void {
         Route::post('/{id}/execute', 'execute')->whereNumber('id')->middleware('permission:herd.orders.execute');
         Route::post('/{id}/close', 'close')->whereNumber('id')->middleware('permission:commercial.sales.void');
         Route::post('/{id}/cancel', 'cancel')->whereNumber('id')->middleware('permission:commercial.sales.void');
+        Route::get('/{id}/void-preview', 'voidPreview')->whereNumber('id')->middleware('permission:commercial.sales.void');
+        Route::post('/{id}/void', 'voidSale')->whereNumber('id')->middleware('permission:commercial.sales.void');
         Route::post('/{id}/dtes', 'addDte')->whereNumber('id')->middleware('permission:herd.orders.execute');
         Route::delete('/{id}/dtes/{dteId}', 'removeDte')->whereNumber(['id', 'dteId'])->middleware('permission:herd.orders.execute');
         Route::post('/{id}/animals/{caravanId}/death', 'deathOnLine')->whereNumber(['id', 'caravanId'])->middleware('permission:herd.orders.execute');

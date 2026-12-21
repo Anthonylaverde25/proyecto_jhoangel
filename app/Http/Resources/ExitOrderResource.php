@@ -49,6 +49,8 @@ class ExitOrderResource extends JsonResource
             'exit_date' => $order->getExitDate(),
             'planned_head_count' => $order->getPlannedHeadCount(),
             'exited_count' => $order->exitedCount(),
+            'voided_count' => $order->voidedCount(),
+            'can_void_sale' => $order->canVoidSale(),
             'pending_count' => $order->pendingCount(),
             'skipped_count' => $order->skippedCount(),
             'dte_head_count' => $order->dteHeadCount(),

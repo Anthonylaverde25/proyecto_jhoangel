@@ -164,6 +164,25 @@ final class ExitOrderAnimalEntity
         $this->pricePerKg = $pricePerKg;
     }
 
+    public function hasExited(): bool
+    {
+        return $this->status === ExitOrderAnimalStatus::EXITED;
+    }
+
+    /**
+     * The sale it left with was voided: the animal is back as if it had never left. What it left
+     * with stays for the record; the weighing of the load is gone, and so is its link.
+     */
+    public function void(): void
+    {
+        if (!$this->hasExited()) {
+            throw ExitOrderDomainException::on('caravan_id', 'Ese animal no salió con esta orden.');
+        }
+
+        $this->status = ExitOrderAnimalStatus::VOIDED;
+        $this->caravanWeightId = null;
+    }
+
     /** Taken off the roll without leaving: the order closed with it pending, or it died. */
     public function skip(string $reason): void
     {

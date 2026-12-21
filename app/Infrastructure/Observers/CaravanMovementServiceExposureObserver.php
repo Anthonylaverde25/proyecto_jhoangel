@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Infrastructure\Observers;
 
+use App\Core\Enums\SaleVoidMovement;
 use App\Application\Services\ServiceExposureSynchronizer;
 use App\Models\CaravanMovement;
 
@@ -21,6 +22,11 @@ final class CaravanMovementServiceExposureObserver
 
     public function created(CaravanMovement $movement): void
     {
+        // A voided sale restores the exposures it closed by itself (VoidExitSaleUseCase).
+        if (SaleVoidMovement::is((string) $movement->type)) {
+            return;
+        }
+
         $movementDate = $movement->movement_date instanceof \DateTimeInterface
             ? $movement->movement_date->format('Y-m-d')
             : (string) ($movement->movement_date ?? now()->format('Y-m-d'));

@@ -91,7 +91,8 @@ class ExitOrderMapper
             id: (int) $line->id,
             caravanId: (int) $line->caravan_id,
             status: $status,
-            snapshot: $status === ExitOrderAnimalStatus::EXITED
+            // A voided line keeps where it left from: that is where the animal went back to.
+            snapshot: $status === ExitOrderAnimalStatus::EXITED || $status === ExitOrderAnimalStatus::VOIDED
                 ? new ExitSnapshot(
                     $line->from_batch_id,
                     $line->activity_id,

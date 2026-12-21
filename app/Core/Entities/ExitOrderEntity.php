@@ -315,6 +315,52 @@ final class ExitOrderEntity
         $this->closedAt = new \DateTimeImmutable();
     }
 
+    /**
+     * Voids a sale from which animals already left (a mistake in the load, a sale that fell
+     * through): every animal that left goes back, what was still pending did not leave, and the
+     * order ends cancelled with the reason. Nothing is deleted: the lines stay as VOIDED.
+     */
+    public function voidSale(string $reason): void
+    {
+        $voidable = [ExitOrderStatus::PARTIAL, ExitOrderStatus::EXECUTED, ExitOrderStatus::CLOSED_INCOMPLETE];
+        if (!in_array($this->status, $voidable, true) || $this->exitedCount() === 0) {
+            throw ExitOrderDomainException::invalidTransition($this->status->label(), 'anular como venta');
+        }
+        if (trim($reason) === '') {
+            throw ExitOrderDomainException::reasonRequired();
+        }
+
+        foreach ($this->animals as $animal) {
+            if ($animal->isPending()) {
+                $animal->skip('Venta anulada');
+            } elseif ($animal->hasExited()) {
+                $animal->void();
+            }
+        }
+
+        $this->status = ExitOrderStatus::CANCELLED;
+        $this->closingReason = $reason;
+        $this->closedAt = new \DateTimeImmutable();
+    }
+
+    /** A sale that can be voided: animals left with it and it was not voided already. */
+    public function canVoidSale(): bool
+    {
+        return in_array($this->status, [ExitOrderStatus::PARTIAL, ExitOrderStatus::EXECUTED, ExitOrderStatus::CLOSED_INCOMPLETE], true)
+            && $this->exitedCount() > 0;
+    }
+
+    /** @return list<ExitOrderAnimalEntity> the animals that left with the order */
+    public function exitedAnimals(): array
+    {
+        return $this->exitedLines();
+    }
+
+    public function voidedCount(): int
+    {
+        return $this->countLines(ExitOrderAnimalStatus::VOIDED);
+    }
+
     /** A DTE can be loaded in any status but cancelled, also once the order is closed. */
     public function assertAcceptsDte(): void
     {
