@@ -46,7 +46,7 @@ class SecondaryCompanyLivestockSeeder extends Seeder
 {
     use SeedsPartners;
 
-    private const COMPANY_NAME = 'Hacienda Secundaria';
+    public const COMPANY_NAME = 'Hacienda Secundaria';
     private const RENSPA = '09.08.07.0002';
 
     private const PROVIDER = [

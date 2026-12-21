@@ -19,6 +19,9 @@ interface IPaddockRepository
 {
     public function findById(int $id, int $companyId): ?PaddockEntity;
 
+    /** The paddock row locked until the transaction ends: one outline change at a time. */
+    public function findForUpdate(int $id, int $companyId): ?PaddockEntity;
+
     /** Active ones first, then by name. @return list<PaddockEntity> */
     public function findAll(int $companyId, bool $onlyActive = false): array;
 

@@ -25,6 +25,10 @@ final class PaddockMapper
             kind: PaddockKind::from((string) $model->kind),
             isActive: (bool) $model->is_active,
             notes: $model->notes !== null ? (string) $model->notes : null,
+            // Only present when the query joined the current outline (EloquentPaddockRepository).
+            measuredAreaHa: $model->getAttribute('measured_area_ha') !== null
+                ? number_format((float) $model->getAttribute('measured_area_ha'), 4, '.', '')
+                : null,
         );
     }
 

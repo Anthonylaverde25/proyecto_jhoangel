@@ -60,6 +60,12 @@ final class RestrictMcpTokenScope
         'PATCH' => ['api/tasks/*/ai', 'api/entry-orders/*/dtes/*/ai-head-count'],
     ];
 
+    /**
+     * Reads an AI client never gets: where the field is (paddock outlines) is sensitive and no tool
+     * needs it (mapa de potreros, RNF5 / DI4).
+     */
+    private const DENIED_READS = ['api/paddocks/boundaries'];
+
     public function __construct(
         private readonly IMcpConnectionRepository $connections,
         private readonly IAccessControl $access,
@@ -78,6 +84,10 @@ final class RestrictMcpTokenScope
 
         if (!in_array($request->method(), self::READ_METHODS, true) && !$this->isAllowedWrite($request)) {
             return $this->deny('Una conexión de IA sólo puede consultar y registrar lo permitido; esta acción se hace desde el sistema.');
+        }
+
+        if ($request->is(...self::DENIED_READS)) {
+            return $this->deny('La ubicación del campo no se comparte con conexiones de IA.');
         }
 
         $isSessionRoute = $request->is('api/mcp/session');

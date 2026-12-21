@@ -9,7 +9,9 @@ use App\Models\Caravan;
 use App\Models\Company;
 use App\Models\Tenant;
 use Illuminate\Support\Facades\Artisan;
+use App\Application\UseCases\Paddocks\DrawPaddockBoundaryUseCase;
 use Database\Seeders\EntryOrderSampleSheetSeeder;
+use Database\Seeders\PaddockBoundaryDemoSeeder;
 use Database\Seeders\RodeoDemoSeeder;
 use Database\Seeders\SanitaryBullsScenarioSeeder;
 use Illuminate\Support\Facades\DB;
@@ -292,6 +294,47 @@ class TenantSeedTest extends TestCase
             ->pluck('batches.name')
             ->all();
         $this->assertEqualsCanonicalizing(['Vientres', 'Recría'], $inPaddock);
+    }
+
+    /** @return array<string, float> paddock name => hectares of its current outline */
+    private function currentOutlines(): array
+    {
+        return DB::table('paddock_boundaries')
+            ->join('paddocks', 'paddocks.id', '=', 'paddock_boundaries.paddock_id')
+            ->whereNull('paddock_boundaries.superseded_at')
+            ->pluck('paddock_boundaries.area_ha', 'paddocks.name')
+            ->map(static fn ($ha): float => (float) $ha)
+            ->all();
+    }
+
+    public function test_the_paddocks_come_drawn_on_the_map_one_case_each(): void
+    {
+        $outlines = $this->currentOutlines();
+
+        $this->assertEqualsCanonicalizing(['Potrero Norte', 'Potrero Sur', 'Corral de toros', 'Potrero Único'], array_keys($outlines));
+        // Norte within 5 % of its 100 ha, Sur beyond 5 % of its 120 ha, Único within 5 % of its 150 ha.
+        $this->assertEqualsWithDelta(98.1, $outlines['Potrero Norte'], 0.1);
+        $this->assertGreaterThan(126.0, $outlines['Potrero Sur']);
+        $this->assertEqualsWithDelta(144.3, $outlines['Potrero Único'], 0.1);
+        $this->assertLessThan(1.0, $outlines['Corral de toros']);
+        $this->assertNull(DB::table('paddocks')->where('name', 'Corral de toros')->value('area_ha'), 'The pen is drawn without declared hectares.');
+
+        $secondaryId = (int) DB::table('paddocks')->where('name', 'Potrero Único')->value('company_id');
+        $this->assertNotSame($this->companyId, $secondaryId);
+    }
+
+    public function test_seeding_the_outlines_again_neither_duplicates_nor_overwrites_a_drawing(): void
+    {
+        $norteId = (int) DB::table('paddocks')->where('company_id', $this->companyId)->where('name', 'Potrero Norte')->value('id');
+        $redrawn = [[-58.29, -37.765], [-58.285, -37.765], [-58.285, -37.769], [-58.29, -37.769], [-58.29, -37.765]];
+        app(DrawPaddockBoundaryUseCase::class)($norteId, $this->companyId, ['type' => 'Polygon', 'coordinates' => [$redrawn]], null);
+        $rows = DB::table('paddock_boundaries')->count();
+        $before = $this->currentOutlines();
+
+        $this->seed(PaddockBoundaryDemoSeeder::class);
+
+        $this->assertSame($rows, DB::table('paddock_boundaries')->count());
+        $this->assertSame($before, $this->currentOutlines(), 'The hand-drawn Norte stays as the producer left it.');
     }
 
     public function test_the_test_scenarios_can_still_be_seeded_on_top(): void

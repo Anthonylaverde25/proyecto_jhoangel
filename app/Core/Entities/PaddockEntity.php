@@ -22,6 +22,12 @@ final readonly class PaddockEntity
         public PaddockKind $kind,
         public bool $isActive,
         public ?string $notes,
+        /**
+         * Hectares of the current drawn outline ("104.3120"), null without one. Read-only: it comes
+         * from paddock_boundaries and is never written with the paddock. The declared area_ha is the
+         * one every indicator uses (MP4).
+         */
+        public ?string $measuredAreaHa = null,
     ) {
     }
 
@@ -32,12 +38,12 @@ final readonly class PaddockEntity
 
     public function edited(string $name, ?string $code, ?string $areaHa, PaddockKind $kind, ?string $notes): self
     {
-        return new self($this->id, $this->companyId, self::cleanName($name), self::cleanCode($code), self::cleanArea($areaHa), $kind, $this->isActive, self::cleanNotes($notes));
+        return new self($this->id, $this->companyId, self::cleanName($name), self::cleanCode($code), self::cleanArea($areaHa), $kind, $this->isActive, self::cleanNotes($notes), $this->measuredAreaHa);
     }
 
     public function withActive(bool $active): self
     {
-        return new self($this->id, $this->companyId, $this->name, $this->code, $this->areaHa, $this->kind, $active, $this->notes);
+        return new self($this->id, $this->companyId, $this->name, $this->code, $this->areaHa, $this->kind, $active, $this->notes, $this->measuredAreaHa);
     }
 
     public static function cleanName(string $name): string

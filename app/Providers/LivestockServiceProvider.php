@@ -133,6 +133,7 @@ final class LivestockServiceProvider extends ServiceProvider
         \App\Core\Interfaces\IBreedPurityThresholdRepository::class => \App\Infrastructure\Persistence\EloquentBreedPurityThresholdRepository::class,
         \App\Core\Interfaces\IBreedCompositionRepository::class => \App\Infrastructure\Persistence\EloquentBreedCompositionRepository::class,
         \App\Core\Interfaces\IPaddockRepository::class => \App\Infrastructure\Persistence\EloquentPaddockRepository::class,
+        \App\Core\Interfaces\IPaddockBoundaryRepository::class => \App\Infrastructure\Persistence\EloquentPaddockBoundaryRepository::class,
         \App\Core\Interfaces\IServiceOrderPlaceRepository::class => \App\Infrastructure\Persistence\EloquentServiceOrderPlaceRepository::class,
         \App\Core\Interfaces\IServicePlaceReader::class => \App\Infrastructure\Persistence\EloquentServicePlaceReader::class,
         \App\Core\Interfaces\IServiceOrderReminderRepository::class => \App\Infrastructure\Persistence\EloquentServiceOrderReminderRepository::class,

@@ -54,6 +54,8 @@ class TenantDatabaseSeeder extends Seeder
             // The rodeo: 5 batches in 5 paddocks, every animal with its category and its weights.
             // It needs the bulls above, and the stock examples below hang from its batches.
             RodeoDemoSeeder::class,
+            // Outlines over the satellite photo for the paddocks of both companies (E4).
+            PaddockBoundaryDemoSeeder::class,
             // Base units and categories for every company (the company observer does not run here),
             // then the catalog that backs the B1 screens: it needs the providers seeded above.
             CompanyItemCatalogSeeder::class,

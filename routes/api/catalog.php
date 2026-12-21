@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\ItemController;
 use App\Http\Controllers\Api\ItemPresentationController;
 use App\Http\Controllers\Api\MaleServiceAgeSettingsController;
 use App\Http\Controllers\Api\MilestoneWeighingController;
+use App\Http\Controllers\Api\PaddockBoundaryController;
 use App\Http\Controllers\Api\PaddockController;
 use App\Http\Controllers\Api\PartnerContactController;
 use App\Http\Controllers\Api\PartnerController;
@@ -43,6 +44,9 @@ Route::middleware('permission:settings.livestock.write')->group(function (): voi
     Route::post('/paddocks', [PaddockController::class, 'store']);
     Route::patch('/paddocks/{id}', [PaddockController::class, 'update'])->whereNumber('id');
     Route::patch('/paddocks/{id}/active', [PaddockController::class, 'setActive'])->whereNumber('id');
+    // The outline is a fact of the paddock, like its hectares: drawn from the map with this permission (MP2).
+    Route::put('/paddocks/{id}/boundary', [PaddockBoundaryController::class, 'update'])->whereNumber('id');
+    Route::delete('/paddocks/{id}/boundary', [PaddockBoundaryController::class, 'destroy'])->whereNumber('id');
 });
 
 // The scales are read by every screen that loads births or weanings.

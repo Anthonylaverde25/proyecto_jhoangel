@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources;
 
 use App\Core\Entities\PaddockEntity;
+use App\Core\Services\PaddockBoundaryWarnings;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -25,6 +26,10 @@ class PaddockResource extends JsonResource
             'kind_label' => $p->kind->label(),
             'is_active' => $p->isActive,
             'notes' => $p->notes,
+            // Hectares of the drawn outline; area_ha (declared) is the one indicators use (MP4).
+            'measured_area_ha' => $p->measuredAreaHa,
+            // (measured - declared) / declared in %; null without an outline or without declared hectares.
+            'area_gap_pct' => $p->measuredAreaHa === null ? null : PaddockBoundaryWarnings::gapPct($p->measuredAreaHa, $p->areaHa),
         ];
     }
 }

@@ -32,17 +32,24 @@ class EloquentPaddockRepository implements IPaddockRepository
 
     public function findById(int $id, int $companyId): ?PaddockEntity
     {
-        $model = $this->paddocks($companyId)->find($id);
+        $model = $this->withMeasuredArea($companyId)->find($id);
+
+        return $model ? PaddockMapper::toEntity($model) : null;
+    }
+
+    public function findForUpdate(int $id, int $companyId): ?PaddockEntity
+    {
+        $model = $this->paddocks($companyId)->lockForUpdate()->find($id);
 
         return $model ? PaddockMapper::toEntity($model) : null;
     }
 
     public function findAll(int $companyId, bool $onlyActive = false): array
     {
-        return $this->paddocks($companyId)
-            ->when($onlyActive, fn (Builder $q) => $q->where('is_active', true))
-            ->orderByDesc('is_active')
-            ->orderBy('name')
+        return $this->withMeasuredArea($companyId)
+            ->when($onlyActive, fn (Builder $q) => $q->where('paddocks.is_active', true))
+            ->orderByDesc('paddocks.is_active')
+            ->orderBy('paddocks.name')
             ->get()
             ->map(fn (Paddock $model) => PaddockMapper::toEntity($model))
             ->all();
@@ -60,7 +67,8 @@ class EloquentPaddockRepository implements IPaddockRepository
         $model = $this->paddocks($paddock->companyId)->findOrFail($paddock->id);
         $model->update(PaddockMapper::toAttributes($paddock));
 
-        return PaddockMapper::toEntity($model);
+        // Read again so the answer carries the measured hectares of its outline.
+        return $this->findById((int) $model->id, $paddock->companyId) ?? PaddockMapper::toEntity($model);
     }
 
     public function nameTaken(int $companyId, string $name, ?int $exceptId = null): bool
@@ -347,7 +355,15 @@ class EloquentPaddockRepository implements IPaddockRepository
 
     private function paddocks(int $companyId): Builder
     {
-        return Paddock::withoutGlobalScopes()->where('company_id', $companyId);
+        return Paddock::withoutGlobalScopes()->where('paddocks.company_id', $companyId);
+    }
+
+    /** Paddocks plus the hectares of their current outline (DI1); never the polygon. */
+    private function withMeasuredArea(int $companyId): Builder
+    {
+        return $this->paddocks($companyId)
+            ->leftJoin('paddock_boundaries as current_boundary', 'current_boundary.current_paddock_id', '=', 'paddocks.id')
+            ->select('paddocks.*', 'current_boundary.area_ha as measured_area_ha');
     }
 
     private function stays(int $companyId): Builder

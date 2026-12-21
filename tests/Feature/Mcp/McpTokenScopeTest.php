@@ -27,6 +27,14 @@ class McpTokenScopeTest extends McpTestCase
         $this->callWith($this->mcpToken, 'GET', '/dashboard/herd-summary')->assertOk();
     }
 
+    public function test_never_reads_where_the_field_is(): void
+    {
+        $this->callWith($this->mcpToken, 'GET', '/paddocks/boundaries')
+            ->assertForbidden()
+            ->assertJsonPath('message', 'La ubicación del campo no se comparte con conexiones de IA.');
+        $this->callWith($this->mcpToken, 'GET', '/paddocks')->assertOk();
+    }
+
     public function test_cannot_write(): void
     {
         $before = DB::table('batches')->count();

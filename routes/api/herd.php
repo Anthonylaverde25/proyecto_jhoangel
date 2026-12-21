@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\LookupCaravansController;
 use App\Http\Controllers\Api\MalesAtRiskController;
 use App\Http\Controllers\Api\ObtainCact01OrderController;
 use App\Http\Controllers\Api\OperationalKpiController;
+use App\Http\Controllers\Api\PaddockBoundaryController;
 use App\Http\Controllers\Api\PaddockController;
 use App\Http\Controllers\Api\PassHeifersToGrowingController;
 use App\Http\Controllers\Api\PaternityController;
@@ -142,6 +143,8 @@ Route::middleware('permission:herd.batches.write')->group(function (): void {
 // ─── Potreros: dónde está cada lote (herd.batches) ───────────────────────────
 Route::middleware('permission:herd.batches.view')->group(function (): void {
     Route::get('/paddocks/occupancy', [PaddockController::class, 'occupancy']);
+    // Drawn outlines on the satellite map (MP1): archived paddocks included, shown in grey (MP9).
+    Route::get('/paddocks/boundaries', [PaddockBoundaryController::class, 'index']);
     Route::get('/paddocks/{id}/history', [PaddockController::class, 'paddockHistory'])->whereNumber('id');
     Route::get('/batches/{id}/paddock-history', [PaddockController::class, 'batchHistory'])->whereNumber('id');
 });
