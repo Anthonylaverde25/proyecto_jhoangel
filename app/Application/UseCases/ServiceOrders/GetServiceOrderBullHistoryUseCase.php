@@ -124,6 +124,14 @@ final class GetServiceOrderBullHistoryUseCase
             ];
         }
 
+        if ($stay['status'] === 'SOLD') {
+            return [
+                'kind' => 'RETIRED', 'date' => $stay['retired_at'], 'reason' => null,
+                'description' => 'Vendido: salió del servicio con la ' . lcfirst((string) ($stay['exit_notes'] ?? 'venta')),
+                'notes' => null, 'destination_batch' => null, 'replaced_by' => null,
+            ];
+        }
+
         $reason = $stay['exit_reason'] ?? $leftFor['reason'] ?? null;
         $label = $reason !== null ? (BullReplacementReason::tryFrom($reason)?->label() ?? $reason) : 'Motivo no registrado';
 

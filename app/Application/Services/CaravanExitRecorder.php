@@ -15,7 +15,6 @@ use App\Core\Exceptions\CaravanExitException;
 use App\Core\Exceptions\ExitOrderDomainException;
 use App\Core\Exceptions\InvalidWeighingException;
 use App\Core\Interfaces\IBatchRepository;
-use App\Core\Interfaces\ICaravanDeathRepository;
 use App\Core\Interfaces\ICaravanLineageRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Services\CaravanWeighingRecorder;
@@ -27,7 +26,8 @@ use App\Core\ValueObjects\WeighingReading;
  * What an animal leaving the company goes through, shared by executing an issued order and by
  * registering an exit that already happened (egreso plan v5, 05 §5). Every row is checked before
  * anything is written (E8); then each animal is taken out in the domain, weighed when it brought a
- * weight, and moved to the exit batch with a SALE movement. The caller holds the transaction.
+ * weight, and moved to the exit batch with a SALE movement; then the services it was in are settled
+ * (ExitServiceSettlement). The caller holds the transaction.
  */
 final class CaravanExitRecorder
 {
@@ -38,7 +38,7 @@ final class CaravanExitRecorder
         private readonly ICaravanRepository $caravanRepository,
         private readonly ICaravanLineageRepository $lineageRepository,
         private readonly IBatchRepository $batchRepository,
-        private readonly ICaravanDeathRepository $deathRepository,
+        private readonly ExitServiceSettlement $services,
         private readonly OpenOrderCommitmentChecker $commitments,
         private readonly ExitBatchResolver $exitBatches,
         private readonly CaravanBatchMover $mover,
@@ -48,7 +48,7 @@ final class CaravanExitRecorder
 
     /**
      * E2–E4 for animals joining a roll (issue or edit): alive, own, outside any terminal batch, not
-     * pending in another open order, and not a bull working a service.
+     * pending in another open order. A bull in a service may leave: the sale takes him out of it.
      *
      * @param list<int> $caravanIds
      * @return array<int, string> caravan id => label
@@ -60,13 +60,12 @@ final class CaravanExitRecorder
         $errors = [];
         $labels = [];
         $committed = $this->commitments->committed($caravanIds, $companyId);
-        $serviceBulls = $this->deathRepository->activeServiceBulls($caravanIds);
 
         foreach ($caravanIds as $index => $caravanId) {
             $caravan = $this->caravanRepository->findById($caravanId);
             $error = $caravan === null
                 ? 'El animal no existe.'
-                : $this->candidateError($caravan, $committed, $serviceBulls, $ownCode);
+                : $this->candidateError($caravan, $committed, $ownCode);
 
             if ($error !== null) {
                 $errors["{$field}.{$index}"][] = $error;
@@ -91,7 +90,7 @@ final class CaravanExitRecorder
      *
      * @throws ExitOrderDomainException
      */
-    public function record(ExitOrderEntity $order, array $lines, string $exitDate, ?int $exitBatchId, string $observation): array
+    public function record(ExitOrderEntity $order, array $lines, string $exitDate, ?int $exitBatchId, string $observation, ?int $userId): array
     {
         $companyId = $order->getCompanyId();
         $lineIds = array_map(fn (ExitLineDTO $line) => $line->caravanId, $lines);
@@ -100,7 +99,8 @@ final class CaravanExitRecorder
 
         $allIds = array_values(array_unique([...$lineIds, ...array_keys($calvesWithMother)]));
         $committed = $this->commitments->committed($allIds, $companyId);
-        $serviceBulls = $this->deathRepository->activeServiceBulls($allIds);
+        // A bull leaves a service by the sale itself (settle below), never before he joined it.
+        $bullDates = $this->services->dateErrors($allIds, $exitDate, $companyId);
 
         $errors = [];
         $caravans = [];
@@ -119,7 +119,8 @@ final class CaravanExitRecorder
                 continue;
             }
 
-            $error = $this->candidateError($caravan, $committed, $serviceBulls, $order->getCode())
+            $error = $this->candidateError($caravan, $committed, $order->getCode())
+                ?? ($bullDates[$line->caravanId] ?? null)
                 ?? $this->calfDecisionError($caravan, $line, $pairs, $lineIds)
                 ?? $this->amountsError($line);
 
@@ -134,7 +135,7 @@ final class CaravanExitRecorder
 
         foreach ($calvesWithMother as $calfId => $motherIndex) {
             $calf = $this->caravanRepository->findById($calfId);
-            $error = $calf === null ? 'La cría no existe.' : $this->candidateError($calf, $committed, $serviceBulls, $order->getCode());
+            $error = $calf === null ? 'La cría no existe.' : $this->candidateError($calf, $committed, $order->getCode());
 
             if ($error !== null) {
                 $errors["lines.{$motherIndex}.calf_decision"][] = "Cría al pie: {$error}";
@@ -182,7 +183,9 @@ final class CaravanExitRecorder
 
         $weightIds = $this->weigh($values, $exitDate, $order->getCode());
         $exitBatch = $this->exitBatches->resolve($exitBatchId);
+        $exposedOrders = $this->services->exposedOrders(array_keys($caravans));
         $movementIds = $this->mover->move($caravans, $exitBatch, new \DateTime($exitDate), 'SALE', $observation);
+        $this->services->settle(array_keys($caravans), $exposedOrders, $exitDate, $order->getCode(), $companyId, $userId);
 
         $exits = [];
         foreach ($caravans as $caravanId => $caravan) {
@@ -205,9 +208,8 @@ final class CaravanExitRecorder
      * Why this animal cannot leave by an exit order, or null.
      *
      * @param array<int, string> $committed
-     * @param array<int, string> $serviceBulls
      */
-    private function candidateError(CaravanEntity $caravan, array $committed, array $serviceBulls, ?string $ownCode): ?string
+    private function candidateError(CaravanEntity $caravan, array $committed, ?string $ownCode): ?string
     {
         $label = $caravan->label();
         $caravanId = (int) $caravan->getId();
@@ -227,10 +229,6 @@ final class CaravanExitRecorder
         $order = $committed[$caravanId] ?? null;
         if ($order !== null && $order !== $ownCode) {
             return "{$label} está en la orden {$order}: resolvelo primero en esa orden.";
-        }
-
-        if (isset($serviceBulls[$caravanId])) {
-            return "{$label} trabaja en el servicio {$serviceBulls[$caravanId]}: sale con «Reemplazar/retirar toro».";
         }
 
         return null;

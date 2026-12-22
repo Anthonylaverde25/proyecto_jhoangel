@@ -12,6 +12,7 @@ use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\IExitOrderRepository;
 use App\Core\Interfaces\IExitSaleReversalRepository;
 use App\Core\Interfaces\IPaddockRepository;
+use App\Core\Interfaces\IServiceOrderRepository;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -33,6 +34,7 @@ final class VoidExitSaleUseCase
         private readonly IBatchRepository $batches,
         private readonly IPaddockRepository $paddocks,
         private readonly CaravanBatchMover $mover,
+        private readonly IServiceOrderRepository $serviceOrders,
     ) {
     }
 
@@ -72,6 +74,15 @@ final class VoidExitSaleUseCase
                 $this->reversal->restoreExposure($exposure['id'], $exposure['until'], $exposure['reason']);
             }
             $this->reversal->clearExitWeight($plan->caravanIds);
+            foreach ($plan->bulls as $bull) {
+                $this->reversal->restoreBull($bull['row_id'], $bull['active']);
+            }
+            foreach ($plan->servedBatches as $rowId) {
+                $this->reversal->reopenServedBatch($rowId);
+            }
+            foreach ($plan->serviceNotes as $note) {
+                $this->serviceOrders->addHistoryNote($note['order_id'], $companyId, $userId, $note['note']);
+            }
 
             $observation = "Anulación de la venta {$order->getCode()}: {$reason}";
             foreach ($plan->returns as $return) {

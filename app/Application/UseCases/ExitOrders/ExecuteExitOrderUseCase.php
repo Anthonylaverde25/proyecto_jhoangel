@@ -43,7 +43,8 @@ final class ExecuteExitOrderUseCase
                 $lines,
                 $dto->exitDate,
                 $dto->exitBatchId,
-                ExitObservation::of($order)
+                ExitObservation::of($order),
+                $dto->userId
             );
             $order->recordExits($dto->exitDate, $exits);
             if (!$order->getStatus()->isOpen()) {

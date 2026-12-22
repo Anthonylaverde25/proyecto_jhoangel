@@ -37,6 +37,7 @@ use App\Core\Interfaces\IActivityMovementReader;
 use App\Core\Interfaces\IReplacementHeiferReader;
 use App\Core\Interfaces\IExitOrderRepository;
 use App\Core\Interfaces\IExitSaleReversalRepository;
+use App\Core\Interfaces\IServiceSaleRepository;
 use App\Core\Interfaces\IPartnerRepository;
 use App\Core\Interfaces\IServiceOrderIncidentRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
@@ -81,6 +82,7 @@ use App\Infrastructure\Persistence\EloquentActivityMovementReader;
 use App\Infrastructure\Persistence\EloquentReplacementHeiferReader;
 use App\Infrastructure\Persistence\EloquentExitOrderRepository;
 use App\Infrastructure\Persistence\EloquentExitSaleReversalRepository;
+use App\Infrastructure\Persistence\EloquentServiceSaleRepository;
 use App\Infrastructure\Persistence\EloquentPartnerRepository;
 use App\Infrastructure\Persistence\EloquentServiceOrderIncidentRepository;
 use App\Infrastructure\Persistence\EloquentServiceOrderRepository;
@@ -142,6 +144,7 @@ final class LivestockServiceProvider extends ServiceProvider
         IPartnerRepository::class => EloquentPartnerRepository::class,
         IExitOrderRepository::class => EloquentExitOrderRepository::class,
         IExitSaleReversalRepository::class => EloquentExitSaleReversalRepository::class,
+        IServiceSaleRepository::class => EloquentServiceSaleRepository::class,
         IExitedAnimalReader::class => EloquentExitedAnimalReader::class,
         IActivityMovementReader::class => EloquentActivityMovementReader::class,
         IReplacementHeiferReader::class => EloquentReplacementHeiferReader::class,

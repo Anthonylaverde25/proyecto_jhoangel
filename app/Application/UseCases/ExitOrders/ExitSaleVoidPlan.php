@@ -24,6 +24,9 @@ final readonly class ExitSaleVoidPlan
      * @param list<int> $caravanIds every animal going back
      * @param list<string> $dteNumbers DTEs loaded on the sale: they stay in force at SENASA
      * @param list<string> $effects what will happen, in the producer's words
+     * @param list<array{row_id: int, active: bool}> $bulls bulls the sale took out of a service or a plan
+     * @param list<int> $servedBatches served batches the sale stopped, serving again
+     * @param list<array{order_id: int, note: string}> $serviceNotes what the void tells each service order
      */
     public function __construct(
         public array $blockers,
@@ -36,6 +39,9 @@ final readonly class ExitSaleVoidPlan
         public array $caravanIds,
         public array $dteNumbers,
         public array $effects,
+        public array $bulls = [],
+        public array $servedBatches = [],
+        public array $serviceNotes = [],
     ) {
     }
 

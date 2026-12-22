@@ -92,6 +92,7 @@ final class ExitSaleVoidPlanner
         }
 
         $exposures = $this->exposures($exitDates, $labels, $effects);
+        [$bulls, $servedBatches, $serviceNotes] = $this->services($order->getCode(), $groups, $labels, $effects);
 
         $pregnancies = $this->reversal->pregnanciesClosedBySale($exitDates);
         if ($pregnancies !== []) {
@@ -127,7 +128,61 @@ final class ExitSaleVoidPlanner
             caravanIds: array_keys($exitDates),
             dteNumbers: array_map(fn (ExitOrderDteEntity $dte) => $dte->dteNumber, $order->getDtes()),
             effects: $effects,
+            bulls: $bulls,
+            servedBatches: $servedBatches,
+            serviceNotes: $serviceNotes,
         );
+    }
+
+    /**
+     * Bulls the sale took out of a service or a plan go back to it while it still runs or has not
+     * started; an order whose service ended with the sale is not reopened. Served batches the sale
+     * left without females serve again while their order runs.
+     *
+     * @param array<string, array{batch: BatchEntity, date: string, caravans: array<int, mixed>}> $groups
+     * @param array<int, string> $labels
+     * @param list<string> $effects
+     * @return array{0: list<array{row_id: int, active: bool}>, 1: list<int>, 2: list<array{order_id: int, note: string}>}
+     */
+    private function services(string $saleCode, array $groups, array $labels, array &$effects): array
+    {
+        $byOrder = [];
+        foreach ($this->reversal->bullsSoldBy(array_keys($labels), $saleCode) as $row) {
+            $byOrder[$row['order_id']][] = $row;
+        }
+
+        $bulls = [];
+        $notes = [];
+        foreach ($byOrder as $orderId => $rows) {
+            $status = ServiceOrderStatus::tryFrom($rows[0]['order_status']);
+            $code = $rows[0]['order_code'];
+            $who = $this->labelsOf(array_column($rows, 'caravan_id'), $labels);
+            $one = count($rows) === 1;
+            $active = in_array($status, [ServiceOrderStatus::APPROVED, ServiceOrderStatus::PLANNED, ServiceOrderStatus::DRAFT], true);
+            $effect = match (true) {
+                $status === ServiceOrderStatus::APPROVED => $who . ($one ? ' vuelve' : ' vuelven') . " a servir en {$code}.",
+                $active => $who . ($one ? ' vuelve' : ' vuelven') . " al plan de {$code}.",
+                default => "{$code} terminó su servicio con esta venta y no se reabre: {$who}" . ($one ? ' vuelve a su lote sin volver al servicio.' : ' vuelven a su lote sin volver al servicio.'),
+            };
+            $effects[] = $effect;
+            $notes[] = ['order_id' => $orderId, 'note' => "Venta {$saleCode} anulada: {$effect}"];
+            foreach ($rows as $row) {
+                $bulls[] = ['row_id' => $row['row_id'], 'active' => $active];
+            }
+        }
+
+        $batchDates = [];
+        foreach ($groups as $group) {
+            $batchDates[(int) $group['batch']->getId()] = $group['date'];
+        }
+        $served = [];
+        foreach ($this->reversal->batchesStoppedBySale($batchDates) as $row) {
+            if ($row['order_status'] === ServiceOrderStatus::APPROVED->value) {
+                $served[] = $row['id'];
+            }
+        }
+
+        return [$bulls, $served, $notes];
     }
 
     /**

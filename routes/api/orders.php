@@ -97,6 +97,8 @@ Route::controller(ExitOrderController::class)->group(function (): void {
         Route::post('/', 'store')->middleware('permission:commercial.sales.write');
         Route::post('/register', 'register')->middleware('permission:commercial.sales.write');
         Route::get('/calves-at-foot', 'calvesAtFoot')->middleware('permission:commercial.sales.view,herd.orders.view');
+        Route::get('/bulls-in-service', 'bullsInService')->middleware('permission:commercial.sales.view,herd.orders.view');
+        Route::get('/service-forecast', 'serviceForecast')->middleware('permission:commercial.sales.view,herd.orders.view');
         Route::get('/animals', 'exitedAnimals')->middleware('permission:commercial.sales.view');
         Route::get('/code/{code}', 'byCode')->middleware('permission:commercial.sales.view,herd.orders.view');
         Route::get('/{id}', 'show')->whereNumber('id')->middleware('permission:commercial.sales.view,herd.orders.view');

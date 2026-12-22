@@ -7,6 +7,7 @@ namespace App\Infrastructure\Persistence;
 use App\Core\Entities\LineageEntity;
 use App\Core\Enums\FemaleReproductiveVerdict;
 use App\Core\Enums\ServiceExposureExitReason;
+use App\Core\Enums\ServiceOrderMaleStatus;
 use App\Core\Interfaces\IExitSaleReversalRepository;
 use Illuminate\Support\Facades\DB;
 
@@ -190,5 +191,67 @@ final class EloquentExitSaleReversalRepository implements IExitSaleReversalRepos
         }
 
         DB::table('caravans')->whereIn('id', $caravanIds)->update(['exit_weight' => null, 'updated_at' => now()]);
+    }
+
+    public function bullsSoldBy(array $caravanIds, string $saleCode): array
+    {
+        if ($caravanIds === []) {
+            return [];
+        }
+
+        return DB::table('service_order_males as m')
+            ->join('service_orders as o', 'o.id', '=', 'm.service_order_id')
+            ->whereIn('m.male_caravan_id', $caravanIds)
+            ->where('m.status', ServiceOrderMaleStatus::SOLD->value)
+            ->where('m.exit_notes', "Venta {$saleCode}")
+            ->get(['m.id', 'm.male_caravan_id', 'o.id as order_id', 'o.code', 'o.status'])
+            ->map(static fn (object $row): array => [
+                'row_id' => (int) $row->id,
+                'caravan_id' => (int) $row->male_caravan_id,
+                'order_id' => (int) $row->order_id,
+                'order_code' => (string) $row->code,
+                'order_status' => (string) $row->status,
+            ])
+            ->values()
+            ->all();
+    }
+
+    public function restoreBull(int $rowId, bool $active): void
+    {
+        DB::table('service_order_males')->where('id', $rowId)->update($active
+            ? ['status' => ServiceOrderMaleStatus::ACTIVE->value, 'retired_at' => null, 'exit_notes' => null, 'updated_at' => now()]
+            : ['status' => ServiceOrderMaleStatus::COMPLETED->value, 'exit_notes' => null, 'updated_at' => now()]);
+    }
+
+    public function batchesStoppedBySale(array $batchDates): array
+    {
+        $found = [];
+        foreach ($batchDates as $batchId => $date) {
+            $rows = DB::table('service_order_batches as b')
+                ->join('service_orders as o', 'o.id', '=', 'b.service_order_id')
+                ->where('b.batch_id', $batchId)
+                ->where('b.exit_reason', ServiceExposureExitReason::SALE->value)
+                ->whereDate('b.served_until', $date)
+                ->get(['b.id', 'o.id as order_id', 'o.code', 'o.status']);
+            foreach ($rows as $row) {
+                $found[] = [
+                    'id' => (int) $row->id,
+                    'order_id' => (int) $row->order_id,
+                    'order_code' => (string) $row->code,
+                    'order_status' => (string) $row->status,
+                ];
+            }
+        }
+
+        return $found;
+    }
+
+    public function reopenServedBatch(int $rowId): void
+    {
+        DB::table('service_order_batches')->where('id', $rowId)->update([
+            'served_until' => null,
+            'exit_reason' => null,
+            'updated_at' => now(),
+        ]);
     }
 }

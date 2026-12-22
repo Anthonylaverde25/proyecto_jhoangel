@@ -11,6 +11,8 @@ enum ServiceOrderMaleStatus: string
     case RETIRED_SANITARY = 'RETIRED_SANITARY';
     case REPLACED = 'REPLACED';
     case COMPLETED = 'COMPLETED';
+    /** Left the order because he was sold: from a running service (his stay ends that day) or from a plan. */
+    case SOLD = 'SOLD';
 
     public function label(): string
     {
@@ -20,6 +22,7 @@ enum ServiceOrderMaleStatus: string
             self::RETIRED_SANITARY => 'Retirado por Rechazo Sanitario',
             self::REPLACED => 'Sustituido',
             self::COMPLETED => 'Servicio Concluido',
+            self::SOLD => 'Vendido',
         };
     }
 

@@ -69,7 +69,8 @@ final class RegisterExitUseCase
                 $dto->lines,
                 $dto->exitDate,
                 $dto->exitBatchId,
-                ExitObservation::of($order, $buyer->getName())
+                ExitObservation::of($order, $buyer->getName()),
+                $dto->userId
             );
             $order->recordExits($dto->exitDate, $exits);
             $order->recordCompletedBy($this->completionResolver->resolve(

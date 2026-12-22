@@ -69,4 +69,25 @@ interface IExitSaleReversalRepository
 
     /** @param list<int> $caravanIds */
     public function clearExitWeight(array $caravanIds): void;
+
+    /**
+     * Bulls the sale took out of a service or a plan ("Vendido", with the sale's code).
+     *
+     * @param list<int> $caravanIds
+     * @return list<array{row_id: int, caravan_id: int, order_id: int, order_code: string, order_status: string}>
+     */
+    public function bullsSoldBy(array $caravanIds, string $saleCode): array;
+
+    /** The bull back in his order: active again, or with his stay ended on the sale date. */
+    public function restoreBull(int $rowId, bool $active): void;
+
+    /**
+     * Served batches the sale left without females, stopped that day.
+     *
+     * @param array<int, string> $batchDates batch id => Y-m-d
+     * @return list<array{id: int, order_id: int, order_code: string, order_status: string}>
+     */
+    public function batchesStoppedBySale(array $batchDates): array;
+
+    public function reopenServedBatch(int $rowId): void;
 }

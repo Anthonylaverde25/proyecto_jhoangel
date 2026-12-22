@@ -226,6 +226,27 @@ final class ExitOrderController extends Controller
         return response()->json(($this->useCases->calvesAtFoot)($ids));
     }
 
+    /** The bulls working or planned in a service: a batch comes into a load without the ones away serving. */
+    public function bullsInService(): JsonResponse
+    {
+        return response()->json(($this->useCases->bullsInService)($this->activeCompanyId()));
+    }
+
+    /** What selling these animals does to their services, told before confirming. */
+    public function serviceForecast(Request $request): JsonResponse
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', explode(',', (string) $request->query('caravan_ids', ''))),
+            fn (int $id) => $id > 0
+        )));
+        $date = (string) $request->query('date', '');
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
+            $date = now()->toDateString();
+        }
+
+        return response()->json(['notices' => ($this->useCases->serviceForecast)($ids, $date, $this->activeCompanyId())]);
+    }
+
     /** The animals that already left, one row each, across orders: the base of sales analysis. */
     public function exitedAnimals(Request $request): JsonResponse
     {

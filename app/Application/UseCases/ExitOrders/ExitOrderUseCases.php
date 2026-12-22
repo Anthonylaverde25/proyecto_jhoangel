@@ -18,6 +18,8 @@ final class ExitOrderUseCases
         public readonly CancelExitOrderUseCase $cancel,
         public readonly PreviewExitSaleVoidUseCase $voidPreview,
         public readonly VoidExitSaleUseCase $voidSale,
+        public readonly ListBullsInServiceUseCase $bullsInService,
+        public readonly ForecastExitServiceUseCase $serviceForecast,
         public readonly AddExitOrderDteUseCase $addDte,
         public readonly RemoveExitOrderDteUseCase $removeDte,
         public readonly RegisterDeathOnExitLineUseCase $deathOnLine,
