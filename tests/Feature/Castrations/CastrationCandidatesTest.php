@@ -46,7 +46,15 @@ class CastrationCandidatesTest extends TestCase
         $companyContext->setCompanyId($this->company->id);
         $this->app->instance(\App\Core\Interfaces\ICompanyContext::class, $companyContext);
 
-        $this->batch = Batch::first();
+        // A batch of its own: the seeded ones already hold calves that are candidates too.
+        $seeded = Batch::first();
+        $this->batch = Batch::create([
+            'company_id' => $this->company->id,
+            'name' => 'Candidatos a castrar',
+            'activity_id' => $seeded->activity_id,
+            'batch_type_id' => $seeded->batch_type_id,
+            'is_active' => true,
+        ]);
 
         $categories = AnimalCategory::pluck('id', 'code');
         $this->terneroCatId = (int) $categories['TERNERO'];
