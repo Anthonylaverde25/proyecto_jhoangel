@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Persistence;
 
 use App\Core\Interfaces\IMortalityReader;
+use App\Infrastructure\Persistence\Support\BatchActivityAt;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -16,7 +17,7 @@ final class EloquentMortalityReader implements IMortalityReader
             ->join('caravans as c', 'c.id', '=', 'd.caravan_id')
             ->leftJoin('death_causes as dc', 'dc.id', '=', 'd.death_cause_id')
             ->leftJoin('batches as b', 'b.id', '=', 'd.from_batch_id')
-            ->leftJoin('activities as a', 'a.id', '=', 'b.activity_id')
+            ->leftJoin('activities as a', 'a.id', '=', DB::raw(BatchActivityAt::sql('b', 'd.death_date', createdAt: 'd.created_at')))
             ->leftJoin('animal_categories as ac', 'ac.id', '=', 'c.category_id')
             ->leftJoin('caravan_lineage as l', 'l.caravan_id', '=', 'c.id')
             ->where('d.company_id', $companyId)

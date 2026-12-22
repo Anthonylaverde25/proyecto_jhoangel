@@ -39,6 +39,12 @@ final readonly class PlaceBatch
     ) {
     }
 
+    /** @param list<PlaceAnimal> $animals */
+    public function withAnimals(array $animals): self
+    {
+        return new self(...['animals' => $animals] + get_object_vars($this));
+    }
+
     /** No animals yet, and of an activity that holds the females a service is for. */
     public function waitsForFemales(): bool
     {

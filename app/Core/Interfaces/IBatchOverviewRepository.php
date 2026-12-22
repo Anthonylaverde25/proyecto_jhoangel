@@ -40,9 +40,10 @@ interface IBatchOverviewRepository
     public function categoryWeightReadings(int $batchId): array;
 
     /**
-     * Females in the batch, and how many of them carry a current gestation.
+     * Females in the batch; the pregnant ones, the empty by their last tacto, and the rest of the
+     * ones that breed, without a diagnosis that still holds.
      *
-     * @return array{females: int, pregnant: int}
+     * @return array{females: int, pregnant: int, empty: int, undiagnosed: int}
      */
     public function pregnancyCounts(int $batchId): array;
 

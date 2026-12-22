@@ -30,7 +30,7 @@ class BatchOverviewApiTest extends EntryOrderTestCase
         $overview = $this->apiAs('GET', "/batches/{$batch->id}/overview")->assertOk()->json();
 
         $this->assertSame(['M' => 1, 'H' => 3], $overview['sex_composition']);
-        $this->assertSame(['females' => 3, 'pregnant' => 1, 'without_gestation' => 2, 'overdue' => 1], $overview['reproductive']);
+        $this->assertSame(['females' => 3, 'pregnant' => 1, 'empty' => 0, 'undiagnosed' => 2, 'overdue' => 1], $overview['reproductive']);
         $this->assertSame(2, $overview['category_composition'][0]['count']);
         $this->assertSame(0, $overview['category_composition'][0]['weighed_count']);
         $this->assertNull($overview['category_composition'][0]['average_weight']);

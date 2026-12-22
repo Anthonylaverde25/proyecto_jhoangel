@@ -21,7 +21,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use App\Http\Requests\Batches\CreateBatchRequest;
 use App\Http\Requests\Batches\StartBatchServiceRequest;
-use App\Http\Requests\Batches\ChangeBatchActivityRequest;
 use App\Http\Requests\Batches\ChangeBatchManagementRequest;
 use App\Http\Requests\AssignExternalCaravansToOwnBatchRequest;
 
@@ -160,17 +159,6 @@ class BatchController extends Controller
         }
 
         return response()->json((new BatchOverviewResource($overview))->resolve());
-    }
-
-    public function changeActivity(ChangeBatchActivityRequest $request, int $id): JsonResponse
-    {
-        $validated = $request->validated();
-
-        $weight = isset($validated['weight']) ? (float) $validated['weight'] : null;
-
-        $entity = ($this->batch->changeActivity)($id, (int) $validated['activity_id'], $weight);
-
-        return response()->json(new BatchResource($entity));
     }
 
     /**

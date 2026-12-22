@@ -184,6 +184,9 @@ final class AiWriteSubjects
         if ($transferCode !== null) {
             $parts[] = "traslado {$transferCode}";
         }
+        foreach ($result['breeding_steps'] as $step) {
+            $parts[] = rtrim($step['message'], '.');
+        }
 
         return [new AiWriteSubject(
             AiWriteSubject::SERVICE_ORDER,
@@ -409,6 +412,22 @@ final class AiWriteSubjects
                 'averages' => array_map(self::averageDetail(...), array_values($averages)),
             ],
         )];
+    }
+
+    /**
+     * A step to Cría dictated from the batch.
+     *
+     * @param array{recorded: bool, step: ?array<string, mixed>} $answer
+     * @return list<AiWriteSubject>
+     */
+    public static function breedingStep(array $answer): array
+    {
+        $step = $answer['step'];
+        if (!$answer['recorded'] || $step === null) {
+            return [];
+        }
+
+        return [new AiWriteSubject(AiWriteSubject::BATCH, (int) $step['batch_id'], (string) $step['batch_name'], (string) $step['message'], $step)];
     }
 
     /** @param CategoryAverageWeighing[] $averages */

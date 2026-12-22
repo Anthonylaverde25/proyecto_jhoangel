@@ -38,7 +38,9 @@ final readonly class AiClosingDictationDTO
         public array $pregnantTags = [],
         /** "El resto no se encontró": every pending vientre not named, without diagnosis for this reason. */
         public ?string $restNotDiagnosedReason = null,
-        public array $conceptionOrigins = []
+        public array $conceptionOrigins = [],
+        /** @var list<array<string, mixed>> how the pregnant ones become Cría, as said (BreedingStepDictation) */
+        public array $breedingSteps = []
     ) {
     }
 }

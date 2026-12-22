@@ -31,6 +31,8 @@ class CaravanGestation extends Model
         'notes',
         'service_order_id',
         'calving_overdue_reported_at',
+        'kept_for_sale_at',
+        'kept_for_sale_by_user_id',
     ];
 
     /**
@@ -50,6 +52,9 @@ class CaravanGestation extends Model
         'gestation_months' => 'float',
         'service_order_id' => 'integer',
         'calving_overdue_reported_at' => 'date',
+        // «No pasan: son para venta»: said of this pregnancy only.
+        'kept_for_sale_at' => 'datetime',
+        'kept_for_sale_by_user_id' => 'integer',
     ];
 
     /**

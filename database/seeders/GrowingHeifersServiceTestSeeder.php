@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Application\DTOs\RegisterGestationDiagnosisDTO;
 use App\Application\DTOs\ServiceOrders\CloseServiceOrderDTO;
 use App\Application\DTOs\ServiceOrders\IssueServiceOrdersDTO;
 use App\Application\DTOs\ServiceOrders\StartBatchServiceOrderDTO;
 use App\Application\UseCases\Batches\StartBatchServiceOrderUseCase;
+use App\Application\UseCases\Caravans\RegisterGestationDiagnosisUseCase;
 use App\Application\UseCases\Paddocks\MoveBatchWithPlaceReviewUseCase;
 use App\Application\UseCases\ServiceOrders\CloseServiceOrderWithBullWithdrawalUseCase;
 use App\Application\UseCases\ServiceOrders\IssueServiceOrdersUseCase;
@@ -34,6 +36,10 @@ use Illuminate\Support\Facades\DB;
  *  - Bajo and Loma: «Vaquillonas 4» was three days with the bulls of «Vacas 4» without planning it, and then
  *    had her own service in Loma, whose bull already left: its tacto is pending. Loaded with 5 months, the
  *    closing asks when they got pregnant.
+ *  - Monte, Bañado, Alto and Costa: «Vaquillonas 6» to «9» (Recría), each with its service over, its tacto
+ *    loaded and the order still to be closed, to pass the pregnant ones to Cría: 6 all pregnant replacement
+ *    heifers; 7 four pregnant and two empty; 8 six pregnant fattening heifers; 9 a general batch with four
+ *    pregnant ones and two novillitos, that cannot become Cría as a whole.
  *  - «Torada»: free fit bulls RH-T-07, 08 and 09.
  * The services are made with the same use cases as the screen. A batch that exists is never touched: to start
  * over, run GrowingHeifersServiceResetSeeder.
@@ -45,11 +51,11 @@ class GrowingHeifersServiceTestSeeder extends Seeder
     /** Days ago every batch entered its paddock. */
     private const SINCE = 200;
 
-    private const PADDOCKS = ['Norte', 'Sur', 'Este', 'Oeste', 'Bajo', 'Loma'];
+    private const PADDOCKS = ['Norte', 'Sur', 'Este', 'Oeste', 'Bajo', 'Loma', 'Monte', 'Bañado', 'Alto', 'Costa'];
 
     /** batch => [activity, type, paddock, tag prefix, [[how many, category, subcategory, weight], …]] */
     private const BATCHES = [
-        'Torada' => ['CRIA', 'OPERATIONAL', null, 'RH-T', [[9, 'TORO', null, 760]]],
+        'Torada' => ['CRIA', 'OPERATIONAL', null, 'RH-T', [[13, 'TORO', null, 760]]],
         'Vientres' => ['CRIA', 'OPERATIONAL', 'Norte', 'RH-V', [[8, 'VACA', 'RODEO_GENERAL', 440]]],
         'Vacas 2' => ['CRIA', 'OPERATIONAL', 'Norte', 'RH-W', [[5, 'VACA', 'RODEO_GENERAL', 430]]],
         'Vaquillonas 1' => ['RECRIA', 'GROWING_REPLACEMENT_FEMALES', 'Norte', 'RH-Q1', [[6, 'VAQUILLONA', 'REPOSICION', 330]]],
@@ -60,6 +66,18 @@ class GrowingHeifersServiceTestSeeder extends Seeder
         'Vaquillonas 5' => ['INVERNADA', 'OPERATIONAL', 'Oeste', 'RH-Q5', [[4, 'VAQUILLONA', null, 345], [1, 'VACA', 'RODEO_GENERAL', 450]]],
         'Vacas 4' => ['CRIA', 'OPERATIONAL', 'Bajo', 'RH-X', [[4, 'VACA', 'RODEO_GENERAL', 440]]],
         'Vaquillonas 4' => ['RECRIA', 'GROWING_REPLACEMENT_FEMALES', 'Loma', 'RH-Q4', [[5, 'VAQUILLONA', 'REPOSICION', 335]]],
+        'Vaquillonas 6' => ['RECRIA', 'GROWING_REPLACEMENT_FEMALES', 'Monte', 'RH-Q6', [[6, 'VAQUILLONA', 'REPOSICION', 340]]],
+        'Vaquillonas 7' => ['RECRIA', 'GROWING_REPLACEMENT_FEMALES', 'Bañado', 'RH-Q7', [[6, 'VAQUILLONA', 'REPOSICION', 338]]],
+        'Vaquillonas 8' => ['RECRIA', 'GROWING_HEIFERS', 'Alto', 'RH-Q8', [[6, 'VAQUILLONA', null, 345]]],
+        'Vaquillonas 9' => ['RECRIA', 'OPERATIONAL', 'Costa', 'RH-Q9', [[4, 'VAQUILLONA', 'REPOSICION', 336], [2, 'NOVILLITO', null, 260]]],
+    ];
+
+    /** The ones with the tacto loaded: batch => [its bull, pregnant, empty]. */
+    private const DIAGNOSED = [
+        'Vaquillonas 6' => ['RH-T-10', 6, 0],
+        'Vaquillonas 7' => ['RH-T-11', 4, 2],
+        'Vaquillonas 8' => ['RH-T-12', 6, 0],
+        'Vaquillonas 9' => ['RH-T-13', 4, 0],
     ];
 
     private int $companyId;
@@ -74,6 +92,7 @@ class GrowingHeifersServiceTestSeeder extends Seeder
         IssueServiceOrdersUseCase $issue,
         MoveBatchWithPlaceReviewUseCase $move,
         CloseServiceOrderWithBullWithdrawalUseCase $withdraw,
+        RegisterGestationDiagnosisUseCase $diagnose,
     ): void {
         $company = Company::query()->orderBy('id')->first();
         $userId = User::query()->orderBy('id')->value('id');
@@ -86,7 +105,7 @@ class GrowingHeifersServiceTestSeeder extends Seeder
         $this->userId = (int) $userId;
         app(ICompanyContext::class)->setCompanyId($this->companyId);
 
-        $created = DB::transaction(function () use ($start, $issue, $move, $withdraw): array {
+        $created = DB::transaction(function () use ($start, $issue, $move, $withdraw, $diagnose): array {
             foreach (self::PADDOCKS as $name) {
                 $this->paddocks[$name] = $this->paddock($name);
             }
@@ -110,6 +129,13 @@ class GrowingHeifersServiceTestSeeder extends Seeder
             }
             if ($this->allNew(['Torada', 'Vacas 4', 'Vaquillonas 4'], $new)) {
                 $this->twoServices($start, $move, $withdraw);
+            }
+            foreach (self::DIAGNOSED as $name => [$bull, $pregnant, $empty]) {
+                // Its own bull, added to a Torada that already existed: this one needs no starting over.
+                if (in_array($name, $new, true)) {
+                    $this->bullIfMissing($bull);
+                    $this->diagnosedService($start, $withdraw, $diagnose, $name, $bull, $pregnant, $empty);
+                }
             }
 
             return $new;
@@ -142,6 +168,41 @@ class GrowingHeifersServiceTestSeeder extends Seeder
         $withdraw(new CloseServiceOrderDTO($orderId, $this->companyId, $this->userId, $this->day(-30), $this->batches['Torada']));
     }
 
+    private function bullIfMissing(string $tag): void
+    {
+        if ($this->bulls([$tag]) === []) {
+            $this->animal($this->batches['Torada'], $tag, 'TORO', null, 760);
+            DB::table('batches')->where('id', $this->batches['Torada'])->increment('caravans_count');
+        }
+    }
+
+    /** A service over, with its tacto loaded and the order open: only its closing is left. */
+    private function diagnosedService(
+        StartBatchServiceOrderUseCase $start,
+        CloseServiceOrderWithBullWithdrawalUseCase $withdraw,
+        RegisterGestationDiagnosisUseCase $diagnose,
+        string $name,
+        string $bull,
+        int $pregnant,
+        int $empty,
+    ): void {
+        $orderId = $this->start($start, $name, [$bull], -130);
+        $withdraw(new CloseServiceOrderDTO($orderId, $this->companyId, $this->userId, $this->day(-75), $this->batches['Torada']));
+
+        $heifers = DB::table('caravans')->where('batch_id', $this->batches[$name])->where('sex', 'H')->orderBy('id')->limit($pregnant + $empty)->pluck('id');
+        foreach ($heifers as $i => $id) {
+            $isPregnant = $i < $pregnant;
+            $diagnose(new RegisterGestationDiagnosisDTO(
+                caravanId: (int) $id,
+                serviceOrderId: $orderId,
+                isPregnant: $isPregnant,
+                gestationMonths: $isPregnant ? 3.0 : null,
+                diagnosisDate: $this->day(-10),
+                userId: $this->userId,
+            ), $this->companyId);
+        }
+    }
+
     /** @param list<string> $bulls */
     private function start(StartBatchServiceOrderUseCase $start, string $batch, array $bulls, int $day): int
     {
@@ -155,6 +216,8 @@ class GrowingHeifersServiceTestSeeder extends Seeder
             plannedStartDate: $this->day($day),
             serviceType: count($bulls) === 1 ? 'single' : 'multi',
             place: ServicePlaceChoice::paddock($this->paddocks[$paddock]),
+            // Fattening heifers: what they are for is left for later, and asked at the closing.
+            placeDecisions: self::BATCHES[$batch][1] === 'GROWING_HEIFERS' ? [new PlaceDecision("heifers:{$this->batches[$batch]}", 'DECIDE_LATER')] : [],
         ))->getId();
     }
 
@@ -223,7 +286,7 @@ class GrowingHeifersServiceTestSeeder extends Seeder
             'category_id' => DB::table('animal_categories')->where('code', $category)->value('id'),
             'subcategory_id' => $subcategory !== null ? DB::table('animal_subcategories')->where('code', $subcategory)->value('id') : null,
             'breed_id' => DB::table('breeds')->orderBy('id')->value('id'),
-            'sex' => in_array($category, ['TORO', 'NOVILLO'], true) ? 'M' : 'H',
+            'sex' => in_array($category, ['TORO', 'NOVILLO', 'NOVILLITO'], true) ? 'M' : 'H',
             'teeth' => $heifer ? 2 : 6,
             'entry_weight' => $weight,
             'is_breeding_eligible' => true,

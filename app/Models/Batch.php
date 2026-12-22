@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Core\Enums\BreedingStepKind;
 use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceOrderStatus;
 use App\Models\Traits\BelongsToCompany;
@@ -301,6 +302,14 @@ class Batch extends Model
     public function paddockStays(): HasMany
     {
         return $this->hasMany(BatchPaddockStay::class)->orderByDesc('entered_on')->orderByDesc('id');
+    }
+
+    /** When the whole batch went from Recría to Cría (undone ones out), oldest first. */
+    public function wholeBatchSteps(): HasMany
+    {
+        return $this->hasMany(BreedingStep::class, 'source_batch_id')
+            ->where('kind', BreedingStepKind::WHOLE_BATCH->value)->whereNull('voided_at')
+            ->orderBy('stepped_on')->orderBy('id');
     }
 
     /**

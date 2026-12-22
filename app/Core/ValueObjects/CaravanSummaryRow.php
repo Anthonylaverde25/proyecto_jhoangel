@@ -8,9 +8,8 @@ namespace App\Core\ValueObjects;
  * One line of the light caravan list: what an inventory table shows, without the lineage and
  * gestation trees of the full entity.
  *
- * `gestationStatus` is PREGNANT when the female carries a current gestation, NONE when she does
- * not (empty or never diagnosed: the system cannot tell them apart), and null for a male or for a
- * category that does not breed (a calf).
+ * `gestationStatus` is a GestationStatus: PREGNANT with a current gestation, EMPTY by her last
+ * tacto, UNDIAGNOSED otherwise; null for a male or for a category that does not breed (a calf).
  *
  * `isReproductiveCategory` is the catalog's word on the category; null when it has none.
  */
@@ -64,6 +63,12 @@ final readonly class CaravanSummaryRow
          * @var array{code: string, label: string, milk_until: ?string}|null
          */
         public ?array $calfLoss = null,
+        /**
+         * The tacto that found her empty, when the status is EMPTY.
+         *
+         * @var array{date: string, order_id: int, order_code: string}|null
+         */
+        public ?array $emptyTacto = null,
     ) {
     }
 }

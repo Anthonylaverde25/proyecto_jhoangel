@@ -124,7 +124,7 @@ class TransferOrderMapper
             history: $history,
             createdAt: $model->created_at,
             sourceBatchName: $sourceBatch?->name,
-            sourceActivityName: $sourceBatch !== null && $sourceBatch->relationLoaded('activity') ? $sourceBatch->activity?->name : null,
+            sourceActivityName: $sourceBatch !== null && $sourceBatch->relationLoaded('activity') ? $model->sourceActivityName() : null,
             destinationActivityName: $model->relationLoaded('destinationActivity') ? $model->destinationActivity?->name : null,
             requestedByUserName: $model->relationLoaded('requestedByUser') ? $model->requestedByUser?->name : null,
             kind: TransferOrderKind::tryFrom((string) $model->kind) ?? TransferOrderKind::PLANNED,

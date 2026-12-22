@@ -6,16 +6,19 @@ namespace App\Infrastructure\Persistence;
 
 use App\Core\Enums\CategoryChangeSource;
 use App\Core\Enums\TransferOrderCategoryMode;
+use App\Core\Enums\TransferOrderStatus;
 use App\Core\Enums\WeighingTypeCode;
 use App\Core\Interfaces\IActivityMovementReader;
 use App\Core\Services\AnimalCategoryTextResolver;
 use App\Core\ValueObjects\ActivityMovementCriteria;
 use App\Core\ValueObjects\AnimalLabel;
+use App\Infrastructure\Persistence\Support\BatchActivityAt;
+use App\Infrastructure\Persistence\Support\StageChangeRows;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * One query over the batch-to-batch movements plus two lookups (category changes and weights) by
+ * One query over the batch-to-batch movements, one over the batches that became Cría as a whole, plus lookups (category changes and weights) by
  * id, so the cost does not grow with one query per row. Every join is pinned to the company.
  *
  * How the category of a row is known (`category_basis`):
@@ -42,7 +45,12 @@ class EloquentActivityMovementReader implements IActivityMovementReader
 
     public function movements(ActivityMovementCriteria $criteria): array
     {
-        $rows = $this->query($criteria)->get();
+        $rows = $criteria->kind === ActivityMovementCriteria::KIND_STAGE_CHANGE ? collect() : $this->query($criteria)->get();
+        if ($criteria->kind === null || $criteria->kind === ActivityMovementCriteria::KIND_STAGE_CHANGE) {
+            $stageChanges = StageChangeRows::for($criteria);
+            // Stable: within a day each kind keeps its own order.
+            $rows = $stageChanges->isEmpty() ? $rows : $rows->concat($stageChanges)->sortByDesc(fn (object $row) => substr((string) $row->movement_date, 0, 10))->values();
+        }
         if ($rows->isEmpty()) {
             return [];
         }
@@ -62,13 +70,16 @@ class EloquentActivityMovementReader implements IActivityMovementReader
     {
         $company = $criteria->companyId;
         $day = 'DATE(m.movement_date)';
+        // The activity each batch had that day, not today's.
+        $fromActivity = BatchActivityAt::sql('fb', 'm.movement_date', 'm.id');
+        $toActivity = BatchActivityAt::sql('tb', 'm.movement_date', 'm.id');
 
         return DB::table('caravan_movements as m')
             ->join('caravans as c', 'c.id', '=', 'm.caravan_id')
             ->join('batches as fb', fn ($join) => $join->on('fb.id', '=', 'm.from_batch_id')->where('fb.company_id', $company))
             ->join('batches as tb', fn ($join) => $join->on('tb.id', '=', 'm.to_batch_id')->where('tb.company_id', $company))
-            ->leftJoin('activities as fa', 'fa.id', '=', 'fb.activity_id')
-            ->leftJoin('activities as ta', 'ta.id', '=', 'tb.activity_id')
+            ->leftJoin('activities as fa', 'fa.id', '=', DB::raw($fromActivity))
+            ->leftJoin('activities as ta', 'ta.id', '=', DB::raw($toActivity))
             ->leftJoin('caravan_lineage as lin', 'lin.caravan_id', '=', 'c.id')
             ->leftJoin('caravans as mo', 'mo.id', '=', 'lin.mother_id')
             ->leftJoin('transfer_order_animals as tl', fn ($join) => $join->on('tl.caravan_movement_id', '=', 'm.id')->where('tl.company_id', $company))
@@ -78,10 +89,12 @@ class EloquentActivityMovementReader implements IActivityMovementReader
             ->where('m.company_id', $company)
             ->whereIn('m.type', [ActivityMovementCriteria::KIND_TRANSFER, ActivityMovementCriteria::KIND_WEANING])
             ->whereColumn('m.from_batch_id', '<>', 'm.to_batch_id')
+            // A transfer that was undone did not happen (the movement back is not a TRANSFER either).
+            ->where(fn (Builder $q) => $q->whereNull('tor.status')->orWhere('tor.status', '<>', TransferOrderStatus::CANCELLED->value))
             ->when($criteria->from !== null, fn (Builder $q) => $q->whereRaw("{$day} >= ?", [$criteria->from]))
             ->when($criteria->to !== null, fn (Builder $q) => $q->whereRaw("{$day} <= ?", [$criteria->to]))
-            ->when($criteria->fromActivityId !== null, fn (Builder $q) => $q->where('fb.activity_id', $criteria->fromActivityId))
-            ->when($criteria->toActivityId !== null, fn (Builder $q) => $q->where('tb.activity_id', $criteria->toActivityId))
+            ->when($criteria->fromActivityId !== null, fn (Builder $q) => $q->whereRaw("{$fromActivity} = ?", [$criteria->fromActivityId]))
+            ->when($criteria->toActivityId !== null, fn (Builder $q) => $q->whereRaw("{$toActivity} = ?", [$criteria->toActivityId]))
             ->when($criteria->batchId !== null, fn (Builder $q) => $q->where(
                 fn (Builder $side) => $side->where('m.from_batch_id', $criteria->batchId)->orWhere('m.to_batch_id', $criteria->batchId)
             ))
@@ -123,20 +136,9 @@ class EloquentActivityMovementReader implements IActivityMovementReader
                 ->orderByDesc('cc.id')
                 ->limit(1), 'linked_change_id')
             // The first change after the movement: the category it had until then is its "from".
-            ->selectSub(fn (Builder $sub) => $sub->from('caravan_category_changes as nc')
-                ->select('nc.id')
-                ->whereColumn('nc.caravan_id', 'm.caravan_id')
-                ->whereColumn('nc.company_id', 'm.company_id')
-                ->whereRaw("DATE(nc.occurred_on) > {$day}")
-                ->orderBy('nc.occurred_on')->orderBy('nc.id')
-                ->limit(1), 'next_change_id')
+            ->selectSub(StageChangeRows::nextChange('m.caravan_id', $day), 'next_change_id')
             // The weight of the day, or the last one known before it.
-            ->selectSub(fn (Builder $sub) => $sub->from('caravan_weights as w')
-                ->select('w.id')
-                ->whereColumn('w.caravan_id', 'm.caravan_id')
-                ->whereRaw("DATE(w.weighing_date) <= {$day}")
-                ->orderByDesc('w.weighing_date')->orderByDesc('w.id')
-                ->limit(1), 'weight_id');
+            ->selectSub(StageChangeRows::weightAt('m.caravan_id', $day), 'weight_id');
     }
 
     /**
@@ -217,6 +219,7 @@ class EloquentActivityMovementReader implements IActivityMovementReader
         $order = match (true) {
             $row->transfer_order_id !== null => ['type' => 'TRANSFER', 'id' => (int) $row->transfer_order_id, 'code' => $row->transfer_order_code],
             $row->weaning_order_id !== null => ['type' => 'WEANING', 'id' => (int) $row->weaning_order_id, 'code' => $row->weaning_order_code],
+            ($row->service_order_id ?? null) !== null => ['type' => 'SERVICE', 'id' => (int) $row->service_order_id, 'code' => $row->service_order_code],
             default => null,
         };
 

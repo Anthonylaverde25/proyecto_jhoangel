@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Core\Enums\BreedingStepKind;
 use App\Models\Company;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Seeder;
@@ -30,12 +31,19 @@ class GrowingHeifersServiceResetSeeder extends Seeder
         }
 
         $batchIds = $this->ids('batches', (int) $companyId);
+        // The new Cría batches the pregnant ones went to: part of the scenario whatever their name.
+        $steps = DB::table('breeding_steps')->whereIn('source_batch_id', $batchIds)->get(['id', 'kind', 'target_batch_id']);
+        $batchIds = array_values(array_unique([...$batchIds, ...$steps->where('kind', BreedingStepKind::NEW_BATCH->value)->pluck('target_batch_id')->all()]));
         $paddockIds = $this->ids('paddocks', (int) $companyId);
         $animalIds = DB::table('caravans')->where('company_id', $companyId)
             ->where(fn ($q) => $q->where('identification', 'like', 'RH-%')->orWhereIn('batch_id', $batchIds))->pluck('id')->all();
         $orderIds = DB::table('service_order_batches')->whereIn('batch_id', $batchIds)->distinct()->pluck('service_order_id')->all();
 
-        $foreign = DB::table('caravans')->whereIn('id', $animalIds)->where('identification', 'not like', 'RH-%')->exists()
+        // The calves of its females are the scenario's too, whatever the tag they got.
+        $calfIds = DB::table('caravan_lineage')->whereIn('mother_id', $animalIds)->pluck('caravan_id')->all();
+        $animalIds = array_values(array_unique([...$animalIds, ...$calfIds]));
+
+        $foreign = DB::table('caravans')->whereIn('id', $animalIds)->whereNotIn('id', $calfIds)->where('identification', 'not like', 'RH-%')->exists()
             || DB::table('service_order_batches')->whereIn('service_order_id', $orderIds)->whereNotIn('batch_id', $batchIds)->exists()
             || DB::table('batch_paddock_stays')->whereIn('paddock_id', $paddockIds)->whereNotIn('batch_id', $batchIds)->exists();
         if ($foreign) {
@@ -45,7 +53,16 @@ class GrowingHeifersServiceResetSeeder extends Seeder
         }
 
         try {
-            DB::transaction(function () use ($batchIds, $paddockIds, $animalIds, $orderIds): void {
+            DB::transaction(function () use ($batchIds, $paddockIds, $animalIds, $orderIds, $steps): void {
+                DB::table('breeding_step_animals')->whereIn('breeding_step_id', $steps->pluck('id'))->delete();
+                DB::table('breeding_steps')->whereIn('id', $steps->pluck('id'))->delete();
+                // A birth order goes when it only had animals of the scenario.
+                $births = DB::table('birth_order_animals')->whereIn('mother_caravan_id', $animalIds);
+                $birthOrderIds = (clone $births)->distinct()->pluck('birth_order_id');
+                $births->delete();
+                DB::table('birth_orders')->whereIn('id', $birthOrderIds)
+                    ->whereNotIn('id', DB::table('birth_order_animals')->select('birth_order_id'))->delete();
+                DB::table('caravan_lineage')->whereIn('caravan_id', $animalIds)->delete();
                 DB::table('caravan_gestations')->whereIn('service_order_id', $orderIds)->delete();
                 foreach (['service_order_female_diagnoses', 'service_order_incidents', 'service_order_locations', 'service_order_bull_replacements', 'service_order_females', 'service_order_males', 'service_order_batches'] as $table) {
                     DB::table($table)->whereIn('service_order_id', $orderIds)->delete();

@@ -63,7 +63,7 @@ class CaravansSummaryRecentSortTest extends VeterinaryTestCase
             ->pluck('gestation_status', 'identification')
             ->all();
 
-        $this->assertSame(['SUM-H1' => 'PREGNANT', 'SUM-H2' => 'NONE', 'SUM-M1' => null], $rows);
+        $this->assertSame(['SUM-H1' => 'PREGNANT', 'SUM-H2' => 'UNDIAGNOSED', 'SUM-M1' => null], $rows);
     }
 
     public function test_breeding_does_not_apply_to_a_calf(): void
@@ -81,7 +81,7 @@ class CaravansSummaryRecentSortTest extends VeterinaryTestCase
         $this->assertNull($rows['SUM-CALF']['gestation_status']);
         $this->assertFalse($rows['SUM-CALF']['is_reproductive_category']);
         $this->assertSame('ELIGIBLE', $rows['SUM-HEIFER']['reproductive_status']);
-        $this->assertSame('NONE', $rows['SUM-HEIFER']['gestation_status']);
+        $this->assertSame('UNDIAGNOSED', $rows['SUM-HEIFER']['gestation_status']);
         $this->assertSame('EXCLUDED', $rows['SUM-OUT']['reproductive_status']);
         $this->assertSame('ELIGIBLE', $rows['SUM-NOCAT']['reproductive_status']);
         $this->assertNull($rows['SUM-NOCAT']['is_reproductive_category']);

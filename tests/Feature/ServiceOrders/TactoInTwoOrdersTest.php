@@ -136,12 +136,14 @@ class TactoInTwoOrdersTest extends ServiceFieldTestCase
         $url = "/service-orders/{$this->second}/ai-close";
 
         $checked = $this->apiAs('POST', $url, $said + ['dry_run' => true])->assertOk();
-        $this->assertSame([false, ['CONCEPTION']], [$checked->json('data.ready'), $checked->json('data.missing')]);
+        $this->assertSame([false, ['CONCEPTION', 'BREEDING_STEP']], [$checked->json('data.ready'), $checked->json('data.missing')]);
         $this->assertSame([$this->ids[0]], array_column($checked->json('data.conception_questions.0.females'), 'caravan_id'));
         $this->apiAs('POST', $url, $said)->assertStatus(422)->assertSee('se pre\u00f1aron', false);
         $this->assertSame('BULLS_WITHDRAWN', $this->statusOf($this->second));
 
         $answered = $said + ['conception_origins' => [['female_caravan_id' => $this->ids[0], 'origin' => 'BEFORE']]];
+        $this->apiAs('POST', $url, $answered + ['dry_run' => true])->assertOk()->assertJsonPath('data.missing', ['BREEDING_STEP']);
+        $answered += ['breeding_steps' => [['batch_id' => $this->heifers->id, 'answer' => 'LATER']]];
         $this->assertTrue($this->apiAs('POST', $url, $answered + ['dry_run' => true])->assertOk()->json('data.ready'));
         $this->apiAs('POST', $url, $answered)->assertStatus(201)->assertJsonPath('data.closed', true)->assertJsonPath('data.after.in_other_order', 1);
         $this->assertSame(1, $this->apiAs('GET', "/service-orders/{$this->second}/diagnosis")->assertOk()->json('by_batch.0.in_other_order'));
@@ -164,6 +166,8 @@ class TactoInTwoOrdersTest extends ServiceFieldTestCase
             'closing_date' => $this->day(0),
             'diagnoses' => array_map(fn (array $v): array => ['caravan_id' => $this->ids[$v[0]], 'is_pregnant' => $v[1] !== null] + ($v[1] ? ['gestation_months' => $v[1]] : []), $verdicts),
             'conception_origins' => array_map(fn (int $i, string $origin): array => ['female_caravan_id' => $this->ids[$i], 'origin' => $origin], array_keys($origins), $origins),
+            // Asked because the heifers are in Recría; what it does is in CloseWithBreedingStepTest.
+            'breeding_steps' => [['batch_id' => $this->heifers->id, 'answer' => 'LATER']],
         ];
     }
 

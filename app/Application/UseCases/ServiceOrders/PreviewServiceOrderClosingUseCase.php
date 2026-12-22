@@ -7,6 +7,7 @@ namespace App\Application\UseCases\ServiceOrders;
 use App\Application\Services\AiServiceOrderClosingPolicy;
 use App\Core\Enums\FemaleReproductiveVerdict;
 use App\Core\Enums\ServiceClosureBullAction;
+use App\Application\Services\BreedingStepReview;
 use App\Application\Services\ConceptionOriginReview;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IServiceOrderRepository;
@@ -21,7 +22,8 @@ final class PreviewServiceOrderClosingUseCase
     public function __construct(
         private readonly IServiceOrderRepository $serviceOrderRepository,
         private readonly AiServiceOrderClosingPolicy $policy,
-        private readonly ConceptionOriginReview $conceptionOrigins
+        private readonly ConceptionOriginReview $conceptionOrigins,
+        private readonly BreedingStepReview $breedingSteps
     ) {
     }
 
@@ -76,6 +78,8 @@ final class PreviewServiceOrderClosingUseCase
             'blocker' => $this->policy->blocker($order, $summary->pendingCount()),
             // Pregnant ones that were with other bulls before: when it happened is the user's word.
             'conception_questions' => $this->conceptionOrigins->questions($order, $loading, $closingDate),
+            // Pregnant ones in Recría batches: how they become Cría is the user's word.
+            'breeding_questions' => $this->breedingSteps->questionsForClosing($order, $loading),
             'needs_bull_decision' => $needsBullDecision,
             'bulls_in_batch' => $bulls,
             'bull_actions' => $needsBullDecision ? array_map(static fn (ServiceClosureBullAction $a): string => $a->value, ServiceClosureBullAction::cases()) : [],

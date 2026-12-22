@@ -13,8 +13,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
- * GET /activities/movements: the animals moved between batches (transfers and weanings), one flat
- * row each, for the assistant and the MCP. Read-only; unknown or malformed filters are ignored.
+ * GET /activities/movements: the animals moved between batches (transfers and weanings) or whose
+ * whole batch became Cría (stage change), one flat row each, for the assistant and the MCP. Read-only; unknown or malformed filters are ignored.
  */
 final class ListActivityMovementsController extends Controller
 {
@@ -44,7 +44,7 @@ final class ListActivityMovementsController extends Controller
             categoryId: $number('category_id'),
             sex: $sex !== null && AnimalSex::tryFrom(strtoupper($sex)) !== null ? strtoupper($sex) : null,
             orderCode: $text('order_code') !== null ? strtoupper($text('order_code')) : null,
-            kind: in_array($kind, [ActivityMovementCriteria::KIND_TRANSFER, ActivityMovementCriteria::KIND_WEANING], true) ? $kind : null,
+            kind: in_array($kind, [ActivityMovementCriteria::KIND_TRANSFER, ActivityMovementCriteria::KIND_WEANING, ActivityMovementCriteria::KIND_STAGE_CHANGE], true) ? $kind : null,
             caravanId: $number('caravan_id'),
             changesActivity: is_string($changesActivity) && in_array($changesActivity, ['1', 'true', '0', 'false'], true)
                 ? in_array($changesActivity, ['1', 'true'], true)

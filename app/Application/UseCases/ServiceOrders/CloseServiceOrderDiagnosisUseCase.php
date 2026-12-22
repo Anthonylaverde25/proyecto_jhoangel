@@ -8,10 +8,12 @@ use App\Application\DTOs\ServiceOrders\CloseServiceOrderDiagnosisDTO;
 use App\Application\DTOs\ServiceOrders\MarkFemalesNotDiagnosedDTO;
 use App\Application\DTOs\ServiceOrders\StartBatchServiceOrderDTO;
 use App\Application\DTOs\TransferOrders\EmitTransferOrderDTO;
+use App\Application\Services\BreedingStepReview;
 use App\Application\Services\CaravanBatchRelocation;
 use App\Application\Services\ConceptionOriginReview;
 use App\Application\Services\OrderCompletionResolver;
 use App\Application\Services\ServiceBullWithdrawal;
+use App\Application\UseCases\Batches\PassToBreedingUseCase;
 use App\Application\UseCases\Batches\StartBatchServiceOrderUseCase;
 use App\Application\UseCases\Caravans\RegisterGestationDiagnosisUseCase;
 use App\Application\UseCases\TransferOrders\CreateTransferOrderUseCase;
@@ -22,6 +24,7 @@ use App\Core\Enums\ServiceClosureBullAction;
 use App\Core\Enums\ServiceClosureRemainingFemalesAction;
 use App\Core\Enums\ServiceEntryKind;
 use App\Core\Enums\ServiceOrderStatus;
+use App\Core\Exceptions\BreedingStepException;
 use App\Core\Exceptions\ConceptionOriginException;
 use App\Core\Exceptions\DomainException;
 use App\Core\Exceptions\ServiceOrderDomainException;
@@ -46,6 +49,8 @@ use Illuminate\Support\Facades\DB;
  *    that would stay with them either leave the batch now or go on in a continuation order:
  *    otherwise they would be exposed with no order recording it.
  * 4. The order is closed (SUCCESS) and its pregnancy rate fixed.
+ * 5. The pregnant females of each Recría batch become Cría as the user answered (PassToBreeding),
+ *    after the close so neither the days of service nor the rate change.
  */
 final class CloseServiceOrderDiagnosisUseCase
 {
@@ -61,12 +66,14 @@ final class CloseServiceOrderDiagnosisUseCase
         private readonly IServiceOrderInseminationRepository $inseminations,
         private readonly OrderCompletionResolver $completionResolver,
         private readonly IServiceOrderPlaceRepository $places,
-        private readonly ConceptionOriginReview $conceptionOrigins
+        private readonly ConceptionOriginReview $conceptionOrigins,
+        private readonly BreedingStepReview $breedingReview,
+        private readonly PassToBreedingUseCase $passToBreeding
     ) {
     }
 
     /**
-     * @return array{order: ServiceOrderEntity, continuation_order: ?ServiceOrderEntity, transfer_order: ?TransferOrderEntity, moved_female_ids: int[], conception_warnings: list<string>}
+     * @return array{order: ServiceOrderEntity, continuation_order: ?ServiceOrderEntity, transfer_order: ?TransferOrderEntity, moved_female_ids: int[], conception_warnings: list<string>, breeding_steps: list<array<string, mixed>>}
      *
      * @throws ServiceOrderDomainException
      */
@@ -88,7 +95,7 @@ final class CloseServiceOrderDiagnosisUseCase
 
         try {
             return DB::transaction(fn (): array => $this->close($dto, $order, $closingDate));
-        } catch (ServiceOrderDomainException|ConceptionOriginException $e) {
+        } catch (ServiceOrderDomainException|ConceptionOriginException|BreedingStepException $e) {
             throw $e;
         } catch (DomainException $e) {
             // Errors of the diagnosis, the continuation or the transfer order, shown as they are.
@@ -97,7 +104,7 @@ final class CloseServiceOrderDiagnosisUseCase
     }
 
     /**
-     * @return array{order: ServiceOrderEntity, continuation_order: ?ServiceOrderEntity, transfer_order: ?TransferOrderEntity, moved_female_ids: int[], conception_warnings: list<string>}
+     * @return array{order: ServiceOrderEntity, continuation_order: ?ServiceOrderEntity, transfer_order: ?TransferOrderEntity, moved_female_ids: int[], conception_warnings: list<string>, breeding_steps: list<array<string, mixed>>}
      *
      * @throws DomainException
      */
@@ -220,13 +227,52 @@ final class CloseServiceOrderDiagnosisUseCase
         $continuation = $inherited !== null ? $this->startContinuation($dto, $closed, $activeBullIds, $continueWith, $closingDate, $inherited) : null;
         $transfer = $scheduleBulls ? $this->scheduleBullTransfer($dto, $closed, $activeBullIds) : null;
 
+        // 5. The pregnant ones of the Recría batches.
+        $breedingSteps = $this->passToBreeding($dto, $closed, $closingDate);
+
         return [
             'order' => $closed,
             'continuation_order' => $continuation,
             'transfer_order' => $transfer,
             'moved_female_ids' => array_values(array_unique($movedFemaleIds)),
             'conception_warnings' => $conceptionWarnings,
+            'breeding_steps' => $breedingSteps,
         ];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     *
+     * @throws DomainException
+     */
+    private function passToBreeding(CloseServiceOrderDiagnosisDTO $dto, ServiceOrderEntity $order, string $closingDate): array
+    {
+        $batchIds = $this->breedingReview->batchIdsForClosing($order);
+        $missing = [];
+        foreach ($batchIds as $batchId) {
+            if (($dto->breedingSteps[$batchId] ?? null)?->answer === null) {
+                $name = $this->batchRepository->findById($batchId)?->getName() ?? 'este lote';
+                $missing["breeding_steps.{$batchId}.answer"] = ["Decí cómo pasan a Cría las preñadas de {$name}."];
+            }
+        }
+        if ($missing !== []) {
+            throw BreedingStepException::many($missing);
+        }
+
+        $results = [];
+        foreach ($batchIds as $batchId) {
+            $results[] = $result = ($this->passToBreeding)(
+                $dto->breedingSteps[$batchId],
+                $this->breedingReview->batchForClosing($order, $batchId),
+                $closingDate,
+                $dto->companyId,
+                $dto->userId,
+                (int) $order->getId()
+            );
+            $this->serviceOrderRepository->addHistoryNote((int) $order->getId(), $dto->companyId, $dto->userId, $result['message']);
+        }
+
+        return $results;
     }
 
     /**

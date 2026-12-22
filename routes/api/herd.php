@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\AnimalsOutOfBatchTypeController;
 use App\Http\Controllers\Api\BatchController;
+use App\Http\Controllers\Api\BreedingStepController;
 use App\Http\Controllers\Api\CaravanCategoryChangeController;
 use App\Http\Controllers\Api\CaravanController;
 use App\Http\Controllers\Api\CastrationController;
@@ -118,25 +119,28 @@ Route::post('/caravans/dehornings/{id}/void', [DehorningController::class, 'void
     ->middleware('permission:herd.animals.void');
 
 // ─── Lotes (herd.batches) ────────────────────────────────────────────────────
-// `reserve`, `out-of-type` and `males-at-risk` must be declared before the resource's `{batch}`.
+// `reserve`, `out-of-type`, `males-at-risk` and `breeding-pending` must be declared before the resource's `{batch}`.
 Route::get('/batches/reserve', [BatchController::class, 'reserve'])->middleware('permission:herd.batches.write');
 // The animals whose batch type no longer receives them: a pending, resolved by moving them.
 Route::get('/batches/out-of-type', AnimalsOutOfBatchTypeController::class)->middleware('permission:herd.batches.view');
 // The males not castrated that live with females: castrate, separate or leave, the rancher decides.
 Route::get('/batches/males-at-risk', MalesAtRiskController::class)->middleware('permission:herd.batches.view');
+// Recría batches with pregnant or calved females: they pass to Cría, stay for sale or wait.
+Route::get('/batches/breeding-pending', [BreedingStepController::class, 'pending'])->middleware('permission:herd.batches.view');
 Route::get('/batches', [BatchController::class, 'index']);
 Route::post('/batches', [BatchController::class, 'store'])->middleware('permission:herd.batches.write');
 Route::get('/batches/{batch}', [BatchController::class, 'show'])->middleware('permission:herd.batches.view');
 
 Route::middleware('permission:herd.batches.view')->group(function (): void {
     Route::get('/batches/{id}/overview', [BatchController::class, 'overview'])->whereNumber('id');
+    // «¿Cómo pasan a Cría?», asked from the batch.
+    Route::get('/batches/{id}/breeding-step', [BreedingStepController::class, 'show'])->whereNumber('id');
     Route::get('/batches/{id}/weights', [BatchController::class, 'getWeightHistory']);
     Route::get('/batches/{id}/weights/by-category', [BatchController::class, 'getCategoryWeightSeries'])->whereNumber('id');
 });
 
 Route::middleware('permission:herd.batches.write')->group(function (): void {
     Route::post('/batches/assign-to-own', [BatchController::class, 'assignExternalToOwn']);
-    Route::patch('/batches/{id}/activity', [BatchController::class, 'changeActivity']);
     Route::patch('/batches/{id}/management', [BatchController::class, 'changeManagement']);
 });
 
@@ -194,6 +198,16 @@ Route::middleware('permission:herd.weighings.write,herd.orders.execute')->group(
 Route::post('/caravans/bulk-transfer', [CaravanController::class, 'bulkTransfer'])->middleware('permission:herd.transfers.write');
 // «Pasar a Recría»: heifers of a fattening batch that are going to a service.
 Route::post('/batches/{id}/pass-to-growing', PassHeifersToGrowingController::class)->whereNumber('id')->middleware('permission:herd.transfers.write');
+// «Pasar a Cría»: the pregnant females of a Recría batch, outside the closing of their tacto.
+Route::post('/batches/{id}/breeding-step', [BreedingStepController::class, 'store'])->whereNumber('id')->middleware('permission:herd.transfers.write');
+// The same step from an AI client (see RestrictMcpTokenScope): `dry_run` is the review step.
+Route::post('/batches/{id}/ai-breeding-step', [BreedingStepController::class, 'storeByAi'])->whereNumber('id')->middleware('permission:herd.transfers.write');
+// «Deshacer paso a Cría»: only on screen, never from an AI client.
+Route::middleware('permission:herd.transfers.void')->group(function (): void {
+    Route::get('/breeding-steps', [BreedingStepController::class, 'index']);
+    Route::get('/breeding-steps/{id}/void-preview', [BreedingStepController::class, 'voidPreview'])->whereNumber('id');
+    Route::post('/breeding-steps/{id}/void', [BreedingStepController::class, 'void'])->whereNumber('id');
+});
 
 // Animals moved between batches and activities, one flat row each (assistant and MCP reads).
 Route::get('/activities/movements', ListActivityMovementsController::class)->middleware('permission:herd.transfers.view');

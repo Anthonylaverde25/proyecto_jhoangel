@@ -177,6 +177,7 @@ class ServiceOrderAiController extends Controller
                 in_array('BULLS', $answer['missing'] ?? [], true) ? ['Los toros siguen en el lote: falta decidir qué pasa con ellos.'] : [],
                 in_array('BULL_DESTINATION', $answer['missing'] ?? [], true) ? ['Falta el lote al que van los toros.'] : [],
                 in_array('CONCEPTION', $answer['missing'] ?? [], true) ? ['Falta que digas cuándo se preñaron las que estuvieron antes con otros toros.'] : [],
+                ...array_map(static fn (array $q): array => array_values($q['missing'] ?? []), $answer['breeding_questions'] ?? []),
             );
 
             return response()->json(['message' => 'No se cerró la orden: ' . implode(' ', $reasons), 'data' => $answer], 422);

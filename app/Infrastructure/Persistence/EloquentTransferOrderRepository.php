@@ -17,6 +17,7 @@ class EloquentTransferOrderRepository implements ITransferOrderRepository
 {
     private const DETAIL_RELATIONS = [
         'sourceBatch.activity',
+        'sourceBatch.wholeBatchSteps.fromActivity',
         'destinationActivity',
         'requestedByUser',
         'assignee',
@@ -121,6 +122,7 @@ class EloquentTransferOrderRepository implements ITransferOrderRepository
         // The roll is loaded without the caravans: the list needs how many moved, not who.
         return TransferOrder::with([
             'sourceBatch.activity',
+            'sourceBatch.wholeBatchSteps.fromActivity',
             'destinationActivity',
             'requestedByUser',
             'assignee',

@@ -44,6 +44,9 @@ interface IBatchRepository
     /** Only the system changes it, when what the batch holds is something else; nobody does it by hand. */
     public function changeType(int $batchId, int $batchTypeId): void;
 
+    /** Only a recorded step to Cría, or undoing it, changes the activity of a batch (BreedingStepEntity). */
+    public function changeActivity(int $batchId, int $activityId, ?int $batchTypeId): void;
+
     /**
      * Records a point in the weight series of a batch.
      *

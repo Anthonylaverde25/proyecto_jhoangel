@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Core\ValueObjects;
 
+use App\Core\Enums\GestationStatus;
+
 /**
  * What a page of the light caravan list asks for.
  *
@@ -32,6 +34,8 @@ final readonly class CaravanSummaryCriteria
         int $page = 1,
         int $perPage = 25,
         public ?int $categoryId = null,
+        /** Only the females in this state: pregnant, empty by their last tacto, or without diagnosis. */
+        public ?GestationStatus $gestation = null,
     ) {
         $sex = $sex !== null ? strtoupper($sex) : null;
         $this->sex = in_array($sex, ['M', 'H'], true) ? $sex : null;

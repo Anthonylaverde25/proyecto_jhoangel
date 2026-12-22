@@ -9,6 +9,7 @@ use App\Core\Enums\NotDiagnosedReason;
 use App\Core\Enums\ServiceClosureBullAction;
 use App\Core\Enums\ServiceClosureRemainingFemalesAction;
 use App\Core\Enums\ConceptionOrigin;
+use App\Http\Requests\Concerns\ValidatesBreedingStep;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -18,6 +19,8 @@ use Illuminate\Validation\Rule;
  */
 class CloseServiceOrderByAiRequest extends FormRequest
 {
+    use ValidatesBreedingStep;
+
     public function authorize(): bool
     {
         return true;
@@ -44,6 +47,10 @@ class CloseServiceOrderByAiRequest extends FormRequest
             'conception_origins' => 'nullable|array|max:400',
             'conception_origins.*.female_caravan_id' => 'required|integer|distinct',
             'conception_origins.*.origin' => ['required', Rule::enum(ConceptionOrigin::class)],
+            // How the pregnant ones of each Recría batch become Cría.
+            'breeding_steps' => 'nullable|array|max:20',
+            'breeding_steps.*.batch_id' => 'required|integer|distinct',
+            ...$this->dictatedBreedingStepRules('breeding_steps.*.'),
             'empties_target_batch_id' => 'nullable|integer',
             'bull_action' => ['nullable', Rule::enum(ServiceClosureBullAction::class)],
             'bull_destination_batch_id' => 'nullable|integer',
@@ -99,7 +106,11 @@ class CloseServiceOrderByAiRequest extends FormRequest
             conceptionOrigins: array_map(
                 static fn (string $origin): ConceptionOrigin => ConceptionOrigin::from($origin),
                 array_column((array) ($this->validated('conception_origins') ?? []), 'origin', 'female_caravan_id')
-            )
+            ),
+            breedingSteps: array_values(array_map(
+                fn (array $row): array => $this->dictatedBreedingStep($row, (int) $row['batch_id']),
+                (array) ($this->validated('breeding_steps') ?? [])
+            ))
         );
     }
 }

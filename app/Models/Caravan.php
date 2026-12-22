@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Models\Traits\BelongsToCompany;
+use App\Infrastructure\Persistence\Support\LastEmptyTacto;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use App\Core\Enums\AnimalSex;
+use App\Core\Enums\GestationStatus;
 use App\Core\Enums\ServiceOrderMaleStatus;
 use App\Core\Enums\ServiceOrderStatus;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -304,6 +306,25 @@ class Caravan extends Model
     public function entryOrderAnimal(): HasOne
     {
         return $this->hasOne(EntryOrderAnimal::class);
+    }
+
+    /** Pregnant, empty by her last tacto, or neither; a category that does not breed is none of the last two. */
+    public function scopeGestationStatus(Builder $query, GestationStatus $status): Builder
+    {
+        $query->where('caravans.sex', AnimalSex::FEMALE->value);
+        if ($status === GestationStatus::PREGNANT) {
+            return $query->whereHas('gestations', fn (Builder $q) => $q->where('is_current', true));
+        }
+
+        $empty = LastEmptyTacto::query()->selectRaw('1')->whereColumn('f.female_caravan_id', 'caravans.id');
+
+        return $query->whereDoesntHave('gestations', fn (Builder $q) => $q->where('is_current', true))
+            ->whereDoesntHave('categoryRelation', fn (Builder $q) => $q->where('is_reproductive', false))
+            ->when(
+                $status === GestationStatus::EMPTY,
+                fn (Builder $q) => $q->whereExists($empty),
+                fn (Builder $q) => $q->whereNotExists($empty)
+            );
     }
 
     /**

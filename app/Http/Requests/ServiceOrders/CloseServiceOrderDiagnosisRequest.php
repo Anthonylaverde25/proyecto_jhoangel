@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\ServiceOrders;
 
+use App\Application\DTOs\Batches\PassToBreedingDTO;
 use App\Application\DTOs\RegisterGestationDiagnosisDTO;
 use App\Application\DTOs\ServiceOrders\CloseServiceOrderDiagnosisDTO;
 use App\Application\DTOs\ServiceOrders\MarkFemalesNotDiagnosedDTO;
@@ -12,12 +13,15 @@ use App\Core\Enums\NotDiagnosedReason;
 use App\Core\Enums\NotInseminatedReason;
 use App\Core\Enums\ServiceClosureBullAction;
 use App\Core\Enums\ServiceClosureRemainingFemalesAction;
+use App\Http\Requests\Concerns\ValidatesBreedingStep;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class CloseServiceOrderDiagnosisRequest extends FormRequest
 {
+    use ValidatesBreedingStep;
+
     public function authorize(): bool
     {
         return true;
@@ -56,6 +60,11 @@ class CloseServiceOrderDiagnosisRequest extends FormRequest
             'empties_targets'                       => 'nullable|array',
             'empties_targets.*.batch_id'            => 'required|integer|distinct',
             'empties_targets.*.target_batch_id'     => 'required|integer|exists:batches,id',
+
+            // How the pregnant ones of each Recría batch become Cría.
+            'breeding_steps'                        => 'nullable|array',
+            'breeding_steps.*.batch_id'             => 'required|integer|distinct',
+            ...$this->breedingStepRules('breeding_steps.*.'),
 
             'bull_action'                           => ['nullable', Rule::enum(ServiceClosureBullAction::class)],
             'bull_destination_batch_id'             => 'nullable|integer|exists:batches,id',
@@ -119,6 +128,11 @@ class CloseServiceOrderDiagnosisRequest extends FormRequest
             $conceptionOrigins[(int) $answer['female_caravan_id']] = ConceptionOrigin::from((string) $answer['origin']);
         }
 
+        $breedingSteps = [];
+        foreach ((array) ($validated['breeding_steps'] ?? []) as $row) {
+            $breedingSteps[(int) $row['batch_id']] = PassToBreedingDTO::fromArray($row);
+        }
+
         return new CloseServiceOrderDiagnosisDTO(
             conceptionOrigins: $conceptionOrigins,
             serviceOrderId: $serviceOrderId,
@@ -140,7 +154,8 @@ class CloseServiceOrderDiagnosisRequest extends FormRequest
             observations: $validated['observations'] ?? null,
             notInseminatedReasons: self::notInseminatedReasons((array) ($validated['not_inseminated_reasons'] ?? [])),
             completedByEmployeeId: isset($validated['completed_by_employee_id']) ? (int) $validated['completed_by_employee_id'] : null,
-            emptiesTargets: $emptiesTargets
+            emptiesTargets: $emptiesTargets,
+            breedingSteps: $breedingSteps
         );
     }
 

@@ -55,7 +55,6 @@ class HerdAccessTest extends VeterinaryTestCase
         ['GET', '/batches/1/overview', 'herd.batches.view'],
         ['GET', '/batches/1/weights', 'herd.batches.view'],
         ['POST', '/batches/assign-to-own', 'herd.batches.write'],
-        ['PATCH', '/batches/1/activity', 'herd.batches.write'],
         ['PATCH', '/batches/1/management', 'herd.batches.write'],
         ['GET', '/caravans/1/weights', 'herd.weighings.view'],
         ['GET', '/batches/1/weighing-orders', 'herd.weighings.view'],

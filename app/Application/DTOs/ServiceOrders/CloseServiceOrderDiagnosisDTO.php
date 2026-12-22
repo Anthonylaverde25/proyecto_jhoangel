@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\DTOs\ServiceOrders;
 
+use App\Application\DTOs\Batches\PassToBreedingDTO;
 use App\Application\DTOs\RegisterGestationDiagnosisDTO;
 use App\Core\Enums\ConceptionOrigin;
 use App\Core\Enums\NotInseminatedReason;
@@ -23,6 +24,7 @@ final readonly class CloseServiceOrderDiagnosisDTO
      * @param array<int, int> $emptiesTargets served batch id => batch its final empties leave to
      * @param array<int, ?NotInseminatedReason> $notInseminatedReasons AI only: optional note per female never inseminated (IA12)
      * @param array<int, ConceptionOrigin> $conceptionOrigins when each female asked about got pregnant
+     * @param array<int, PassToBreedingDTO> $breedingSteps how the pregnant ones become Cría, by Recría batch
      */
     public function __construct(
         public int $serviceOrderId,
@@ -43,7 +45,8 @@ final readonly class CloseServiceOrderDiagnosisDTO
         public array $notInseminatedReasons = [],
         public ?int $completedByEmployeeId = null,
         public array $emptiesTargets = [],
-        public array $conceptionOrigins = []
+        public array $conceptionOrigins = [],
+        public array $breedingSteps = []
     ) {
     }
 }

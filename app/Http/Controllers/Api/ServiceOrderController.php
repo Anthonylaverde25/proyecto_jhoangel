@@ -135,6 +135,7 @@ class ServiceOrderController extends Controller
                     : null,
                 'moved_female_ids' => $result['moved_female_ids'],
                 'conception_warnings' => $result['conception_warnings'],
+                'breeding_steps' => $result['breeding_steps'],
             ]);
         } catch (ServiceOrderDomainException $e) {
             return $this->domainError($e);

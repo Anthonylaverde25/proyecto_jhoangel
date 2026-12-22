@@ -190,7 +190,7 @@ class CalfLossStateTest extends BirthOrderTestCase
 
         $rows = collect($this->apiAs('GET', '/caravans/summary?search=CL-LIST&per_page=50')->assertOk()->json('data'))->keyBy('identification');
 
-        $this->assertSame('NONE', $rows['CL-LIST1']['gestation_status']);
+        $this->assertSame('UNDIAGNOSED', $rows['CL-LIST1']['gestation_status']);
         $this->assertSame('calf_lost_lactating', $rows['CL-LIST1']['calf_loss']['code']);
         $this->assertSame('Recién parida sin cría', $rows['CL-LIST1']['calf_loss']['label']);
         $this->assertNull($rows['CL-LIST2']['calf_loss']);

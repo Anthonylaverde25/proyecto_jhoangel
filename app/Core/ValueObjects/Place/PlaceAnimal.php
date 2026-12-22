@@ -33,4 +33,10 @@ final readonly class PlaceAnimal
         public ?float $weight = null,
     ) {
     }
+
+    /** The same animal with the pregnancy a tacto about to be recorded will give her. */
+    public function withPregnancy(bool $pregnant): self
+    {
+        return new self(...['pregnant' => $pregnant] + get_object_vars($this));
+    }
 }

@@ -35,6 +35,7 @@ final class GetBatchOverviewUseCase
         private readonly IEntryOrderRepository $entryOrders,
         private readonly ICompanyContext $companyContext,
         private readonly ISanitaryExposureRepository $sanitaryExposures,
+        private readonly ListBreedingPendingUseCase $breedingPending,
     ) {
     }
 
@@ -55,7 +56,8 @@ final class GetBatchOverviewUseCase
             $reproductive = [
                 'females' => $counts['females'],
                 'pregnant' => $counts['pregnant'],
-                'without_gestation' => $counts['females'] - $counts['pregnant'],
+                'empty' => $counts['empty'],
+                'undiagnosed' => $counts['undiagnosed'],
                 'overdue' => array_sum(array_column($overdue, 'count')),
             ];
         }
@@ -64,6 +66,7 @@ final class GetBatchOverviewUseCase
             ...$this->overdueAlerts($overdue),
             ...$this->sanitaryExposureAlerts($batchId, $companyId),
             ...$this->incidentAlerts($batchId, $companyId),
+            ...$this->breedingAlerts($batchId, $companyId),
             ...$this->incomingAlerts($batchId, $companyId),
             ...$this->serviceAlerts($batchId),
             ...$this->pendingOrderAlerts($batchId, $companyId),
@@ -170,6 +173,45 @@ final class GetBatchOverviewUseCase
                 linkCode: $order['code'],
             );
         }, $incoming);
+    }
+
+    /**
+     * Females whose place is Cría in a Recría batch, and the ones the rancher said are for sale.
+     *
+     * @return list<BatchAlert>
+     */
+    private function breedingAlerts(int $batchId, int $companyId): array
+    {
+        $pending = ($this->breedingPending)($companyId, $batchId)[0] ?? null;
+        if ($pending === null) {
+            return [];
+        }
+
+        $alerts = [];
+        $who = array_filter([
+            match ($pending['pregnant']) { 0 => null, 1 => '1 preñada', default => "{$pending['pregnant']} preñadas" },
+            match ($pending['calved']) { 0 => null, 1 => '1 parida con cría al pie', default => "{$pending['calved']} paridas con cría al pie" },
+        ]);
+        if ($who !== []) {
+            $alerts[] = new BatchAlert(
+                type: BatchAlert::BREEDING_PENDING,
+                severity: BatchAlert::SEVERITY_WARNING,
+                message: implode(' y ', $who) . ' en un lote de Recría',
+                count: $pending['pregnant'] + $pending['calved'],
+                linkKind: 'breeding_step',
+                linkId: $batchId,
+            );
+        }
+        if ($pending['for_sale'] > 0) {
+            $alerts[] = new BatchAlert(
+                type: BatchAlert::KEPT_FOR_SALE,
+                severity: BatchAlert::SEVERITY_INFO,
+                message: $pending['for_sale'] === 1 ? '1 preñada para venta' : "{$pending['for_sale']} preñadas para venta",
+                count: $pending['for_sale'],
+            );
+        }
+
+        return $alerts;
     }
 
     /**

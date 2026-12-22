@@ -26,6 +26,7 @@ use App\Http\Requests\Caravans\BulkTransferCaravansRequest;
 use App\Application\UseCases\Caravans\BulkTransferCaravansUseCase;
 use App\Application\UseCases\Caravans\PaginateCaravansSummaryUseCase;
 use App\Http\Resources\CaravanSummaryResource;
+use App\Core\Enums\GestationStatus;
 use App\Core\ValueObjects\CaravanSummaryCriteria;
 
 
@@ -124,6 +125,7 @@ class CaravanController extends Controller
             page: (int) $request->query('page', 1),
             perPage: (int) $request->query('per_page', 25),
             categoryId: $categoryId > 0 ? $categoryId : null,
+            gestation: GestationStatus::tryFrom((string) $request->query('gestation', '')),
         ));
 
         $count = count($result->items);

@@ -126,6 +126,11 @@ class EloquentBatchRepository implements IBatchRepository
         Batch::whereKey($batchId)->update(['batch_type_id' => $batchTypeId]);
     }
 
+    public function changeActivity(int $batchId, int $activityId, ?int $batchTypeId): void
+    {
+        Batch::whereKey($batchId)->update(['activity_id' => $activityId, 'batch_type_id' => $batchTypeId]);
+    }
+
     public function delete(int $id): bool
     {
         return (bool) Batch::destroy($id);

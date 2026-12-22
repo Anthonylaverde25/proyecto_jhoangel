@@ -30,6 +30,7 @@ enum AiWriteAction: string
     case BATCH_WEIGHING = 'batch.weighing';
     case PADDOCK_WEIGHING = 'paddock.weighing';
     case UNPLANNED_SERVICE_REGISTER = 'service_order.unplanned';
+    case BREEDING_STEP = 'batch.breeding_step';
 
     public function label(): string
     {
@@ -57,6 +58,7 @@ enum AiWriteAction: string
             self::BATCH_WEIGHING => 'Pesada de lote',
             self::PADDOCK_WEIGHING => 'Pesada de potrero',
             self::UNPLANNED_SERVICE_REGISTER => 'Cruce registrado como servicio',
+            self::BREEDING_STEP => 'Paso a Cría',
         };
     }
 }

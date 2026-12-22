@@ -8,7 +8,9 @@ use App\Core\Entities\CaravanEntity;
 use App\Core\ValueObjects\AnimalLabel;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\ValueObjects\CaravanNumber;
+use App\Core\Enums\GestationStatus;
 use App\Core\ValueObjects\CaravanSummaryCriteria;
+use App\Infrastructure\Persistence\Support\LastEmptyTacto;
 use App\Core\Enums\PhysiologicalState;
 use App\Core\ValueObjects\CaravanSummaryRow;
 use App\Core\ValueObjects\PaginatedResult;
@@ -336,6 +338,10 @@ class EloquentCaravanRepository implements ICaravanRepository
             $query->where('category_id', $criteria->categoryId);
         }
 
+        if ($criteria->gestation !== null) {
+            $query->gestationStatus($criteria->gestation);
+        }
+
         $term = trim((string) $criteria->search);
         if ($term !== '') {
             // "DSTT06" or "dst t 06" also finds "DST-T-06": tags compared without separators.
@@ -374,14 +380,16 @@ class EloquentCaravanRepository implements ICaravanRepository
         $paginator = $query->paginate($criteria->perPage, ['*'], 'page', $criteria->page);
 
         // Females without a pregnancy: the ones that may have lost their calf.
-        $losses = $this->calfLossStates(array_values(array_map(
+        $notPregnant = array_values(array_map(
             static fn (Caravan $model): int => (int) $model->id,
             array_filter($paginator->items(), static fn (Caravan $model): bool => !$model->has_current_gestation
                 && ($model->sex instanceof \BackedEnum ? $model->sex->value : $model->sex) === AnimalSex::FEMALE->value),
-        )));
+        ));
+        $losses = $this->calfLossStates($notPregnant);
+        $empties = LastEmptyTacto::of($notPregnant);
 
         return new PaginatedResult(
-            items: array_map(fn (Caravan $model) => $this->toSummaryRow($model, $losses[(int) $model->id] ?? null), $paginator->items()),
+            items: array_map(fn (Caravan $model) => $this->toSummaryRow($model, $losses[(int) $model->id] ?? null, $empties[(int) $model->id] ?? null), $paginator->items()),
             total: $paginator->total(),
             page: $paginator->currentPage(),
             perPage: $paginator->perPage(),
@@ -436,14 +444,22 @@ class EloquentCaravanRepository implements ICaravanRepository
         return $states;
     }
 
-    /** @param array{code: string, label: string, milk_until: ?string}|null $calfLoss */
-    private function toSummaryRow(Caravan $model, ?array $calfLoss = null): CaravanSummaryRow
+    /**
+     * @param array{code: string, label: string, milk_until: ?string}|null $calfLoss
+     * @param array{date: string, order_id: int, order_code: string}|null $emptyTacto
+     */
+    private function toSummaryRow(Caravan $model, ?array $calfLoss = null, ?array $emptyTacto = null): CaravanSummaryRow
     {
         $currentWeight = $model->currentWeight?->weight ?? $model->entry_weight;
         $sex = $model->sex instanceof \BackedEnum ? (string) $model->sex->value : (string) $model->sex;
         $entryDate = $model->entry_date ?? $model->created_at;
         $isReproductiveCategory = $model->categoryRelation !== null ? (bool) $model->categoryRelation->is_reproductive : null;
         $breeds = $isReproductiveCategory !== false;
+        $status = match (true) {
+            (bool) $model->has_current_gestation => GestationStatus::PREGNANT,
+            $emptyTacto !== null => GestationStatus::EMPTY,
+            default => GestationStatus::UNDIAGNOSED,
+        };
 
         $activeCastration = $model->relationLoaded('activeCastration') ? $model->activeCastration : null;
         $catCode = $model->categoryRelation?->code;
@@ -490,7 +506,7 @@ class EloquentCaravanRepository implements ICaravanRepository
             batchName: $model->batch?->name,
             farmName: $model->batch?->farm?->name,
             batchAssignedAt: $model->batch_assigned_at !== null ? \DateTimeImmutable::createFromInterface($model->batch_assigned_at) : null,
-            gestationStatus: $sex === AnimalSex::FEMALE->value && $breeds ? ($model->has_current_gestation ? 'PREGNANT' : 'NONE') : null,
+            gestationStatus: $sex === AnimalSex::FEMALE->value && $breeds ? $status->value : null,
             isBreedingEligible: (bool) ($model->is_breeding_eligible ?? true),
             breedingExclusionReason: $model->breeding_exclusion_reason,
             isReproductiveCategory: $isReproductiveCategory,
@@ -508,6 +524,7 @@ class EloquentCaravanRepository implements ICaravanRepository
             dehorning: $dehorningData,
             isPrimiparous: $model->categoryRelation?->code === 'VACA' && (bool) $model->is_primiparous,
             calfLoss: $calfLoss,
+            emptyTacto: $breeds && $status === GestationStatus::EMPTY ? $emptyTacto : null,
         );
     }
 

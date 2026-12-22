@@ -408,6 +408,23 @@ final class TransferOrderEntity
         $this->closedAt = new DateTimeImmutable();
     }
 
+    /**
+     * The transfer itself is undone and its animals brought back, so it did not happen: only as part
+     * of undoing the step to Cría that registered it (VoidBreedingStepUseCase).
+     *
+     * @throws TransferOrderDomainException
+     */
+    public function voidExecuted(string $reason): void
+    {
+        if ($this->status !== TransferOrderStatus::EXECUTED) {
+            throw TransferOrderDomainException::invalidStateTransition($this->status->label(), TransferOrderStatus::CANCELLED->label());
+        }
+        $this->requireReason($reason, 'anular');
+
+        $this->status = TransferOrderStatus::CANCELLED;
+        $this->closingReason = trim($reason);
+    }
+
     public function destinationByKey(string $key): ?TransferOrderDestinationEntity
     {
         foreach ($this->destinations as $destination) {

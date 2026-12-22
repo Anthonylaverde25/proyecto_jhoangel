@@ -9,6 +9,7 @@ use App\Core\Entities\CaravanEntity;
 use App\Core\Entities\CaravanMovementEntity;
 use App\Core\Enums\BatchWeightCause;
 use App\Core\Enums\CategoryChangeSource;
+use App\Core\Enums\TransferVoidMovement;
 use App\Core\Interfaces\ICaravanMovementRepository;
 use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Interfaces\ICompanyRepository;
@@ -45,8 +46,10 @@ final class CaravanBatchMover
     {
         $targetBatchId = (int) $targetBatch->getId();
 
-        // The door of the batch, before anything moves.
-        $this->entryGuard->assertEnters($caravans, $targetBatch);
+        // The door of the batch, before anything moves. Who goes back to where she was already passed it.
+        if (!TransferVoidMovement::is($type)) {
+            $this->entryGuard->assertEnters($caravans, $targetBatch);
+        }
 
         // The source batches and the composition they still hold have to be read now: once the
         // animals change batch the previous membership is gone.

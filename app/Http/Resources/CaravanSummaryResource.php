@@ -58,6 +58,7 @@ class CaravanSummaryResource extends JsonResource
             'farm_name'         => $row->farmName,
             'batch_assigned_at' => $row->batchAssignedAt?->format('Y-m-d'),
             'gestation_status'  => $row->gestationStatus,
+            'empty_tacto'       => $row->emptyTacto,
             // She lost her calf: "Recién parida sin cría" (milk until milk_until) or "Vacía · cría perdida".
             'calf_loss'         => $row->calfLoss,
             // A cow of her first calving (derived from her category history and calvings).

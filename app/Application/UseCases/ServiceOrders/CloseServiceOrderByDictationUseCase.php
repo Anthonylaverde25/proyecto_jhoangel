@@ -7,10 +7,13 @@ namespace App\Application\UseCases\ServiceOrders;
 use App\Application\DTOs\ServiceOrders\AiClosingDictationDTO;
 use App\Application\DTOs\ServiceOrders\CloseServiceOrderByAiDTO;
 use App\Application\Services\AiServiceOrderClosingPolicy;
+use App\Application\Services\BreedingStepDictation;
+use App\Application\Services\BreedingStepReview;
 use App\Application\Services\ConceptionOriginReview;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\Enums\ServiceClosureBullAction;
 use App\Core\Enums\ServiceOrderStatus;
+use App\Core\Exceptions\BreedingStepException;
 use App\Core\Exceptions\ServiceOrderDomainException;
 use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
@@ -38,6 +41,7 @@ final class CloseServiceOrderByDictationUseCase
     public const MISSING_BULLS = 'BULLS';
     public const MISSING_BULL_DESTINATION = 'BULL_DESTINATION';
     public const MISSING_CONCEPTION = 'CONCEPTION';
+    public const MISSING_BREEDING_STEP = 'BREEDING_STEP';
 
     public function __construct(
         private readonly IServiceOrderRepository $orders,
@@ -45,6 +49,8 @@ final class CloseServiceOrderByDictationUseCase
         private readonly AiServiceOrderClosingPolicy $policy,
         private readonly CloseServiceOrderByAiUseCase $close,
         private readonly ConceptionOriginReview $conceptionOrigins,
+        private readonly BreedingStepReview $breedingReview,
+        private readonly BreedingStepDictation $breedingDictation,
     ) {
     }
 
@@ -105,6 +111,18 @@ final class CloseServiceOrderByDictationUseCase
             $missing[] = self::MISSING_CONCEPTION;
         }
 
+        // Pregnant ones in Recría batches: how each batch becomes Cría is asked, never chosen here.
+        $breedingQuestions = $this->breedingReview->questionsForClosing(
+            $order,
+            array_fill_keys($pregnantIds, ['is_pregnant' => true]) + array_fill_keys($emptyIds, ['is_pregnant' => false])
+        );
+        $breeding = $this->breedingDictation->resolve($breedingQuestions, $dto->breedingSteps, $dto->dryRun);
+        array_push($problems, ...$breeding['problems']);
+        $breedingQuestions = $this->breedingDictation->pending($breedingQuestions, $breeding['steps']);
+        if (array_filter(array_column($breedingQuestions, 'missing')) !== []) {
+            $missing[] = self::MISSING_BREEDING_STEP;
+        }
+
         $needsBulls = $this->policy->needsBullDecision($order);
         $bulls = $needsBulls ? $this->bullPlan($order, $dto) : [];
         $bullDestination = $dto->bullDestinationBatchId;
@@ -138,6 +156,7 @@ final class CloseServiceOrderByDictationUseCase
             'problems' => $problems,
             'missing' => $missing,
             'conception_questions' => $questions,
+            'breeding_questions' => $breedingQuestions,
             'pending_unnamed' => array_map(static fn (int $id): string => $byId[$id] ?? (string) $id, $unnamed),
             'needs_bull_decision' => $needsBulls,
             'bulls' => $bulls,
@@ -170,7 +189,8 @@ final class CloseServiceOrderByDictationUseCase
                 remainingFemalesTargetBatchId: $dto->remainingFemalesTargetBatchId,
                 emptyFemaleIds: $emptyIds,
                 pregnantFemaleIds: $pregnantIds,
-                conceptionOrigins: $dto->conceptionOrigins
+                conceptionOrigins: $dto->conceptionOrigins,
+                breedingSteps: $breeding['steps']
             ));
             $dto->dryRun ? DB::rollBack() : DB::commit();
         } catch (ServiceOrderDomainException $e) {
@@ -181,6 +201,12 @@ final class CloseServiceOrderByDictationUseCase
 
             // A combination the closing refuses (e.g. empties that would stay with the bulls): said as it is.
             return ['answer' => ['refused' => $e->getMessage()] + $answer, 'result' => null];
+        } catch (BreedingStepException $e) {
+            DB::rollBack();
+            // The answer needs one more thing (which batch, the name, the ones that stay…).
+            $asked = $this->breedingDictation->pending($breedingQuestions, $breeding['steps'], $e);
+
+            return ['answer' => ['missing' => [self::MISSING_BREEDING_STEP], 'breeding_questions' => $asked] + $answer, 'result' => null];
         } catch (Throwable $e) {
             DB::rollBack();
             throw $e;
@@ -208,6 +234,7 @@ final class CloseServiceOrderByDictationUseCase
                 'moved_female_count' => count($result['moved_female_ids']),
                 'continuation_order' => $result['continuation_order']?->getCode(),
                 'transfer_order' => $result['transfer_order']?->getCode(),
+                'breeding_steps' => $result['breeding_steps'],
             ] + $answer,
             'result' => $dto->dryRun ? null : $result,
         ];

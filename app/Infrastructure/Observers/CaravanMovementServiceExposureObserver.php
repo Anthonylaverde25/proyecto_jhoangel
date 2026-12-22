@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Observers;
 
 use App\Core\Enums\SaleVoidMovement;
+use App\Core\Enums\TransferVoidMovement;
 use App\Application\Services\ServiceExposureSynchronizer;
 use App\Models\CaravanMovement;
 
@@ -22,8 +23,8 @@ final class CaravanMovementServiceExposureObserver
 
     public function created(CaravanMovement $movement): void
     {
-        // A voided sale restores the exposures it closed by itself (VoidExitSaleUseCase).
-        if (SaleVoidMovement::is((string) $movement->type)) {
+        // A voided sale or step to Cría restores the exposures by itself.
+        if (SaleVoidMovement::is((string) $movement->type) || TransferVoidMovement::is((string) $movement->type)) {
             return;
         }
 

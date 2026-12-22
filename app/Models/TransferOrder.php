@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Infrastructure\Persistence\Support\BatchActivityAt;
 use App\Models\Traits\BelongsToCompany;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -60,6 +61,17 @@ class TransferOrder extends Model
         'first_executed_at' => 'datetime',
         'closed_at' => 'datetime',
     ];
+
+    /** The activity the source batch had the day of the order, not today's. */
+    public function sourceActivityName(): ?string
+    {
+        if ($this->sourceBatch === null) {
+            return null;
+        }
+        $day = $this->movement_date instanceof \DateTimeInterface ? $this->movement_date->format('Y-m-d') : substr((string) $this->movement_date, 0, 10);
+
+        return BatchActivityAt::name($this->sourceBatch, $day, $this->created_at);
+    }
 
     public function sourceBatch(): BelongsTo
     {

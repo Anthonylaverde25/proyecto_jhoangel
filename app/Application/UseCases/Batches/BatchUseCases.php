@@ -10,7 +10,6 @@ final class BatchUseCases
         public readonly ListBatchesUseCase $list,
         public readonly CreateBatchUseCase $create,
         public readonly FindBatchUseCase $find,
-        public readonly ChangeBatchActivityUseCase $changeActivity,
         public readonly ChangeBatchManagementUseCase $changeManagement,
         public readonly GetBatchWeightHistoryUseCase $getWeights,
         public readonly GetOrCreateReserveBatchUseCase $getOrCreateReserve,

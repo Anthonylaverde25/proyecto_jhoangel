@@ -14,6 +14,7 @@ use App\Core\Interfaces\ICalvingHistory;
 use App\Core\Interfaces\ICalvingProgressRepository;
 use App\Core\Interfaces\IBreedRepository;
 use App\Core\Interfaces\IBreedingEligibilityRepository;
+use App\Core\Interfaces\IBreedingStepRepository;
 use App\Core\Interfaces\ICaravanCastrationRepository;
 use App\Core\Interfaces\ICaravanDehorningRepository;
 use App\Core\Interfaces\ICaravanDatasheetReader;
@@ -60,6 +61,7 @@ use App\Infrastructure\Persistence\DatabaseCalvingHistory;
 use App\Infrastructure\Persistence\DatabaseCalvingProgressRepository;
 use App\Infrastructure\Persistence\EloquentBreedRepository;
 use App\Infrastructure\Persistence\EloquentBreedingEligibilityRepository;
+use App\Infrastructure\Persistence\EloquentBreedingStepRepository;
 use App\Infrastructure\Persistence\EloquentCaravanCastrationRepository;
 use App\Infrastructure\Persistence\EloquentCaravanDehorningRepository;
 use App\Infrastructure\Persistence\EloquentCaravanDatasheetReader;
@@ -115,6 +117,7 @@ final class LivestockServiceProvider extends ServiceProvider
         ICalvingHistory::class => DatabaseCalvingHistory::class,
         IBreedRepository::class => EloquentBreedRepository::class,
         IBreedingEligibilityRepository::class => EloquentBreedingEligibilityRepository::class,
+        IBreedingStepRepository::class => EloquentBreedingStepRepository::class,
         ICaravanCastrationRepository::class => EloquentCaravanCastrationRepository::class,
         ICaravanDehorningRepository::class => EloquentCaravanDehorningRepository::class,
         ICaravanDatasheetReader::class => EloquentCaravanDatasheetReader::class,

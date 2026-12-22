@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Persistence;
 
 use App\Core\Enums\AnimalSex;
+use App\Core\Enums\GestationStatus;
 use App\Core\Enums\BirthOrderAnimalStatus;
 use App\Core\Enums\EntryOrderStatus;
 use App\Core\Enums\ServiceEntryKind;
@@ -184,7 +185,9 @@ class EloquentBatchOverviewRepository implements IBatchOverviewRepository
 
         return [
             'females' => (clone $females)->count(),
-            'pregnant' => (clone $females)->whereHas('gestations', fn ($q) => $q->where('is_current', true))->count(),
+            'pregnant' => (clone $females)->gestationStatus(GestationStatus::PREGNANT)->count(),
+            'empty' => (clone $females)->gestationStatus(GestationStatus::EMPTY)->count(),
+            'undiagnosed' => (clone $females)->gestationStatus(GestationStatus::UNDIAGNOSED)->count(),
         ];
     }
 

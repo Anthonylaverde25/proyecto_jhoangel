@@ -19,6 +19,8 @@ final readonly class BatchAlert
     public const ACTIVE_SERVICE = 'ACTIVE_SERVICE';
     public const PENDING_ORDER = 'PENDING_ORDER';
     public const UNWEIGHED = 'UNWEIGHED';
+    public const BREEDING_PENDING = 'BREEDING_PENDING';
+    public const KEPT_FOR_SALE = 'KEPT_FOR_SALE';
 
     public const SEVERITY_ERROR = 'error';
     public const SEVERITY_WARNING = 'warning';
@@ -28,7 +30,7 @@ final readonly class BatchAlert
 
     /**
      * @param string|null $linkKind entry_order | birth_order | transfer_order | weaning_order | service_order
-     *                              | sanitary_exposure_alert
+     *                              | sanitary_exposure_alert | breeding_step (its id is the batch)
      */
     public function __construct(
         public string $type,

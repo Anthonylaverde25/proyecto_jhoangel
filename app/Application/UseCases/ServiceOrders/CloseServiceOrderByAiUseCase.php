@@ -32,9 +32,10 @@ final class CloseServiceOrderByAiUseCase
     }
 
     /**
-     * @return array{order: ServiceOrderEntity, already_closed: bool, continuation_order: ?ServiceOrderEntity, transfer_order: ?TransferOrderEntity, moved_female_ids: int[]}
+     * @return array{order: ServiceOrderEntity, already_closed: bool, continuation_order: ?ServiceOrderEntity, transfer_order: ?TransferOrderEntity, moved_female_ids: int[], breeding_steps: list<array<string, mixed>>}
      *
      * @throws ServiceOrderDomainException
+     * @throws \App\Core\Exceptions\BreedingStepException what is left to answer about the pregnant ones
      */
     public function __invoke(CloseServiceOrderByAiDTO $dto): array
     {
@@ -43,7 +44,7 @@ final class CloseServiceOrderByAiUseCase
 
         // A retried call: the order was closed that same day.
         if ($order->getStatus() === ServiceOrderStatus::SUCCESS && $order->getDiagnosisCompletedAt() === $dto->closingDate) {
-            return ['order' => $order, 'already_closed' => true, 'continuation_order' => null, 'transfer_order' => null, 'moved_female_ids' => []];
+            return ['order' => $order, 'already_closed' => true, 'continuation_order' => null, 'transfer_order' => null, 'moved_female_ids' => [], 'breeding_steps' => []];
         }
 
         $blocker = $this->policy->statusBlocker($order);
@@ -85,7 +86,8 @@ final class CloseServiceOrderByAiUseCase
                 remainingFemalesAction: $dto->remainingFemalesAction,
                 remainingFemalesTargetBatchId: $dto->remainingFemalesTargetBatchId,
                 observations: $dto->observations,
-                conceptionOrigins: $dto->conceptionOrigins
+                conceptionOrigins: $dto->conceptionOrigins,
+                breedingSteps: $dto->breedingSteps
             ));
         } catch (ServiceOrderDomainException $e) {
             throw $this->withPendingTags($e, $dto);
