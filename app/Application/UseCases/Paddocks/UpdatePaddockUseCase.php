@@ -18,10 +18,11 @@ final class UpdatePaddockUseCase
     ) {
     }
 
-    public function __invoke(int $id, int $companyId, string $name, ?string $code, ?string $areaHa, PaddockKind $kind, ?string $notes): PaddockEntity
+    /** `$restTargetGiven` false keeps the rest target as it is: the client did not send it. */
+    public function __invoke(int $id, int $companyId, string $name, ?string $code, ?string $areaHa, PaddockKind $kind, ?string $notes, ?int $restTargetDays = null, bool $restTargetGiven = false): PaddockEntity
     {
         $current = $this->paddocks->findById($id, $companyId) ?? throw new ModelNotFoundException('El potrero no existe.');
-        $paddock = $current->edited($name, $code, $areaHa, $kind, $notes);
+        $paddock = $current->edited($name, $code, $areaHa, $kind, $notes, $restTargetGiven ? $restTargetDays : $current->restTargetDays);
         $this->uniqueness->check($companyId, $paddock->name, $paddock->code, $id);
 
         return $this->paddocks->save($paddock);

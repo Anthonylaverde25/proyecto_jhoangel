@@ -56,6 +56,7 @@ final class AssistantBlockSummarizer
             'table' => $this->summarizeTable($block),
             'chart' => $this->summarizeChart($block),
             'timeline' => $this->summarizeTimeline($block),
+            'paddock_map' => $this->summarizePaddockMap($block),
             'action' => $this->summarizeAction($block),
             'confirmation' => $this->stringField($block, 'summary'),
             'choice' => $this->summarizeChoice($block),
@@ -187,6 +188,20 @@ final class AssistantBlockSummarizer
         }
 
         return $snippets !== [] ? $header . ' — ' . implode('; ', $snippets) : $header;
+    }
+
+    /** @param array<string, mixed> $block */
+    private function summarizePaddockMap(array $block): string
+    {
+        $paddocks = array_filter(is_array($block['paddocks'] ?? null) ? $block['paddocks'] : [], 'is_array');
+        $highlighted = is_array($block['highlighted_ids'] ?? null) ? $block['highlighted_ids'] : null;
+        $shown = $highlighted === null
+            ? $paddocks
+            : array_filter($paddocks, static fn (array $p): bool => in_array($p['id'] ?? null, $highlighted, true));
+        $names = array_filter(array_map(fn (array $p): string => $this->stringField($p, 'name'), $shown));
+        $header = trim('Mapa de potreros: ' . $this->stringField($block, 'title'), ': ');
+
+        return $names === [] ? $header : $header . ' — ' . implode(', ', array_slice($names, 0, 15));
     }
 
     /** @param array<string, mixed> $block */

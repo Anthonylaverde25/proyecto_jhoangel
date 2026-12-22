@@ -63,6 +63,7 @@ class PaddockController extends Controller
             $request->areaHa(),
             $request->kind(),
             $request->validated('notes'),
+            $request->restTargetDays(),
         );
 
         return response()->json((new PaddockResource($paddock))->toArray($request), 201);
@@ -78,6 +79,8 @@ class PaddockController extends Controller
             $request->areaHa(),
             $request->kind(),
             $request->validated('notes'),
+            $request->restTargetDays(),
+            $request->has('rest_target_days'),
         );
 
         return response()->json((new PaddockResource($paddock))->toArray($request));

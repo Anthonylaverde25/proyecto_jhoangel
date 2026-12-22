@@ -22,6 +22,9 @@ class PaddockResource extends JsonResource
             'name' => $p->name,
             'code' => $p->code,
             'area_ha' => $p->areaHa,
+            // Declared by the producer; null = not declared and the effective one is the default. Both null for a pen.
+            'rest_target_days' => $p->restTargetDays,
+            'effective_rest_target_days' => $p->effectiveRestTargetDays(),
             'kind' => $p->kind->value,
             'kind_label' => $p->kind->label(),
             'is_active' => $p->isActive,

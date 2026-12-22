@@ -20,6 +20,7 @@ class Paddock extends Model
         'name',
         'code',
         'area_ha',
+        'rest_target_days',
         'kind',
         'is_active',
         'notes',
@@ -27,6 +28,7 @@ class Paddock extends Model
 
     protected $casts = [
         'company_id' => 'integer',
+        'rest_target_days' => 'integer',
         'is_active' => 'boolean',
     ];
 

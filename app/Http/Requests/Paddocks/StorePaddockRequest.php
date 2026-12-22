@@ -26,6 +26,7 @@ class StorePaddockRequest extends FormRequest
             'name' => ['required', 'string', 'max:100'],
             'code' => ['nullable', 'string', 'max:32'],
             'area_ha' => ['nullable'],
+            'rest_target_days' => ['nullable', 'integer'],
             'kind' => ['required', Rule::enum(PaddockKind::class)],
             'notes' => ['nullable', 'string', 'max:2000'],
         ];
@@ -38,6 +39,7 @@ class StorePaddockRequest extends FormRequest
             'name.required' => 'Indicá el nombre.',
             'name.max' => 'El nombre tiene hasta 100 caracteres.',
             'code.max' => 'El código tiene hasta 32 caracteres.',
+            'rest_target_days.integer' => 'El descanso objetivo es un número entero de días.',
             'kind.required' => 'Indicá si es potrero o corral.',
             'kind.enum' => 'El tipo es potrero o corral.',
         ];
@@ -53,5 +55,12 @@ class StorePaddockRequest extends FormRequest
         $area = $this->validated('area_ha');
 
         return $area === null ? null : (string) $area;
+    }
+
+    public function restTargetDays(): ?int
+    {
+        $days = $this->validated('rest_target_days');
+
+        return $days === null ? null : (int) $days;
     }
 }

@@ -29,6 +29,7 @@ final class PaddockMapper
             measuredAreaHa: $model->getAttribute('measured_area_ha') !== null
                 ? number_format((float) $model->getAttribute('measured_area_ha'), 4, '.', '')
                 : null,
+            restTargetDays: $model->rest_target_days !== null ? (int) $model->rest_target_days : null,
         );
     }
 
@@ -40,6 +41,7 @@ final class PaddockMapper
             'name' => $paddock->name,
             'code' => $paddock->code,
             'area_ha' => $paddock->areaHa,
+            'rest_target_days' => $paddock->restTargetDays,
             'kind' => $paddock->kind->value,
             'is_active' => $paddock->isActive,
             'notes' => $paddock->notes,

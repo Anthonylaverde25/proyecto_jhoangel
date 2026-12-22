@@ -311,10 +311,11 @@ class TenantSeedTest extends TestCase
     {
         $outlines = $this->currentOutlines();
 
-        $this->assertEqualsCanonicalizing(['Potrero Norte', 'Potrero Sur', 'Corral de toros', 'Potrero Único'], array_keys($outlines));
+        $this->assertEqualsCanonicalizing(['Potrero Norte', 'Potrero Sur', 'Potrero Este', 'Corral de toros', 'Corral de engorde', 'Potrero Único'], array_keys($outlines));
         // Norte within 5 % of its 100 ha, Sur beyond 5 % of its 120 ha, Único within 5 % of its 150 ha.
         $this->assertEqualsWithDelta(98.1, $outlines['Potrero Norte'], 0.1);
         $this->assertGreaterThan(126.0, $outlines['Potrero Sur']);
+        $this->assertEqualsWithDelta(80.0, $outlines['Potrero Este'], 4.0);
         $this->assertEqualsWithDelta(144.3, $outlines['Potrero Único'], 0.1);
         $this->assertLessThan(1.0, $outlines['Corral de toros']);
         $this->assertNull(DB::table('paddocks')->where('name', 'Corral de toros')->value('area_ha'), 'The pen is drawn without declared hectares.');

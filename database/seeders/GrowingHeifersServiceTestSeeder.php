@@ -114,6 +114,7 @@ class GrowingHeifersServiceTestSeeder extends Seeder
 
             return $new;
         });
+        $this->call(PaddockBoundaryDemoSeeder::class);
 
         $this->command?->info(sprintf(
             'GrowingHeifersServiceTestSeeder: %d lotes nuevos, %d ya existían y no se tocaron.',

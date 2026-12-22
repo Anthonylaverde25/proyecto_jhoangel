@@ -17,9 +17,9 @@ final class CreatePaddockUseCase
     ) {
     }
 
-    public function __invoke(int $companyId, string $name, ?string $code, ?string $areaHa, PaddockKind $kind, ?string $notes): PaddockEntity
+    public function __invoke(int $companyId, string $name, ?string $code, ?string $areaHa, PaddockKind $kind, ?string $notes, ?int $restTargetDays = null): PaddockEntity
     {
-        $paddock = PaddockEntity::draft($companyId, $name, $code, $areaHa, $kind, $notes);
+        $paddock = PaddockEntity::draft($companyId, $name, $code, $areaHa, $kind, $notes, $restTargetDays);
         $this->uniqueness->check($companyId, $paddock->name, $paddock->code);
 
         return $this->paddocks->create($paddock);

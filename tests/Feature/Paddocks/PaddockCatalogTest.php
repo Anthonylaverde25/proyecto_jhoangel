@@ -28,6 +28,41 @@ class PaddockCatalogTest extends PaddockTestCase
         $this->api('GET', '/paddocks')->assertOk()->assertJsonCount(2);
     }
 
+    public function test_the_rest_target_is_declared_per_paddock_and_defaults_when_missing(): void
+    {
+        $id = $this->api('POST', '/paddocks', ['name' => 'Alfalfa', 'kind' => 'PASTURE'])
+            ->assertCreated()
+            ->assertJsonPath('rest_target_days', null)
+            ->assertJsonPath('effective_rest_target_days', 60)
+            ->json('id');
+
+        $this->api('PATCH', "/paddocks/{$id}", ['name' => 'Alfalfa', 'kind' => 'PASTURE', 'rest_target_days' => 30])
+            ->assertOk()
+            ->assertJsonPath('rest_target_days', 30)
+            ->assertJsonPath('effective_rest_target_days', 30);
+
+        // A client that does not know the field leaves it as it is; an explicit null clears it.
+        $this->api('PATCH', "/paddocks/{$id}", ['name' => 'Alfalfa 2', 'kind' => 'PASTURE'])->assertOk()->assertJsonPath('rest_target_days', 30);
+        $this->api('PATCH', "/paddocks/{$id}/active", ['is_active' => false])->assertOk()->assertJsonPath('rest_target_days', 30);
+        $this->api('PATCH', "/paddocks/{$id}/active", ['is_active' => true])->assertOk();
+        $this->api('GET', '/paddocks/occupancy')->assertOk()->assertJsonPath('paddocks.0.effective_rest_target_days', 30);
+        $this->api('PATCH', "/paddocks/{$id}", ['name' => 'Alfalfa 2', 'kind' => 'PASTURE', 'rest_target_days' => null])->assertOk()->assertJsonPath('rest_target_days', null);
+    }
+
+    public function test_the_rest_target_has_limits_and_a_pen_has_none(): void
+    {
+        foreach ([0, 366, 'mucho'] as $days) {
+            $this->api('POST', '/paddocks', ['name' => 'Sur', 'kind' => 'PASTURE', 'rest_target_days' => $days])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors(['rest_target_days']);
+        }
+
+        $this->api('POST', '/paddocks', ['name' => 'Corral 1', 'kind' => 'PEN', 'rest_target_days' => 30])
+            ->assertCreated()
+            ->assertJsonPath('rest_target_days', null)
+            ->assertJsonPath('effective_rest_target_days', null);
+    }
+
     public function test_name_and_code_are_unique_per_company(): void
     {
         $this->paddock('Sur')->update(['code' => 'P1']);
