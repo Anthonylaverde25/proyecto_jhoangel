@@ -59,6 +59,8 @@ class TenantDatabaseSeeder extends Seeder
             // What each paddock is used for and its plants, with the paddocks left for crops. It needs the
             // forages above; the outlines below include its paddocks.
             PaddockCoverDemoSeeder::class,
+            // The kinds of land of three of those paddocks (upland, midslope, lowlands).
+            PaddockEnvironmentDemoSeeder::class,
             // Outlines over the satellite photo for the paddocks of both companies (E4).
             PaddockBoundaryDemoSeeder::class,
             // Base units and categories for every company (the company observer does not run here),

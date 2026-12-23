@@ -13,6 +13,7 @@ use App\Application\UseCases\Paddocks\DrawPaddockBoundaryUseCase;
 use Database\Seeders\EntryOrderSampleSheetSeeder;
 use Database\Seeders\PaddockBoundaryDemoSeeder;
 use Database\Seeders\PaddockCoverDemoSeeder;
+use Database\Seeders\PaddockEnvironmentDemoSeeder;
 use Database\Seeders\RodeoDemoSeeder;
 use Database\Seeders\SanitaryBullsScenarioSeeder;
 use Illuminate\Support\Facades\DB;
@@ -346,6 +347,38 @@ class TenantSeedTest extends TestCase
         $expected['Potrero Sur'] = ['NATURAL 2025-03-25> ALFALFA+ORCHARDGRASS'];
         $this->assertEquals($expected, $this->usesByPaddock());
         $this->assertSame($paddocks, DB::table('paddocks')->count());
+    }
+
+    public function test_three_paddocks_come_with_their_kinds_of_land_and_seeding_again_keeps_the_changes(): void
+    {
+        $expected = [
+            'Potrero Sur' => ['UPLAND' => null],
+            'Potrero Oeste' => ['UPLAND' => 60.0, 'MIDSLOPE' => 20.0],
+            'Potrero Bajo' => ['SWEET_LOWLAND' => 35.0, 'SALINE_LOWLAND' => 25.0],
+        ];
+        $this->assertEquals($expected, $this->environmentsByPaddock());
+
+        // The producer corrected one and cleared another.
+        $id = static fn (string $name): int => (int) DB::table('paddocks')->where('name', $name)->value('id');
+        DB::table('paddock_environments')->where('paddock_id', $id('Potrero Sur'))->update(['environment' => 'MIDSLOPE']);
+        DB::table('paddock_environments')->where('paddock_id', $id('Potrero Bajo'))->delete();
+
+        $this->seed(PaddockEnvironmentDemoSeeder::class);
+
+        $expected['Potrero Sur'] = ['MIDSLOPE' => null];
+        $this->assertEquals($expected, $this->environmentsByPaddock());
+    }
+
+    /** @return array<string, array<string, ?float>> paddock name => kind of land => hectares */
+    private function environmentsByPaddock(): array
+    {
+        $byPaddock = [];
+        foreach (DB::table('paddock_environments')->join('paddocks', 'paddocks.id', '=', 'paddock_environments.paddock_id')
+            ->get(['paddocks.name', 'paddock_environments.environment', 'paddock_environments.area_ha']) as $row) {
+            $byPaddock[$row->name][$row->environment] = $row->area_ha === null ? null : (float) $row->area_ha;
+        }
+
+        return $byPaddock;
     }
 
     /** @return array<string, float> paddock name => hectares of its current outline */

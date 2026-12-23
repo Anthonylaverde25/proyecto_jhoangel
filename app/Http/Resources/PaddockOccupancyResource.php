@@ -59,6 +59,8 @@ class PaddockOccupancyResource extends JsonResource
             'bulls_serving_away' => $o->bullsServingAway,
             // Forage, natural field, stubble or crop, with its plants; null when it was never recorded.
             'current_cover' => $o->cover === null ? null : (new PaddockCoverResource($o->cover))->toArray($request),
+            // Upland, midslope, lowlands, with their hectares if known; empty when it was never declared.
+            'environments' => PaddockEnvironmentResource::rows($o->environments, $request),
         ];
     }
 

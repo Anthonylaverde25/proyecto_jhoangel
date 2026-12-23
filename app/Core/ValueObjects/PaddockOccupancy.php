@@ -24,6 +24,7 @@ final readonly class PaddockOccupancy
      * @param list<PaddockCategoryWeight> $categoryWeights the animals here by category, never one mixed average
      * @param list<array{caravan_id: int, tag: string, order_id: int, code: string, batch_id: ?int, batch_name: ?string, since: string}> $bullsServingHere bulls of a batch elsewhere that serve here
      * @param list<array{caravan_id: int, tag: string, order_id: int, code: string, batch_id: ?int, paddock_id: int, paddock_name: ?string}> $bullsServingAway bulls of a batch here that serve in another paddock
+     * @param list<PaddockEnvironmentArea> $environments
      */
     public function __construct(
         public PaddockEntity $paddock,
@@ -36,6 +37,8 @@ final readonly class PaddockOccupancy
         public array $bullsServingAway = [],
         /** What it is used for today; null when nobody recorded it, and always in a pen. */
         public ?PaddockCoverEntity $cover = null,
+        /** Its kinds of land, highest first; empty when nobody declared them, and always in a pen. */
+        public array $environments = [],
     ) {
     }
 
