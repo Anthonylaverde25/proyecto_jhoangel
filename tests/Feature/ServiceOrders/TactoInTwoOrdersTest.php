@@ -97,6 +97,10 @@ class TactoInTwoOrdersTest extends ServiceFieldTestCase
         $this->assertCount(3, $this->siresOf($this->ids[0]));
         foreach ([$this->first, $this->second] as $orderId) {
             $this->assertTrue(ServiceOrderHistory::where('service_order_id', $orderId)->where('action_reason', 'like', 'Se preñaron%')->exists());
+            // Moving her pregnancy writes a second verdict the same day: still one female, and no re-check.
+            $rounds = $this->apiAs('GET', "/service-orders/{$orderId}/diagnosis")->assertOk()->json('rounds');
+            $this->assertCount(1, $rounds);
+            $this->assertSame([4, 0], [$rounds[0]['diagnosed'], $rounds[0]['rechecks']]);
         }
     }
 

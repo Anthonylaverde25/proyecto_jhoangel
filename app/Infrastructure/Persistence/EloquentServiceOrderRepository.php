@@ -1326,27 +1326,26 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         }
 
         // Full history in loading order: per female, the last row is the current verdict and the
-        // one before it the previous; per round, a row of a female already diagnosed is a re-check.
+        // one before it the previous. Per round each female counts once, by her last verdict of that day;
+        // a tacto after another one is a re-check, a verdict that only says it counts elsewhere is not.
         $history = ServiceOrderFemaleDiagnosis::withoutGlobalScopes()
             ->where('service_order_id', $orderId)
             ->orderBy('id')
-            ->get(['id', 'diagnosis_round_id', 'female_caravan_id', 'verdict']);
+            ->get(['id', 'diagnosis_round_id', 'female_caravan_id', 'verdict', 'not_diagnosed_reason']);
 
         $byFemale = [];
-        $roundStats = [];
+        $roundVerdicts = [];
+        $roundRechecks = [];
+        $checked = [];
         foreach ($history as $entry) {
             $femaleId = (int) $entry->female_caravan_id;
             $roundId = (int) $entry->diagnosis_round_id;
-            $roundStats[$roundId] ??= ['diagnosed' => 0, 'pregnant' => 0, 'empty' => 0, 'not_diagnosed' => 0, 'rechecks' => 0];
-            $roundStats[$roundId]['diagnosed']++;
-            $key = match ($entry->verdict) {
-                FemaleReproductiveVerdict::PREGNANT->value => 'pregnant',
-                FemaleReproductiveVerdict::EMPTY->value => 'empty',
-                default => 'not_diagnosed',
-            };
-            $roundStats[$roundId][$key]++;
-            if (isset($byFemale[$femaleId])) {
-                $roundStats[$roundId]['rechecks']++;
+            $roundVerdicts[$roundId][$femaleId] = (string) $entry->verdict;
+            if (NotDiagnosedReason::tryFrom((string) $entry->not_diagnosed_reason)?->countsInOtherOrder() !== true) {
+                if (isset($checked[$femaleId])) {
+                    $roundRechecks[$roundId][$femaleId] = true;
+                }
+                $checked[$femaleId] = true;
             }
             $byFemale[$femaleId][] = [
                 'verdict' => (string) $entry->verdict,
@@ -1358,11 +1357,19 @@ class EloquentServiceOrderRepository implements IServiceOrderRepository
         $roundsOut = [];
         foreach ($rounds as $round) {
             $id = (int) $round->id;
+            $verdicts = $roundVerdicts[$id] ?? [];
+            $pregnant = count(array_keys($verdicts, FemaleReproductiveVerdict::PREGNANT->value, true));
+            $empty = count(array_keys($verdicts, FemaleReproductiveVerdict::EMPTY->value, true));
             $roundsOut[] = [
                 'id' => $id,
                 'number' => $roundNumber[$id],
                 'round_date' => $roundDate[$id],
-            ] + ($roundStats[$id] ?? ['diagnosed' => 0, 'pregnant' => 0, 'empty' => 0, 'not_diagnosed' => 0, 'rechecks' => 0]);
+                'diagnosed' => count($verdicts),
+                'pregnant' => $pregnant,
+                'empty' => $empty,
+                'not_diagnosed' => count($verdicts) - $pregnant - $empty,
+                'rechecks' => count($roundRechecks[$id] ?? []),
+            ];
         }
 
         $rows = DB::table('service_order_females')
