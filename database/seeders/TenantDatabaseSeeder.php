@@ -63,6 +63,8 @@ class TenantDatabaseSeeder extends Seeder
             PaddockEnvironmentDemoSeeder::class,
             // Water in two of them: one still waterlogged, one already dry
             PaddockWaterloggingDemoSeeder::class,
+            // How deep and how salty the water table of two of them is
+            PaddockWaterTableDemoSeeder::class,
             // Outlines over the satellite photo for the paddocks of both companies (E4).
             PaddockBoundaryDemoSeeder::class,
             // Base units and categories for every company (the company observer does not run here),

@@ -7,6 +7,8 @@ namespace App\Core\ValueObjects;
 use App\Core\Entities\PaddockCoverEntity;
 use App\Core\Entities\PaddockEntity;
 use App\Core\Entities\PaddockWaterloggingEntity;
+use App\Core\Entities\PaddockWaterTableReadingEntity;
+use App\Core\Entities\PaddockWaterTableSalinityEntity;
 
 /**
  * A paddock today: its batches, heads and kg, since when it is occupied, or since when it rests.
@@ -27,6 +29,7 @@ final readonly class PaddockOccupancy
      * @param list<array{caravan_id: int, tag: string, order_id: int, code: string, batch_id: ?int, paddock_id: int, paddock_name: ?string}> $bullsServingAway bulls of a batch here that serve in another paddock
      * @param list<PaddockEnvironmentArea> $environments
      * @param list<PaddockWaterloggingEntity> $waterloggings
+     * @param list<PaddockWaterTableReadingEntity> $lastWaterTableReadings
      */
     public function __construct(
         public PaddockEntity $paddock,
@@ -43,6 +46,10 @@ final readonly class PaddockOccupancy
         public array $environments = [],
         /** Every time it was under water, newest first; always empty in a pen. */
         public array $waterloggings = [],
+        /** The last reading of its water table and the one before; empty when never measured, and always in a pen. */
+        public array $lastWaterTableReadings = [],
+        /** The last salinity sample of its water table; null when never sampled, and always in a pen. */
+        public ?PaddockWaterTableSalinityEntity $lastWaterTableSalinity = null,
     ) {
     }
 

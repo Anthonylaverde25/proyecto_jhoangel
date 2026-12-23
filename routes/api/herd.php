@@ -26,6 +26,8 @@ use App\Http\Controllers\Api\PaddockController;
 use App\Http\Controllers\Api\PaddockCoverController;
 use App\Http\Controllers\Api\PaddockEnvironmentController;
 use App\Http\Controllers\Api\PaddockWaterloggingController;
+use App\Http\Controllers\Api\PaddockWaterTableController;
+use App\Http\Controllers\Api\PaddockWaterTableSalinityController;
 use App\Http\Controllers\Api\PassHeifersToGrowingController;
 use App\Http\Controllers\Api\PaternityController;
 use App\Http\Controllers\Api\ProcessCact01Controller;
@@ -158,6 +160,10 @@ Route::middleware('permission:herd.batches.view')->group(function (): void {
     Route::get('/paddocks/{id}/covers', [PaddockCoverController::class, 'index'])->whereNumber('id');
     // The times it was under water; the current one also comes with the occupancy.
     Route::get('/paddocks/{id}/waterloggings', [PaddockWaterloggingController::class, 'index'])->whereNumber('id');
+    // How deep its water table was each time it was measured; the last one also comes with the occupancy.
+    Route::get('/paddocks/{id}/water-table-readings', [PaddockWaterTableController::class, 'index'])->whereNumber('id');
+    // How salty it was each time a sample was drawn, with the ranges to read it by.
+    Route::get('/paddocks/{id}/water-table-salinities', [PaddockWaterTableSalinityController::class, 'index'])->whereNumber('id');
 });
 
 Route::middleware('permission:herd.batches.write')->group(function (): void {
@@ -174,6 +180,12 @@ Route::middleware('permission:herd.batches.write')->group(function (): void {
     Route::post('/paddocks/{id}/waterloggings', [PaddockWaterloggingController::class, 'store'])->whereNumber('id');
     Route::put('/paddocks/{id}/waterloggings/{waterloggingId}', [PaddockWaterloggingController::class, 'update'])->whereNumber(['id', 'waterloggingId']);
     Route::delete('/paddocks/{id}/waterloggings/{waterloggingId}', [PaddockWaterloggingController::class, 'destroy'])->whereNumber(['id', 'waterloggingId']);
+    Route::post('/paddocks/{id}/water-table-readings', [PaddockWaterTableController::class, 'store'])->whereNumber('id');
+    Route::put('/paddocks/{id}/water-table-readings/{readingId}', [PaddockWaterTableController::class, 'update'])->whereNumber(['id', 'readingId']);
+    Route::delete('/paddocks/{id}/water-table-readings/{readingId}', [PaddockWaterTableController::class, 'destroy'])->whereNumber(['id', 'readingId']);
+    Route::post('/paddocks/{id}/water-table-salinities', [PaddockWaterTableSalinityController::class, 'store'])->whereNumber('id');
+    Route::put('/paddocks/{id}/water-table-salinities/{sampleId}', [PaddockWaterTableSalinityController::class, 'update'])->whereNumber(['id', 'sampleId']);
+    Route::delete('/paddocks/{id}/water-table-salinities/{sampleId}', [PaddockWaterTableSalinityController::class, 'destroy'])->whereNumber(['id', 'sampleId']);
     // The same moves from an AI client (see RestrictMcpTokenScope): `dry_run` is the review step.
     Route::post('/batches/{id}/ai-paddock-move', [PaddockController::class, 'aiMove'])->whereNumber('id');
     Route::post('/paddocks/{id}/ai-rotate', [PaddockController::class, 'aiRotate'])->whereNumber('id');

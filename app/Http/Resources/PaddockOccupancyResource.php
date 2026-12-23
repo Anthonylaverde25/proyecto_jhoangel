@@ -66,6 +66,10 @@ class PaddockOccupancyResource extends JsonResource
             'waterlogging' => $waterlogging === null ? null : (new PaddockWaterloggingResource($waterlogging))->toArray($request),
             // The times it was under water and its low land; null when there is nothing to tell.
             'waterlogging_tendency' => PaddockWaterloggingResource::tendency($o->waterloggingTendency()),
+            // Its last reading, with what it changed; null when it was never measured.
+            'water_table' => PaddockWaterTableReadingResource::rows($o->lastWaterTableReadings)[0] ?? null,
+            // Its last salinity sample, with a day of its own; null when it was never sampled.
+            'water_table_salinity' => $o->lastWaterTableSalinity === null ? null : PaddockWaterTableSalinityResource::row($o->lastWaterTableSalinity),
         ];
     }
 

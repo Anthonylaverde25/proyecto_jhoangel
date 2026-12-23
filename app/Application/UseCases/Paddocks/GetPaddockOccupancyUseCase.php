@@ -10,6 +10,8 @@ use App\Core\Interfaces\IPaddockCoverRepository;
 use App\Core\Interfaces\IPaddockEnvironmentRepository;
 use App\Core\Interfaces\IPaddockRepository;
 use App\Core\Interfaces\IPaddockWaterloggingRepository;
+use App\Core\Interfaces\IPaddockWaterTableRepository;
+use App\Core\Interfaces\IPaddockWaterTableSalinityRepository;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\ValueObjects\PaddockBatch;
@@ -29,6 +31,8 @@ final class GetPaddockOccupancyUseCase
         private readonly IPaddockCoverRepository $covers,
         private readonly IPaddockEnvironmentRepository $environments,
         private readonly IPaddockWaterloggingRepository $waterloggings,
+        private readonly IPaddockWaterTableRepository $waterTable,
+        private readonly IPaddockWaterTableSalinityRepository $salinities,
     ) {
     }
 
@@ -44,6 +48,8 @@ final class GetPaddockOccupancyUseCase
         $covers = $this->covers->currentByPaddock($companyId);
         $environments = $this->environments->byPaddock($companyId);
         $waterloggings = $this->waterloggings->byPaddock($companyId);
+        $waterTable = $this->waterTable->lastTwoByPaddock($companyId);
+        $salinities = $this->salinities->lastByPaddock($companyId);
         $paddocks = $this->paddocks->findAll($companyId, onlyActive: true);
         // An empty batch has nothing to graze: it is not "a batch without a paddock", but it can be brought into one.
         $loose = $this->paddocks->batchesWithoutPaddock($companyId);
@@ -62,6 +68,8 @@ final class GetPaddockOccupancyUseCase
                 $paddock->kind === PaddockKind::PASTURE ? $covers[$paddock->id] ?? null : null,
                 $paddock->kind === PaddockKind::PASTURE ? $environments[$paddock->id] ?? [] : [],
                 $paddock->kind === PaddockKind::PASTURE ? $waterloggings[$paddock->id] ?? [] : [],
+                $paddock->kind === PaddockKind::PASTURE ? $waterTable[$paddock->id] ?? [] : [],
+                $paddock->kind === PaddockKind::PASTURE ? $salinities[$paddock->id] ?? null : null,
             ),
             $paddocks,
         );

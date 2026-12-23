@@ -15,6 +15,7 @@ use Database\Seeders\PaddockBoundaryDemoSeeder;
 use Database\Seeders\PaddockCoverDemoSeeder;
 use Database\Seeders\PaddockEnvironmentDemoSeeder;
 use Database\Seeders\PaddockWaterloggingDemoSeeder;
+use Database\Seeders\PaddockWaterTableDemoSeeder;
 use Database\Seeders\RodeoDemoSeeder;
 use Database\Seeders\SanitaryBullsScenarioSeeder;
 use Illuminate\Support\Facades\DB;
@@ -387,6 +388,21 @@ class TenantSeedTest extends TestCase
 
         $this->assertDatabaseCount('paddock_waterloggings', 4);
         $this->assertNotNull($rows('Potrero Bajo')->last());
+    }
+
+    public function test_two_paddocks_come_with_their_water_table_and_seeding_again_keeps_what_was_corrected(): void
+    {
+        $this->assertDatabaseCount('paddock_water_table_readings', 6);
+
+        $this->assertDatabaseCount('paddock_water_table_salinities', 3);
+
+        $last = DB::table('paddock_water_table_readings')->orderByDesc('measured_on')->orderBy('id')->value('id');
+        DB::table('paddock_water_table_readings')->where('id', $last)->update(['depth_m' => 0.9]);
+        $this->seed(PaddockWaterTableDemoSeeder::class);
+
+        $this->assertDatabaseCount('paddock_water_table_readings', 6);
+        $this->assertEquals(0.9, DB::table('paddock_water_table_readings')->where('id', $last)->value('depth_m'));
+        $this->assertDatabaseCount('paddock_water_table_salinities', 3);
     }
 
     /** @return array<string, array<string, ?float>> paddock name => kind of land => hectares */
