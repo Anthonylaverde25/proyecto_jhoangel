@@ -9,6 +9,7 @@ use App\Core\Interfaces\IAssistantConversationRepository;
 use App\Core\Interfaces\IAssistantGateway;
 use App\Core\Interfaces\IFiscalDocumentReader;
 use App\Core\Interfaces\IFiscalItemMatcher;
+use App\Core\Interfaces\ILiveTranscriptionGateway;
 use App\Core\Interfaces\IMcpAuthorizationCodeRepository;
 use App\Core\Interfaces\IMcpConnectionRepository;
 use App\Core\Interfaces\IMcpOAuthClientRepository;
@@ -23,6 +24,7 @@ use App\Core\Interfaces\IWhatsAppConversationRepository;
 use App\Core\Interfaces\IWhatsAppGateway;
 use App\Infrastructure\Assistant\AiAgentAssistantGateway;
 use App\Infrastructure\Assistant\AiAgentCaravanTagReaderGateway;
+use App\Infrastructure\Assistant\AiAgentLiveTranscriptionGateway;
 use App\Infrastructure\Assistant\AiAgentTranscriptionGateway;
 use App\Infrastructure\Assistant\AiAgentWhatsAppAssistantGateway;
 use App\Infrastructure\Auth\SanctumMcpTokenGateway;
@@ -53,6 +55,7 @@ final class AssistantServiceProvider extends ServiceProvider
         IAssistantGateway::class => AiAgentAssistantGateway::class,
         IFiscalDocumentReader::class => AiAgentFiscalDocumentReader::class,
         IFiscalItemMatcher::class => AiAgentFiscalItemMatcher::class,
+        ILiveTranscriptionGateway::class => AiAgentLiveTranscriptionGateway::class,
         IMcpAuthorizationCodeRepository::class => EloquentMcpAuthorizationCodeRepository::class,
         IMcpConnectionRepository::class => EloquentMcpConnectionRepository::class,
         IMcpOAuthClientRepository::class => EloquentMcpOAuthClientRepository::class,

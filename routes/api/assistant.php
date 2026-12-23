@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Api\AiActivityController;
 use App\Http\Controllers\Api\AssistantController;
 use App\Http\Controllers\Api\AssistantConversationController;
+use App\Http\Controllers\Api\AssistantDictationController;
 use App\Http\Controllers\Api\McpAuthorizationController;
 use App\Http\Controllers\Api\McpConnectionController;
 use App\Http\Controllers\Api\McpSessionController;
@@ -23,6 +24,13 @@ Route::controller(AssistantConversationController::class)->prefix('assistant/con
     Route::patch('/{uuid}', 'update');
     Route::delete('/{uuid}', 'destroy');
     Route::post('/{uuid}/messages', 'sendMessage');
+});
+
+// Dictation for the message box: a permit to stream to the speech-to-text provider, and the recording
+// as a backup when the live connection fails.
+Route::controller(AssistantDictationController::class)->prefix('assistant/dictation')->group(function (): void {
+    Route::post('/session', 'session');
+    Route::post('/transcription', 'transcription');
 });
 
 // AI clients over MCP (Claude, Gemini): read-only connections served by ai-agent.

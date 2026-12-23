@@ -5,15 +5,14 @@ declare(strict_types=1);
 namespace App\Application\UseCases\WhatsApp;
 
 use App\Application\DTOs\WhatsApp\ResolvedConversationCompanyDTO;
+use App\Application\Services\Assistant\TranscriptionVocabularyBuilder;
 use App\Application\UseCases\ServiceReminders\AnswerServiceLocationReminderUseCase;
 use App\Core\Entities\CompanyEntity;
 use App\Core\Entities\McpConnectionEntity;
 use App\Core\Entities\WhatsAppConversationEntity;
 use App\Core\Exceptions\AssistantUnavailableException;
 use App\Core\Exceptions\AudioTranscriptionException;
-use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\ICaravanTagReaderGateway;
-use App\Core\Interfaces\ICompanyRepository;
 use App\Core\Interfaces\IMcpConnectionRepository;
 use App\Core\Interfaces\IMcpTokenGateway;
 use App\Core\Interfaces\ITranscriptionGateway;
@@ -61,8 +60,7 @@ final class ProcessWhatsAppMessageUseCase
         private readonly IWhatsAppChannelRuntime $runtime,
         private readonly ITranscriptionGateway $transcription,
         private readonly ICaravanTagReaderGateway $caravanTags,
-        private readonly ICompanyRepository $companies,
-        private readonly IBatchRepository $batches,
+        private readonly TranscriptionVocabularyBuilder $vocabulary,
         private readonly AnswerServiceLocationReminderUseCase $answerReminder,
     ) {
     }
@@ -518,7 +516,7 @@ final class ProcessWhatsAppMessageUseCase
             return null;
         }
 
-        $vocabulary = $this->buildTranscriptionVocabulary($conversation);
+        $vocabulary = ($this->vocabulary)($conversation->getUserId(), $conversation->getActiveCompanyId());
 
         try {
             $result = $this->transcription->transcribe($media['bytes'], $media['mime_type'], $vocabulary);
@@ -651,32 +649,6 @@ final class ProcessWhatsAppMessageUseCase
         }
 
         return "📷 _Leí la caravana {$m[1]}_";
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function buildTranscriptionVocabulary(WhatsAppConversationEntity $conversation): array
-    {
-        $terms = [];
-        foreach ($this->companies->getForUser($conversation->getUserId()) as $company) {
-            $name = trim($company->getName());
-            if ($name !== '') {
-                $terms[] = $name;
-            }
-        }
-
-        $activeCompanyId = $conversation->getActiveCompanyId();
-        if ($activeCompanyId !== null) {
-            foreach ($this->batches->findActiveNamesByCompanyId($activeCompanyId) as $batchName) {
-                $trimmed = trim($batchName);
-                if ($trimmed !== '') {
-                    $terms[] = $trimmed;
-                }
-            }
-        }
-
-        return array_values(array_unique($terms));
     }
 
     private function replyAndClose(

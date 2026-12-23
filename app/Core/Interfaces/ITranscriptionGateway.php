@@ -8,7 +8,8 @@ use App\Core\Exceptions\AssistantUnavailableException;
 use App\Core\Exceptions\AudioTranscriptionException;
 
 /**
- * Speech-to-text gateway for WhatsApp voice notes (plan v2, Part 04 §5).
+ * Speech-to-text gateway for recorded audio: WhatsApp voice notes (plan v2, Part 04 §5) and the
+ * backup of the web dictation.
  */
 interface ITranscriptionGateway
 {
