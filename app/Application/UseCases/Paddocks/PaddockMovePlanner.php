@@ -13,9 +13,11 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use App\Core\Exceptions\PaddockException;
 use App\Core\Interfaces\IPaddockCoverRepository;
 use App\Core\Interfaces\IPaddockRepository;
+use App\Core\Interfaces\IPaddockWaterloggingRepository;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\Entities\PaddockCoverEntity;
+use App\Core\Entities\PaddockWaterloggingEntity;
 use App\Core\Entities\ServiceOrderBatchEntity;
 use App\Core\Entities\ServiceOrderEntity;
 use App\Core\ValueObjects\PaddockMoveService;
@@ -41,6 +43,7 @@ final class PaddockMovePlanner
         private readonly PlaceBatchReader $placeBatches,
         private readonly PaddockOccupancyPolicy $occupancy,
         private readonly IPaddockCoverRepository $covers,
+        private readonly IPaddockWaterloggingRepository $waterloggings,
     ) {
     }
 
@@ -77,6 +80,7 @@ final class PaddockMovePlanner
             $date,
             now()->toDateString(),
             $paddockId !== null ? $this->coverOn($paddockId, $date, $companyId) : null,
+            $paddockId !== null ? $this->waterloggingOn($paddockId, $date, $companyId) : null,
         );
 
         $preview = $preview->withService($this->serviceOf($batchId, array_merge([$batchId], $alsoArriving), $paddockId, $date, $companyId));
@@ -90,6 +94,18 @@ final class PaddockMovePlanner
         foreach ($this->covers->ofPaddock($paddockId, $companyId) as $cover) {
             if ($cover->standsOn($date)) {
                 return $cover;
+            }
+        }
+
+        return null;
+    }
+
+    /** The water the paddock had on the day of the move. */
+    private function waterloggingOn(int $paddockId, string $date, int $companyId): ?PaddockWaterloggingEntity
+    {
+        foreach ($this->waterloggings->ofPaddock($paddockId, $companyId) as $waterlogging) {
+            if ($waterlogging->standsOn($date)) {
+                return $waterlogging;
             }
         }
 

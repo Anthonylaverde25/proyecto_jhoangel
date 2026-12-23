@@ -61,6 +61,8 @@ class TenantDatabaseSeeder extends Seeder
             PaddockCoverDemoSeeder::class,
             // The kinds of land of three of those paddocks (upland, midslope, lowlands).
             PaddockEnvironmentDemoSeeder::class,
+            // Water in two of them: one still waterlogged, one already dry
+            PaddockWaterloggingDemoSeeder::class,
             // Outlines over the satellite photo for the paddocks of both companies (E4).
             PaddockBoundaryDemoSeeder::class,
             // Base units and categories for every company (the company observer does not run here),

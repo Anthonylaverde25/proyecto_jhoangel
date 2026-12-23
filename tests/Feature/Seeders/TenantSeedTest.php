@@ -14,6 +14,7 @@ use Database\Seeders\EntryOrderSampleSheetSeeder;
 use Database\Seeders\PaddockBoundaryDemoSeeder;
 use Database\Seeders\PaddockCoverDemoSeeder;
 use Database\Seeders\PaddockEnvironmentDemoSeeder;
+use Database\Seeders\PaddockWaterloggingDemoSeeder;
 use Database\Seeders\RodeoDemoSeeder;
 use Database\Seeders\SanitaryBullsScenarioSeeder;
 use Illuminate\Support\Facades\DB;
@@ -367,6 +368,25 @@ class TenantSeedTest extends TestCase
 
         $expected['Potrero Sur'] = ['MIDSLOPE' => null];
         $this->assertEquals($expected, $this->environmentsByPaddock());
+    }
+
+    public function test_two_paddocks_come_with_their_water_and_seeding_again_keeps_what_was_corrected(): void
+    {
+        $rows = static fn (string $name): \Illuminate\Support\Collection => DB::table('paddock_waterloggings')
+            ->join('paddocks', 'paddocks.id', '=', 'paddock_waterloggings.paddock_id')
+            ->where('paddocks.name', $name)->orderBy('started_on')->pluck('ended_on');
+
+        $this->assertDatabaseCount('paddock_waterloggings', 4);
+        $this->assertCount(3, $rows('Potrero Bajo'));
+        $this->assertNull($rows('Potrero Bajo')->last());
+        $this->assertNotNull($rows('Potrero Oeste')->sole());
+
+        // The water is gone: seeding again does not bring it back.
+        DB::table('paddock_waterloggings')->whereNull('ended_on')->update(['ended_on' => now()->toDateString()]);
+        $this->seed(PaddockWaterloggingDemoSeeder::class);
+
+        $this->assertDatabaseCount('paddock_waterloggings', 4);
+        $this->assertNotNull($rows('Potrero Bajo')->last());
     }
 
     /** @return array<string, array<string, ?float>> paddock name => kind of land => hectares */

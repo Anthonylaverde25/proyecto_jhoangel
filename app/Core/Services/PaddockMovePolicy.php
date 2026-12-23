@@ -7,8 +7,10 @@ namespace App\Core\Services;
 use App\Core\Entities\BatchPaddockStayEntity;
 use App\Core\Entities\PaddockCoverEntity;
 use App\Core\Entities\PaddockEntity;
+use App\Core\Entities\PaddockWaterloggingEntity;
 use App\Core\Enums\PaddockKind;
 use App\Core\Enums\PaddockLandUse;
+use App\Core\Enums\WaterloggingExtent;
 use App\Core\Exceptions\PaddockException;
 use App\Core\ValueObjects\CoverForage;
 use App\Core\ValueObjects\PaddockBatch;
@@ -25,6 +27,7 @@ final class PaddockMovePolicy
     /**
      * @param list<PaddockBatch> $occupants batches in the target paddock today (the moving one excluded)
      * @param PaddockCoverEntity|null $cover what the target paddock was used for on the day of the move
+     * @param PaddockWaterloggingEntity|null $waterlogging the water it had that day
      */
     public function preview(
         PaddockBatch $batch,
@@ -35,6 +38,7 @@ final class PaddockMovePolicy
         string $date,
         string $today,
         ?PaddockCoverEntity $cover = null,
+        ?PaddockWaterloggingEntity $waterlogging = null,
     ): PaddockMovePreview {
         $this->assertBatchCanMove($batch);
         $this->assertDate($date, $today, $current, $last);
@@ -54,7 +58,7 @@ final class PaddockMovePolicy
             throw PaddockException::on('paddock_id', "{$batch->name} ya está en {$target->name}.");
         }
 
-        return new PaddockMovePreview($batch, $current, $target, $date, $occupants, $this->warnings($batch, $target, $occupants, $cover));
+        return new PaddockMovePreview($batch, $current, $target, $date, $occupants, $this->warnings($batch, $target, $occupants, $cover, $waterlogging));
     }
 
     private function assertBatchCanMove(PaddockBatch $batch): void
@@ -91,9 +95,14 @@ final class PaddockMovePolicy
      * @param list<PaddockBatch> $occupants
      * @return list<string>
      */
-    private function warnings(PaddockBatch $batch, PaddockEntity $target, array $occupants, ?PaddockCoverEntity $cover): array
+    private function warnings(PaddockBatch $batch, PaddockEntity $target, array $occupants, ?PaddockCoverEntity $cover, ?PaddockWaterloggingEntity $waterlogging): array
     {
         $warnings = [];
+
+        // First: with water on the ground, whether the batch goes in at all is the question. A pen has none recorded.
+        if ($waterlogging !== null && $target->kind === PaddockKind::PASTURE) {
+            $warnings[] = $this->waterloggingWarning($target, $waterlogging);
+        }
 
         if ($cover?->landUse === PaddockLandUse::CROP) {
             $plants = implode(', ', array_map(static fn (CoverForage $f): string => $f->name, $cover->forages));
@@ -113,5 +122,21 @@ final class PaddockMovePolicy
         }
 
         return $warnings;
+    }
+
+    private function waterloggingWarning(PaddockEntity $target, PaddockWaterloggingEntity $waterlogging): string
+    {
+        $since = (new \DateTimeImmutable($waterlogging->startedOn))->format('d/m/Y');
+        $verb = $waterlogging->isOpen() ? 'está' : 'estaba ese día';
+        if ($waterlogging->extent === WaterloggingExtent::TOTAL) {
+            return "{$target->name} {$verb} totalmente anegado, desde el {$since}.";
+        }
+        $area = match (true) {
+            $waterlogging->areaHa === null => '',
+            $target->areaHa === null => ': '.PaddockWaterloggingEntity::hectares($waterlogging->areaHa).' ha con agua',
+            default => ': '.PaddockWaterloggingEntity::hectares($waterlogging->areaHa).' de '.PaddockWaterloggingEntity::hectares($target->areaHa).' ha con agua',
+        };
+
+        return "{$target->name} {$verb} anegado en parte, desde el {$since}{$area}.";
     }
 }

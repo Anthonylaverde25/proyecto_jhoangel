@@ -6,6 +6,7 @@ namespace App\Core\ValueObjects;
 
 use App\Core\Entities\PaddockCoverEntity;
 use App\Core\Entities\PaddockEntity;
+use App\Core\Entities\PaddockWaterloggingEntity;
 
 /**
  * A paddock today: its batches, heads and kg, since when it is occupied, or since when it rests.
@@ -25,6 +26,7 @@ final readonly class PaddockOccupancy
      * @param list<array{caravan_id: int, tag: string, order_id: int, code: string, batch_id: ?int, batch_name: ?string, since: string}> $bullsServingHere bulls of a batch elsewhere that serve here
      * @param list<array{caravan_id: int, tag: string, order_id: int, code: string, batch_id: ?int, paddock_id: int, paddock_name: ?string}> $bullsServingAway bulls of a batch here that serve in another paddock
      * @param list<PaddockEnvironmentArea> $environments
+     * @param list<PaddockWaterloggingEntity> $waterloggings
      */
     public function __construct(
         public PaddockEntity $paddock,
@@ -39,7 +41,26 @@ final readonly class PaddockOccupancy
         public ?PaddockCoverEntity $cover = null,
         /** Its kinds of land, highest first; empty when nobody declared them, and always in a pen. */
         public array $environments = [],
+        /** Every time it was under water, newest first; always empty in a pen. */
+        public array $waterloggings = [],
     ) {
+    }
+
+    /** The water it has today; null when it has none. */
+    public function currentWaterlogging(): ?PaddockWaterloggingEntity
+    {
+        foreach ($this->waterloggings as $waterlogging) {
+            if ($waterlogging->isOpen()) {
+                return $waterlogging;
+            }
+        }
+
+        return null;
+    }
+
+    public function waterloggingTendency(): ?PaddockWaterloggingTendency
+    {
+        return PaddockWaterloggingTendency::of($this->paddock, $this->waterloggings, $this->environments);
     }
 
     public function isOccupied(): bool

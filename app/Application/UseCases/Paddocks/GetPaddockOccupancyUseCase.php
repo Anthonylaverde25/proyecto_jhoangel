@@ -9,6 +9,7 @@ use App\Core\Enums\PaddockKind;
 use App\Core\Interfaces\IPaddockCoverRepository;
 use App\Core\Interfaces\IPaddockEnvironmentRepository;
 use App\Core\Interfaces\IPaddockRepository;
+use App\Core\Interfaces\IPaddockWaterloggingRepository;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
 use App\Core\ValueObjects\PaddockBatch;
@@ -27,6 +28,7 @@ final class GetPaddockOccupancyUseCase
         private readonly IServiceOrderRepository $orders,
         private readonly IPaddockCoverRepository $covers,
         private readonly IPaddockEnvironmentRepository $environments,
+        private readonly IPaddockWaterloggingRepository $waterloggings,
     ) {
     }
 
@@ -41,6 +43,7 @@ final class GetPaddockOccupancyUseCase
         $categoryWeights = $this->paddocks->categoryWeightsByPaddock($companyId);
         $covers = $this->covers->currentByPaddock($companyId);
         $environments = $this->environments->byPaddock($companyId);
+        $waterloggings = $this->waterloggings->byPaddock($companyId);
         $paddocks = $this->paddocks->findAll($companyId, onlyActive: true);
         // An empty batch has nothing to graze: it is not "a batch without a paddock", but it can be brought into one.
         $loose = $this->paddocks->batchesWithoutPaddock($companyId);
@@ -58,6 +61,7 @@ final class GetPaddockOccupancyUseCase
                 $away[$paddock->id] ?? [],
                 $paddock->kind === PaddockKind::PASTURE ? $covers[$paddock->id] ?? null : null,
                 $paddock->kind === PaddockKind::PASTURE ? $environments[$paddock->id] ?? [] : [],
+                $paddock->kind === PaddockKind::PASTURE ? $waterloggings[$paddock->id] ?? [] : [],
             ),
             $paddocks,
         );

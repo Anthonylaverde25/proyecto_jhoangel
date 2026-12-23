@@ -144,6 +144,7 @@ final class LivestockServiceProvider extends ServiceProvider
         \App\Core\Interfaces\IForageRepository::class => \App\Infrastructure\Persistence\EloquentForageRepository::class,
         \App\Core\Interfaces\IPaddockCoverRepository::class => \App\Infrastructure\Persistence\EloquentPaddockCoverRepository::class,
         \App\Core\Interfaces\IPaddockEnvironmentRepository::class => \App\Infrastructure\Persistence\EloquentPaddockEnvironmentRepository::class,
+        \App\Core\Interfaces\IPaddockWaterloggingRepository::class => \App\Infrastructure\Persistence\EloquentPaddockWaterloggingRepository::class,
         \App\Core\Interfaces\ICompanyForageCatalogRepository::class => \App\Infrastructure\Persistence\EloquentCompanyForageCatalogRepository::class,
         \App\Core\Interfaces\IServiceOrderPlaceRepository::class => \App\Infrastructure\Persistence\EloquentServiceOrderPlaceRepository::class,
         \App\Core\Interfaces\IServicePlaceReader::class => \App\Infrastructure\Persistence\EloquentServicePlaceReader::class,

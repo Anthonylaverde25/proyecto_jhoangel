@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\PaddockBoundaryController;
 use App\Http\Controllers\Api\PaddockController;
 use App\Http\Controllers\Api\PaddockCoverController;
 use App\Http\Controllers\Api\PaddockEnvironmentController;
+use App\Http\Controllers\Api\PaddockWaterloggingController;
 use App\Http\Controllers\Api\PassHeifersToGrowingController;
 use App\Http\Controllers\Api\PaternityController;
 use App\Http\Controllers\Api\ProcessCact01Controller;
@@ -155,6 +156,8 @@ Route::middleware('permission:herd.batches.view')->group(function (): void {
     Route::get('/batches/{id}/paddock-history', [PaddockController::class, 'batchHistory'])->whereNumber('id');
     // What the paddock was used for over time (forage, natural field, stubble, crop) and its plants.
     Route::get('/paddocks/{id}/covers', [PaddockCoverController::class, 'index'])->whereNumber('id');
+    // The times it was under water; the current one also comes with the occupancy.
+    Route::get('/paddocks/{id}/waterloggings', [PaddockWaterloggingController::class, 'index'])->whereNumber('id');
 });
 
 Route::middleware('permission:herd.batches.write')->group(function (): void {
@@ -168,6 +171,9 @@ Route::middleware('permission:herd.batches.write')->group(function (): void {
     Route::delete('/paddocks/{id}/covers/{coverId}', [PaddockCoverController::class, 'destroy'])->whereNumber(['id', 'coverId']);
     // Its kinds of land, all at once; they are read with the occupancy.
     Route::put('/paddocks/{id}/environments', [PaddockEnvironmentController::class, 'update'])->whereNumber('id');
+    Route::post('/paddocks/{id}/waterloggings', [PaddockWaterloggingController::class, 'store'])->whereNumber('id');
+    Route::put('/paddocks/{id}/waterloggings/{waterloggingId}', [PaddockWaterloggingController::class, 'update'])->whereNumber(['id', 'waterloggingId']);
+    Route::delete('/paddocks/{id}/waterloggings/{waterloggingId}', [PaddockWaterloggingController::class, 'destroy'])->whereNumber(['id', 'waterloggingId']);
     // The same moves from an AI client (see RestrictMcpTokenScope): `dry_run` is the review step.
     Route::post('/batches/{id}/ai-paddock-move', [PaddockController::class, 'aiMove'])->whereNumber('id');
     Route::post('/paddocks/{id}/ai-rotate', [PaddockController::class, 'aiRotate'])->whereNumber('id');

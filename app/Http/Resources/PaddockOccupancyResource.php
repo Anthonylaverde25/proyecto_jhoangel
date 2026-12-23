@@ -18,6 +18,7 @@ class PaddockOccupancyResource extends JsonResource
     {
         $o = $this->resource;
         $since = $o->occupiedSince();
+        $waterlogging = $o->currentWaterlogging();
 
         return [
             ...(new PaddockResource($o->paddock))->toArray($request),
@@ -61,6 +62,10 @@ class PaddockOccupancyResource extends JsonResource
             'current_cover' => $o->cover === null ? null : (new PaddockCoverResource($o->cover))->toArray($request),
             // Upland, midslope, lowlands, with their hectares if known; empty when it was never declared.
             'environments' => PaddockEnvironmentResource::rows($o->environments, $request),
+            // The water it has today; null when it has none.
+            'waterlogging' => $waterlogging === null ? null : (new PaddockWaterloggingResource($waterlogging))->toArray($request),
+            // The times it was under water and its low land; null when there is nothing to tell.
+            'waterlogging_tendency' => PaddockWaterloggingResource::tendency($o->waterloggingTendency()),
         ];
     }
 
