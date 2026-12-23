@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Artisan;
 use App\Application\UseCases\Paddocks\DrawPaddockBoundaryUseCase;
 use Database\Seeders\EntryOrderSampleSheetSeeder;
 use Database\Seeders\PaddockBoundaryDemoSeeder;
+use Database\Seeders\PaddockCoverDemoSeeder;
 use Database\Seeders\RodeoDemoSeeder;
 use Database\Seeders\SanitaryBullsScenarioSeeder;
 use Illuminate\Support\Facades\DB;
@@ -197,7 +198,7 @@ class TenantSeedTest extends TestCase
 
     public function test_every_batch_grazes_its_paddock_and_the_este_rests(): void
     {
-        $this->assertSame(array_keys(RodeoDemoSeeder::PADDOCKS), DB::table('paddocks')->where('company_id', $this->companyId)->orderBy('id')->pluck('name')->all());
+        $this->assertSame([...array_keys(RodeoDemoSeeder::PADDOCKS), ...array_keys(PaddockCoverDemoSeeder::MAIN_PADDOCKS)], DB::table('paddocks')->where('company_id', $this->companyId)->orderBy('id')->pluck('name')->all());
 
         $openStays = DB::table('batch_paddock_stays')
             ->join('batches', 'batches.id', '=', 'batch_paddock_stays.batch_id')
@@ -279,11 +280,11 @@ class TenantSeedTest extends TestCase
         $this->assertSame(RodeoDemoSeeder::COWS_WITH_CALF, DB::table('caravan_lineage')->where('is_nursing', true)->whereNotNull('mother_id')->count());
     }
 
-    public function test_the_second_company_works_with_a_single_paddock(): void
+    public function test_the_batches_of_the_second_company_share_a_single_paddock(): void
     {
         $companyId = (int) Company::query()->where('name', 'Hacienda Secundaria')->value('id');
 
-        $this->assertSame(['Potrero Único'], DB::table('paddocks')->where('company_id', $companyId)->pluck('name')->all());
+        $this->assertSame(['Potrero Único', 'La Avena'], DB::table('paddocks')->where('company_id', $companyId)->orderBy('id')->pluck('name')->all());
         $this->assertEqualsCanonicalizing(['Vientres', 'Recría', 'Toros'], DB::table('batches')->where('company_id', $companyId)->pluck('name')->all());
         $this->assertSame(20, DB::table('caravans')->where('company_id', $companyId)->count());
 
@@ -294,6 +295,57 @@ class TenantSeedTest extends TestCase
             ->pluck('batches.name')
             ->all();
         $this->assertEqualsCanonicalizing(['Vientres', 'Recría'], $inPaddock);
+    }
+
+    /** @return array<string, list<string>> paddock => its uses, oldest first: "USE start>end plants" */
+    private function usesByPaddock(): array
+    {
+        $uses = [];
+        foreach (DB::table('paddock_forage_covers as c')->join('paddocks as p', 'p.id', '=', 'c.paddock_id')->orderBy('c.id')->get(['c.*', 'p.name']) as $cover) {
+            $plants = DB::table('paddock_cover_forages as cf')->join('forages as f', 'f.id', '=', 'cf.forage_id')
+                ->where('cf.paddock_forage_cover_id', $cover->id)->orderBy('f.code')->pluck('f.code')->implode('+');
+            $day = static fn (?string $date): string => $date === null ? '' : substr($date, 0, 10);
+            $uses[$cover->name][] = trim("{$cover->land_use} {$day($cover->started_on)}>{$day($cover->ended_on)} {$plants}");
+        }
+
+        return $uses;
+    }
+
+    public function test_every_pasture_has_its_use_and_between_them_all_four_are_seen(): void
+    {
+        $this->assertEquals([
+            'Potrero Norte' => ['CROP 2023-11-05>2024-03-20 SOYBEAN', 'FORAGE 2024-03-20> TALL_FESCUE+WHITE_CLOVER'],
+            'Potrero Sur' => ['FORAGE 2025-03-25> ALFALFA+ORCHARDGRASS'],
+            'Potrero Este' => ['FORAGE 2026-03-10>2026-12-05 HAIRY_VETCH+WHITE_OAT', 'FORAGE 2026-12-05> FORAGE_SORGHUM'],
+            'Potrero Oeste' => ['CROP 2025-11-15>2026-04-20 SOYBEAN', 'STUBBLE 2026-04-20>2026-10-20 SOYBEAN', 'CROP 2026-10-20> MAIZE'],
+            'Potrero Chico' => ['CROP 2026-07-05>2026-12-12 FORAGE_BARLEY', 'STUBBLE 2026-12-12> FORAGE_BARLEY'],
+            'Potrero Bajo' => ['NATURAL > NARROWLEAF_TREFOIL'],
+            'Potrero Único' => ['NATURAL >'],
+            'La Avena' => ['FORAGE 2026-03-10>2026-08-15 WHITE_OAT', 'CROP 2026-08-15> WHITE_OAT'],
+        ], $this->usesByPaddock());
+    }
+
+    public function test_no_batch_stands_on_a_crop(): void
+    {
+        $this->assertSame(0, DB::table('batch_paddock_stays as s')
+            ->join('paddock_forage_covers as c', 'c.paddock_id', '=', 's.paddock_id')
+            ->whereNull('s.left_on')->whereNull('c.ended_on')->where('c.land_use', 'CROP')->count());
+    }
+
+    public function test_seeding_the_uses_again_only_fills_the_paddocks_without_one(): void
+    {
+        $expected = $this->usesByPaddock();
+        $id = static fn (string $name): int => (int) DB::table('paddocks')->where('name', $name)->value('id');
+        // The producer changed one and the other lost its history.
+        DB::table('paddock_forage_covers')->where('paddock_id', $id('Potrero Sur'))->update(['land_use' => 'NATURAL']);
+        DB::table('paddock_forage_covers')->where('paddock_id', $id('Potrero Oeste'))->delete();
+        $paddocks = DB::table('paddocks')->count();
+
+        $this->seed(PaddockCoverDemoSeeder::class);
+
+        $expected['Potrero Sur'] = ['NATURAL 2025-03-25> ALFALFA+ORCHARDGRASS'];
+        $this->assertEquals($expected, $this->usesByPaddock());
+        $this->assertSame($paddocks, DB::table('paddocks')->count());
     }
 
     /** @return array<string, float> paddock name => hectares of its current outline */
@@ -311,7 +363,10 @@ class TenantSeedTest extends TestCase
     {
         $outlines = $this->currentOutlines();
 
-        $this->assertEqualsCanonicalizing(['Potrero Norte', 'Potrero Sur', 'Potrero Este', 'Corral de toros', 'Corral de engorde', 'Potrero Único'], array_keys($outlines));
+        $this->assertEqualsCanonicalizing(['Potrero Norte', 'Potrero Sur', 'Potrero Este', 'Corral de toros', 'Corral de engorde', 'Potrero Oeste', 'Potrero Chico', 'Potrero Bajo', 'Potrero Único', 'La Avena'], array_keys($outlines));
+        foreach (PaddockCoverDemoSeeder::MAIN_PADDOCKS + PaddockCoverDemoSeeder::SECONDARY_PADDOCKS as $name => $declared) {
+            $this->assertEqualsWithDelta($declared, $outlines[$name], $declared * 0.05, "{$name} is within 5 % of its hectares.");
+        }
         // Norte within 5 % of its 100 ha, Sur beyond 5 % of its 120 ha, Único within 5 % of its 150 ha.
         $this->assertEqualsWithDelta(98.1, $outlines['Potrero Norte'], 0.1);
         $this->assertGreaterThan(126.0, $outlines['Potrero Sur']);

@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\ObtainCact01OrderController;
 use App\Http\Controllers\Api\OperationalKpiController;
 use App\Http\Controllers\Api\PaddockBoundaryController;
 use App\Http\Controllers\Api\PaddockController;
+use App\Http\Controllers\Api\PaddockCoverController;
 use App\Http\Controllers\Api\PassHeifersToGrowingController;
 use App\Http\Controllers\Api\PaternityController;
 use App\Http\Controllers\Api\ProcessCact01Controller;
@@ -151,6 +152,8 @@ Route::middleware('permission:herd.batches.view')->group(function (): void {
     Route::get('/paddocks/boundaries', [PaddockBoundaryController::class, 'index']);
     Route::get('/paddocks/{id}/history', [PaddockController::class, 'paddockHistory'])->whereNumber('id');
     Route::get('/batches/{id}/paddock-history', [PaddockController::class, 'batchHistory'])->whereNumber('id');
+    // What the paddock was used for over time (forage, natural field, stubble, crop) and its plants.
+    Route::get('/paddocks/{id}/covers', [PaddockCoverController::class, 'index'])->whereNumber('id');
 });
 
 Route::middleware('permission:herd.batches.write')->group(function (): void {
@@ -160,6 +163,8 @@ Route::middleware('permission:herd.batches.write')->group(function (): void {
     Route::post('/paddocks/{id}/rotate', [PaddockController::class, 'rotate'])->whereNumber('id');
     Route::post('/paddocks/{id}/bring/preview', [PaddockController::class, 'previewBring'])->whereNumber('id');
     Route::post('/paddocks/{id}/bring', [PaddockController::class, 'bring'])->whereNumber('id');
+    Route::post('/paddocks/{id}/covers', [PaddockCoverController::class, 'store'])->whereNumber('id');
+    Route::delete('/paddocks/{id}/covers/{coverId}', [PaddockCoverController::class, 'destroy'])->whereNumber(['id', 'coverId']);
     // The same moves from an AI client (see RestrictMcpTokenScope): `dry_run` is the review step.
     Route::post('/batches/{id}/ai-paddock-move', [PaddockController::class, 'aiMove'])->whereNumber('id');
     Route::post('/paddocks/{id}/ai-rotate', [PaddockController::class, 'aiRotate'])->whereNumber('id');

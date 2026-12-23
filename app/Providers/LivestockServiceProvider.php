@@ -141,6 +141,9 @@ final class LivestockServiceProvider extends ServiceProvider
         \App\Core\Interfaces\IBreedCompositionRepository::class => \App\Infrastructure\Persistence\EloquentBreedCompositionRepository::class,
         \App\Core\Interfaces\IPaddockRepository::class => \App\Infrastructure\Persistence\EloquentPaddockRepository::class,
         \App\Core\Interfaces\IPaddockBoundaryRepository::class => \App\Infrastructure\Persistence\EloquentPaddockBoundaryRepository::class,
+        \App\Core\Interfaces\IForageRepository::class => \App\Infrastructure\Persistence\EloquentForageRepository::class,
+        \App\Core\Interfaces\IPaddockCoverRepository::class => \App\Infrastructure\Persistence\EloquentPaddockCoverRepository::class,
+        \App\Core\Interfaces\ICompanyForageCatalogRepository::class => \App\Infrastructure\Persistence\EloquentCompanyForageCatalogRepository::class,
         \App\Core\Interfaces\IServiceOrderPlaceRepository::class => \App\Infrastructure\Persistence\EloquentServiceOrderPlaceRepository::class,
         \App\Core\Interfaces\IServicePlaceReader::class => \App\Infrastructure\Persistence\EloquentServicePlaceReader::class,
         \App\Core\Interfaces\IServiceOrderReminderRepository::class => \App\Infrastructure\Persistence\EloquentServiceOrderReminderRepository::class,
@@ -177,6 +180,7 @@ final class LivestockServiceProvider extends ServiceProvider
     {
         CaravanMovement::observe(CaravanMovementServiceExposureObserver::class);
         CaravanMovement::observe(\App\Infrastructure\Observers\CaravanMovementPaddockStayObserver::class);
+        \App\Models\Company::observe(\App\Infrastructure\Observers\CompanyForageCatalogObserver::class);
         Caravan::observe(CaravanBatchAssignmentObserver::class);
     }
 }

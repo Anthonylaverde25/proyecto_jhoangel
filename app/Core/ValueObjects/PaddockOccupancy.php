@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Core\ValueObjects;
 
+use App\Core\Entities\PaddockCoverEntity;
 use App\Core\Entities\PaddockEntity;
 
 /**
@@ -33,6 +34,8 @@ final readonly class PaddockOccupancy
         public array $categoryWeights = [],
         public array $bullsServingHere = [],
         public array $bullsServingAway = [],
+        /** What it is used for today; null when nobody recorded it, and always in a pen. */
+        public ?PaddockCoverEntity $cover = null,
     ) {
     }
 

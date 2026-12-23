@@ -24,6 +24,8 @@ use Illuminate\Support\Facades\DB;
  *  - Corral de toros (pen): the Torada, the fit bulls TR-001..004 and one bull never evaluated.
  *  - Corral de engorde (pen): Invernada (10 steers finished on a ration).
  *
+ * What each paddock is used for, and three more left for crops, come from PaddockCoverDemoSeeder.
+ *
  * Every animal has its category, breed, color, teeth and a weight history, and every batch its curve
  * from those weights, so no figure on screen is made up. The test scenarios add their own batches on
  * demand (TestScenariosSeeder).

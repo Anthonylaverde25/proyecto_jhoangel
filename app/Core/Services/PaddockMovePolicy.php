@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace App\Core\Services;
 
 use App\Core\Entities\BatchPaddockStayEntity;
+use App\Core\Entities\PaddockCoverEntity;
 use App\Core\Entities\PaddockEntity;
 use App\Core\Enums\PaddockKind;
+use App\Core\Enums\PaddockLandUse;
 use App\Core\Exceptions\PaddockException;
+use App\Core\ValueObjects\CoverForage;
 use App\Core\ValueObjects\PaddockBatch;
 use App\Core\ValueObjects\PaddockMovePreview;
 
@@ -21,6 +24,7 @@ final class PaddockMovePolicy
 {
     /**
      * @param list<PaddockBatch> $occupants batches in the target paddock today (the moving one excluded)
+     * @param PaddockCoverEntity|null $cover what the target paddock was used for on the day of the move
      */
     public function preview(
         PaddockBatch $batch,
@@ -30,6 +34,7 @@ final class PaddockMovePolicy
         array $occupants,
         string $date,
         string $today,
+        ?PaddockCoverEntity $cover = null,
     ): PaddockMovePreview {
         $this->assertBatchCanMove($batch);
         $this->assertDate($date, $today, $current, $last);
@@ -49,7 +54,7 @@ final class PaddockMovePolicy
             throw PaddockException::on('paddock_id', "{$batch->name} ya está en {$target->name}.");
         }
 
-        return new PaddockMovePreview($batch, $current, $target, $date, $occupants, $this->warnings($batch, $target, $occupants));
+        return new PaddockMovePreview($batch, $current, $target, $date, $occupants, $this->warnings($batch, $target, $occupants, $cover));
     }
 
     private function assertBatchCanMove(PaddockBatch $batch): void
@@ -86,9 +91,14 @@ final class PaddockMovePolicy
      * @param list<PaddockBatch> $occupants
      * @return list<string>
      */
-    private function warnings(PaddockBatch $batch, PaddockEntity $target, array $occupants): array
+    private function warnings(PaddockBatch $batch, PaddockEntity $target, array $occupants, ?PaddockCoverEntity $cover): array
     {
         $warnings = [];
+
+        if ($cover?->landUse === PaddockLandUse::CROP) {
+            $plants = implode(', ', array_map(static fn (CoverForage $f): string => $f->name, $cover->forages));
+            $warnings[] = "{$target->name} tiene un cultivo para cosecha" . ($plants !== '' ? " ({$plants})" : '') . ': los animales se lo van a comer.';
+        }
 
         $quarantined = array_values(array_filter($occupants, fn (PaddockBatch $b) => $b->isQuarantine()));
         if ($quarantined !== []) {

@@ -42,7 +42,7 @@ class TenantDatabaseSeeder extends Seeder
             WeighingTypeSeeder::class,
             WorkTemplateSeeder::class,
             BatchTypeSeeder::class,
-            // The second company: a small field with a single paddock.
+            // The second company: a small field whose batches share a single paddock.
             SecondaryCompanyLivestockSeeder::class,
             PathogenSeeder::class,
         ]);
@@ -54,6 +54,11 @@ class TenantDatabaseSeeder extends Seeder
             // The rodeo: 5 batches in 5 paddocks, every animal with its category and its weights.
             // It needs the bulls above, and the stock examples below hang from its batches.
             RodeoDemoSeeder::class,
+            // Base forages, annual and perennial, for every company (the company observer does not run here).
+            ForageSeeder::class,
+            // What each paddock is used for and its plants, with the paddocks left for crops. It needs the
+            // forages above; the outlines below include its paddocks.
+            PaddockCoverDemoSeeder::class,
             // Outlines over the satellite photo for the paddocks of both companies (E4).
             PaddockBoundaryDemoSeeder::class,
             // Base units and categories for every company (the company observer does not run here),

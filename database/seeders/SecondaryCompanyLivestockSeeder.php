@@ -28,8 +28,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * "Hacienda Secundaria" as a small field that works with a single paddock, to walk the flows where
- * there is nowhere else to take a batch:
+ * "Hacienda Secundaria" as a small field whose batches share a single paddock. Its other paddock,
+ * "La Avena", is under a crop (PaddockCoverDemoSeeder), to walk the warning of taking a batch there:
  *
  *  - "Potrero Único" (150 ha) holds "Vientres" (ten empty cows) and "Recría" (four female calves
  *    and four steers): starting a service there finds the Recría sharing the place with the bulls.

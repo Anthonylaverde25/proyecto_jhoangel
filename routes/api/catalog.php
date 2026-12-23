@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Api\ActivityController;
 use App\Http\Controllers\Api\BreedPurityThresholdSettingsController;
+use App\Http\Controllers\Api\ForageController;
 use App\Http\Controllers\Api\ItemCategoryController;
 use App\Http\Controllers\Api\ItemController;
 use App\Http\Controllers\Api\ItemPresentationController;
@@ -47,6 +48,14 @@ Route::middleware('permission:settings.livestock.write')->group(function (): voi
     // The outline is a fact of the paddock, like its hectares: drawn from the map with this permission (MP2).
     Route::put('/paddocks/{id}/boundary', [PaddockBoundaryController::class, 'update'])->whereNumber('id');
     Route::delete('/paddocks/{id}/boundary', [PaddockBoundaryController::class, 'destroy'])->whereNumber('id');
+});
+
+// Forages of the company: reading is open (the paddock's land use picks from them).
+Route::get('/forages', [ForageController::class, 'index']);
+Route::middleware('permission:settings.livestock.write')->group(function (): void {
+    Route::post('/forages', [ForageController::class, 'store']);
+    Route::patch('/forages/{id}', [ForageController::class, 'update'])->whereNumber('id');
+    Route::patch('/forages/{id}/active', [ForageController::class, 'setActive'])->whereNumber('id');
 });
 
 // The scales are read by every screen that loads births or weanings.

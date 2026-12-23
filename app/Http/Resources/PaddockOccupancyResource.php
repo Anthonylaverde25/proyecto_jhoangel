@@ -57,6 +57,8 @@ class PaddockOccupancyResource extends JsonResource
             // Who is physically here: heads above already count them where they are.
             'bulls_serving_here' => $o->bullsServingHere,
             'bulls_serving_away' => $o->bullsServingAway,
+            // Forage, natural field, stubble or crop, with its plants; null when it was never recorded.
+            'current_cover' => $o->cover === null ? null : (new PaddockCoverResource($o->cover))->toArray($request),
         ];
     }
 

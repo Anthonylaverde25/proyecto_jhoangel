@@ -75,6 +75,7 @@ class GrowingHeifersServiceResetSeeder extends Seeder
                 DB::table('caravans')->whereIn('id', $animalIds)->delete();
                 DB::table('batch_paddock_stays')->whereIn('batch_id', $batchIds)->delete();
                 DB::table('batches')->whereIn('id', $batchIds)->delete();
+                DB::table('paddock_forage_covers')->whereIn('paddock_id', $paddockIds)->delete();
                 DB::table('paddocks')->whereIn('id', $paddockIds)->delete();
             });
         } catch (QueryException $e) {

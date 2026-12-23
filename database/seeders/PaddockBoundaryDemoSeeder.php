@@ -19,6 +19,8 @@ use Illuminate\Support\Facades\DB;
  *  - Potrero Sur (120 ha declared): measures 131.8 ha, +9.9 %: warning and "Usar las medidas".
  *  - Potrero Este (80 ha declared): measures 77.8 ha, within 5 %: no warning.
  *  - Corral de toros and Corral de engorde (no hectares declared): drawn, so they offer "Usar como superficie".
+ *  - Potrero Oeste, Potrero Chico, Potrero Bajo and La Avena (secondary company), the paddocks of
+ *    PaddockCoverDemoSeeder: within 5 % of their 90, 40, 60 and 40 ha.
  *  - The six (TEST) paddocks, when their scenario was seeded: fields around the others, none overlapping.
  *  - Potrero Único of the secondary company: measures 144.3 ha against 150, a field of its own, to see
  *    that each company sees only its outlines.
@@ -28,13 +30,16 @@ use Illuminate\Support\Facades\DB;
  */
 class PaddockBoundaryDemoSeeder extends Seeder
 {
-    /** paddock name => ring [lng, lat], traced over the photo on 19/12/2026 */
+    /** paddock name => ring [lng, lat], traced over the photo on 19/12/2026 and 22/12/2026 */
     public const MAIN_COMPANY = [
         'Potrero Norte' => [[-58.294042, -37.767862], [-58.28468, -37.76125], [-58.277812, -37.767468], [-58.287339, -37.773685]],
         'Potrero Sur' => [[-58.321959, -37.774999], [-58.310327, -37.767293], [-58.302073, -37.773423], [-58.313706, -37.781128]],
         'Corral de toros' => [[-58.302073, -37.761994], [-58.301242, -37.761469], [-58.300689, -37.761907], [-58.301519, -37.762432]],
         'Potrero Este' => [[-58.2719, -37.760213], [-58.265791, -37.764458], [-58.267465, -37.766315], [-58.274494, -37.771918], [-58.278636, -37.768934], [-58.277548, -37.767508], [-58.278845, -37.766248]],
         'Corral de engorde' => [[-58.304903, -37.764811], [-58.303855, -37.763916], [-58.303017, -37.76448], [-58.304065, -37.765408]],
+        'Potrero Oeste' => [[-58.326868, -37.768705], [-58.319631, -37.762464], [-58.326868, -37.756569], [-58.334545, -37.762868]],
+        'Potrero Chico' => [[-58.286731, -37.773502], [-58.279054, -37.768937], [-58.274887, -37.771884], [-58.28271, -37.776565]],
+        'Potrero Bajo' => [[-58.293896, -37.779571], [-58.285196, -37.783154], [-58.288486, -37.788644], [-58.297332, -37.784945]],
     ];
 
     /** Paddocks of GrowingHeifersServiceTestSeeder, drawn only when that scenario was seeded. */
@@ -49,6 +54,7 @@ class PaddockBoundaryDemoSeeder extends Seeder
 
     public const SECONDARY_COMPANY = [
         'Potrero Único' => [[-58.317361, -37.751086], [-58.30584, -37.742983], [-58.298141, -37.750385], [-58.309662, -37.758487]],
+        'La Avena' => [[-58.287755, -37.752119], [-58.282783, -37.755239], [-58.288339, -37.759805], [-58.293311, -37.756627]],
     ];
 
     public function run(DrawPaddockBoundaryUseCase $draw, IPaddockBoundaryRepository $boundaries): void

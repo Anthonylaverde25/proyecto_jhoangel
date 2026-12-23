@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Application\UseCases\Paddocks;
 
 use App\Core\Entities\PaddockEntity;
+use App\Core\Enums\PaddockKind;
+use App\Core\Interfaces\IPaddockCoverRepository;
 use App\Core\Interfaces\IPaddockRepository;
 use App\Core\Interfaces\IServiceOrderPlaceRepository;
 use App\Core\Interfaces\IServiceOrderRepository;
@@ -22,6 +24,7 @@ final class GetPaddockOccupancyUseCase
         private readonly IPaddockRepository $paddocks,
         private readonly IServiceOrderPlaceRepository $places,
         private readonly IServiceOrderRepository $orders,
+        private readonly IPaddockCoverRepository $covers,
     ) {
     }
 
@@ -34,6 +37,7 @@ final class GetPaddockOccupancyUseCase
         }
         $lastLeft = $this->paddocks->lastLeftOnByPaddock($companyId);
         $categoryWeights = $this->paddocks->categoryWeightsByPaddock($companyId);
+        $covers = $this->covers->currentByPaddock($companyId);
         $paddocks = $this->paddocks->findAll($companyId, onlyActive: true);
         // An empty batch has nothing to graze: it is not "a batch without a paddock", but it can be brought into one.
         $loose = $this->paddocks->batchesWithoutPaddock($companyId);
@@ -49,6 +53,7 @@ final class GetPaddockOccupancyUseCase
                 $categoryWeights[$paddock->id] ?? [],
                 $here[$paddock->id] ?? [],
                 $away[$paddock->id] ?? [],
+                $paddock->kind === PaddockKind::PASTURE ? $covers[$paddock->id] ?? null : null,
             ),
             $paddocks,
         );

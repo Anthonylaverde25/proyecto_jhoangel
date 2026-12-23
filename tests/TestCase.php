@@ -36,6 +36,7 @@ abstract class TestCase extends BaseTestCase
     protected function withoutSeededPaddocks(): void
     {
         \Illuminate\Support\Facades\DB::table('batch_paddock_stays')->delete();
+        \Illuminate\Support\Facades\DB::table('paddock_forage_covers')->delete();
         \Illuminate\Support\Facades\DB::table('paddocks')->delete();
     }
 
