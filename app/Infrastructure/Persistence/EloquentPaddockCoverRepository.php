@@ -39,16 +39,18 @@ class EloquentPaddockCoverRepository implements IPaddockCoverRepository
     public function create(PaddockCoverEntity $cover): PaddockCoverEntity
     {
         $model = PaddockForageCover::withoutGlobalScopes()->create(PaddockCoverMapper::toAttributes($cover));
-        foreach ($cover->forages as $forage) {
-            PaddockCoverForage::withoutGlobalScopes()->create([
-                'company_id' => $cover->companyId,
-                'paddock_forage_cover_id' => $model->id,
-                'forage_id' => $forage->forageId,
-                'sown_on' => $forage->sownOn,
-            ]);
-        }
 
-        return PaddockCoverMapper::toEntity($this->withForages($cover->companyId)->findOrFail($model->id));
+        return $this->plant((int) $model->id, $cover);
+    }
+
+    public function replaceForages(PaddockCoverEntity $cover): PaddockCoverEntity
+    {
+        PaddockCoverForage::withoutGlobalScopes()
+            ->where('company_id', $cover->companyId)
+            ->where('paddock_forage_cover_id', $cover->id)
+            ->delete();
+
+        return $this->plant((int) $cover->id, $cover);
     }
 
     public function close(int $coverId, int $companyId, string $endedOn): void
@@ -65,6 +67,21 @@ class EloquentPaddockCoverRepository implements IPaddockCoverRepository
     {
         // Its forages go with it (cascade).
         $this->covers($companyId)->whereKey($coverId)->delete();
+    }
+
+    /** Writes the cover's forages and reads it back with their names. */
+    private function plant(int $coverId, PaddockCoverEntity $cover): PaddockCoverEntity
+    {
+        foreach ($cover->forages as $forage) {
+            PaddockCoverForage::withoutGlobalScopes()->create([
+                'company_id' => $cover->companyId,
+                'paddock_forage_cover_id' => $coverId,
+                'forage_id' => $forage->forageId,
+                'sown_on' => $forage->sownOn,
+            ]);
+        }
+
+        return PaddockCoverMapper::toEntity($this->withForages($cover->companyId)->findOrFail($coverId));
     }
 
     private function covers(int $companyId): Builder

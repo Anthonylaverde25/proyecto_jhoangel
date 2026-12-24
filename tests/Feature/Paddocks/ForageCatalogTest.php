@@ -8,6 +8,7 @@ use App\Application\UseCases\Companies\BootstrapCompanyForagesUseCase;
 use App\Core\Catalogs\BaseForageCatalog;
 use App\Core\Enums\ForageLifeCycle;
 use App\Models\Company;
+use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -18,12 +19,17 @@ use Illuminate\Support\Facades\DB;
  */
 class ForageCatalogTest extends PaddockTestCase
 {
+    private const SEEDINGS = [
+        '2026_12_22_000004_seed_base_forages_for_existing_companies',
+        '2026_12_24_000001_add_native_forages_to_existing_companies',
+    ];
+
     public function test_a_new_company_starts_with_its_annual_and_perennial_forages(): void
     {
         $company = Company::create(['name' => 'Campo Nuevo Test']);
 
         $this->assertSame(16, $this->forages($company->id)->where('life_cycle', 'ANNUAL')->where('is_active', true)->count());
-        $this->assertSame(29, $this->forages($company->id)->where('life_cycle', 'PERENNIAL')->where('is_active', true)->count());
+        $this->assertSame(38, $this->forages($company->id)->where('life_cycle', 'PERENNIAL')->where('is_active', true)->count());
         $this->assertSame(6, $this->forages($company->id)->where('life_cycle', 'ANNUAL')->where('is_active', false)->count());
         $this->assertSame(8, $this->forages($company->id)->where('life_cycle', 'PERENNIAL')->where('is_active', false)->count());
     }
@@ -38,14 +44,14 @@ class ForageCatalogTest extends PaddockTestCase
         $this->assertStringContainsString('bianuales', ForageLifeCycle::PERENNIAL->description());
     }
 
-    public function test_the_migration_gives_an_existing_company_the_same_forages_as_the_catalog(): void
+    public function test_the_migrations_give_an_existing_company_the_same_forages_as_the_catalog(): void
     {
         $seeded = $this->content($this->company->id);
         $this->forages($this->company->id)->delete();
 
-        $migration = require database_path('migrations/tenant/2026_12_22_000004_seed_base_forages_for_existing_companies.php');
-        $migration->up();
-        $migration->up();
+        foreach ([...self::SEEDINGS, ...self::SEEDINGS] as $file) {
+            $this->migration($file)->up();
+        }
 
         $expected = array_map(static fn (array $forage): array => [
             $forage['code'], $forage['name'], $forage['scientific_name'],
@@ -60,9 +66,24 @@ class ForageCatalogTest extends PaddockTestCase
     {
         $this->plant($this->cover($this->paddock('Potrero Sur')->id, 'FORAGE', '2026-03-10', null), $this->forageId('WHITE_OAT'), null);
 
-        (require database_path('migrations/tenant/2026_12_22_000004_seed_base_forages_for_existing_companies.php'))->down();
+        $this->plant($this->cover($this->paddock('Potrero Bajo')->id, 'NATURAL', null, null), $this->forageId('DALLISGRASS'), null);
 
-        $this->assertSame(['WHITE_OAT'], $this->forages($this->company->id)->pluck('code')->all());
+        foreach (array_reverse(self::SEEDINGS) as $file) {
+            $this->migration($file)->down();
+        }
+
+        $this->assertSame(['WHITE_OAT', 'DALLISGRASS'], $this->forages($this->company->id)->orderBy('id')->pluck('code')->all());
+    }
+
+    public function test_a_native_grass_the_company_added_by_hand_stays_as_its_own(): void
+    {
+        $this->forages($this->company->id)->where('code', 'DALLISGRASS')->update(['code' => null, 'is_active' => false]);
+
+        $this->migration(self::SEEDINGS[1])->up();
+
+        $own = $this->forages($this->company->id)->where('name', 'Pasto miel')->get();
+        $this->assertCount(1, $own);
+        $this->assertSame([null, false], [$own[0]->code, (bool) $own[0]->is_active]);
     }
 
     public function test_running_it_again_neither_duplicates_nor_overwrites(): void
@@ -72,7 +93,7 @@ class ForageCatalogTest extends PaddockTestCase
 
         $this->bootstrap();
 
-        $this->assertSame(59, $this->forages($this->company->id)->count());
+        $this->assertSame(68, $this->forages($this->company->id)->count());
         $edited = $this->forages($this->company->id)->where('code', 'RESCUEGRASS')->first();
         $this->assertSame(['Cebadilla del campo', 'PERENNIAL', false], [$edited->name, $edited->life_cycle, (bool) $edited->is_active]);
     }
@@ -84,7 +105,7 @@ class ForageCatalogTest extends PaddockTestCase
         $this->bootstrap();
 
         $this->assertSame(1, $this->forages($this->company->id)->where('name', 'Moha')->count());
-        $this->assertSame(59, $this->forages($this->company->id)->count());
+        $this->assertSame(68, $this->forages($this->company->id)->count());
     }
 
     public function test_one_oat_sowing_is_grazed_first_and_harvested_afterwards(): void
@@ -126,6 +147,11 @@ class ForageCatalogTest extends PaddockTestCase
 
         $this->expectException(QueryException::class);
         DB::table('forages')->where('id', $oat)->delete();
+    }
+
+    private function migration(string $file): Migration
+    {
+        return require database_path("migrations/tenant/{$file}.php");
     }
 
     private function bootstrap(): void

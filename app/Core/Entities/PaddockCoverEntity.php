@@ -36,7 +36,7 @@ final readonly class PaddockCoverEntity
      */
     public static function declare(int $companyId, int $paddockId, PaddockLandUse $landUse, ?string $startedOn, ?string $endedOn, ?string $notes, ?int $userId, array $forages, string $today): self
     {
-        $errors = [];
+        $errors = self::forageErrors($landUse, $forages, $endedOn, $today);
         if ($startedOn !== null && $startedOn > $today) {
             $errors['started_on'] = ['La fecha de inicio no puede ser futura.'];
         }
@@ -45,19 +45,6 @@ final readonly class PaddockCoverEntity
         } elseif ($startedOn !== null && $endedOn !== null && $endedOn <= $startedOn) {
             $errors['ended_on'] = ['La fecha de fin tiene que ser posterior a la de inicio.'];
         }
-        if ($landUse === PaddockLandUse::FORAGE && $forages === []) {
-            $errors['forages'] = ['Elegí al menos un forraje.'];
-        }
-        $seen = [];
-        foreach ($forages as $index => $forage) {
-            if (isset($seen[$forage->forageId])) {
-                $errors['forages'] = ['Hay un forraje repetido.'];
-            }
-            $seen[$forage->forageId] = true;
-            if ($forage->sownOn !== null && $forage->sownOn > ($endedOn ?? $today)) {
-                $errors["forages.{$index}.sown_on"] = [$endedOn !== null ? 'La siembra no puede ser posterior al fin del uso.' : 'La fecha de siembra no puede ser futura.'];
-            }
-        }
         if ($errors !== []) {
             throw PaddockException::many($errors);
         }
@@ -65,6 +52,25 @@ final readonly class PaddockCoverEntity
         $clean = trim((string) $notes);
 
         return new self(null, $companyId, $paddockId, $landUse, $startedOn, $endedOn, $clean === '' ? null : $clean, $userId, $forages);
+    }
+
+    /**
+     * The current use with the plants it really has: what it is for and its dates stay. A past use is
+     * history, so it is not corrected.
+     *
+     * @param list<CoverForage> $forages
+     */
+    public function withForages(array $forages, string $today): self
+    {
+        if (!$this->isOpen()) {
+            throw PaddockException::on('forages', 'Sólo se corrigen las plantas del uso actual.');
+        }
+        $errors = self::forageErrors($this->landUse, $forages, $this->endedOn, $today);
+        if ($errors !== []) {
+            throw PaddockException::many($errors);
+        }
+
+        return new self($this->id, $this->companyId, $this->paddockId, $this->landUse, $this->startedOn, $this->endedOn, $this->notes, $this->recordedByUserId, $forages);
     }
 
     public function isOpen(): bool
@@ -91,5 +97,29 @@ final readonly class PaddockCoverEntity
         }
 
         return ForageLifeCycle::ANNUAL;
+    }
+
+    /**
+     * @param list<CoverForage> $forages
+     * @return array<string, list<string>>
+     */
+    private static function forageErrors(PaddockLandUse $landUse, array $forages, ?string $endedOn, string $today): array
+    {
+        $errors = [];
+        if ($landUse === PaddockLandUse::FORAGE && $forages === []) {
+            $errors['forages'] = ['Elegí al menos un forraje.'];
+        }
+        $seen = [];
+        foreach ($forages as $index => $forage) {
+            if (isset($seen[$forage->forageId])) {
+                $errors['forages'] = ['Hay un forraje repetido.'];
+            }
+            $seen[$forage->forageId] = true;
+            if ($forage->sownOn !== null && $forage->sownOn > ($endedOn ?? $today)) {
+                $errors["forages.{$index}.sown_on"] = [$endedOn !== null ? 'La siembra no puede ser posterior al fin del uso.' : 'La fecha de siembra no puede ser futura.'];
+            }
+        }
+
+        return $errors;
     }
 }

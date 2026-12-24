@@ -146,6 +146,56 @@ class PaddockCoverTest extends PaddockTestCase
         $this->api('DELETE', "/paddocks/{$this->norte->id}/covers/{$past}")->assertNotFound();
     }
 
+    public function test_correcting_the_plants_of_the_current_use_does_not_close_it(): void
+    {
+        $id = $this->register('NATURAL', null)->json('id');
+
+        $this->correct($id, [
+            ['forage_id' => $this->forage('NARROWLEAF_TREFOIL')],
+            ['forage_id' => $this->forage('ANNUAL_RYEGRASS'), 'sown_on' => '2026-04-05'],
+        ])->assertOk()
+            ->assertJsonPath('id', $id)
+            ->assertJsonPath('land_use', 'NATURAL')
+            ->assertJsonPath('started_on', null)
+            ->assertJsonPath('is_current', true)
+            ->assertJsonCount(2, 'forages');
+        $sown = array_column($this->history()->assertJsonCount(1)->json('0.forages'), 'sown_on', 'forage_id');
+        $this->assertNull($sown[$this->forage('NARROWLEAF_TREFOIL')]);
+        $this->assertSame('2026-04-05', $sown[$this->forage('ANNUAL_RYEGRASS')]);
+
+        $this->correct($id, [])->assertOk()->assertJsonPath('forages', []);
+        $this->assertDatabaseCount('paddock_cover_forages', 0);
+    }
+
+    public function test_a_correction_that_cannot_be_true_leaves_the_plants_as_they_were(): void
+    {
+        $oat = ['forage_id' => $this->forage('WHITE_OAT'), 'sown_on' => '2026-03-10'];
+        $id = $this->register('FORAGE', '2026-03-10', [$oat])->json('id');
+        $other = Company::create(['name' => 'Campo Ajeno Test']);
+        $foreign = (int) DB::table('forages')->where('company_id', $other->id)->where('code', 'WHITE_OAT')->value('id');
+
+        $this->correct($id, [])->assertStatus(422)->assertJsonValidationErrors(['forages']);
+        $this->correct($id, [$oat, $oat])->assertStatus(422)->assertJsonValidationErrors(['forages']);
+        $this->correct($id, [['forage_id' => $foreign]])->assertStatus(422)->assertJsonValidationErrors(['forages']);
+        $this->correct($id, [['sown_on' => '2026-12-23'] + $oat])->assertStatus(422)->assertJsonValidationErrors(['forages.0.sown_on']);
+        $this->api('PUT', "/paddocks/{$this->norte->id}/covers/{$id}/forages", [])->assertStatus(422)->assertJsonValidationErrors(['forages']);
+
+        $this->history()->assertJsonCount(1, '0.forages')->assertJsonPath('0.forages.0.sown_on', '2026-03-10');
+    }
+
+    public function test_only_the_current_use_of_the_own_paddock_is_corrected(): void
+    {
+        $past = $this->register('NATURAL', '2026-03-01')->json('id');
+        $current = $this->register('CROP', '2026-06-01')->json('id');
+        $elsewhere = $this->paddock('Sur');
+
+        $this->correct($past, [])->assertStatus(422)->assertJsonValidationErrors(['forages']);
+        $this->api('PUT', "/paddocks/{$elsewhere->id}/covers/{$current}/forages", ['forages' => []])->assertNotFound();
+
+        $this->norte->update(['is_active' => false]);
+        $this->correct($current, [])->assertStatus(422)->assertJsonValidationErrors(['forages']);
+    }
+
     public function test_moving_a_batch_onto_a_crop_warns_but_does_not_stop_it(): void
     {
         $corn = $this->forage('MAIZE');
@@ -194,6 +244,12 @@ class PaddockCoverTest extends PaddockTestCase
         return $this->api('POST', "/paddocks/{$this->norte->id}/covers", [
             'land_use' => $landUse, 'started_on' => $startedOn, 'ended_on' => $endedOn, 'forages' => $forages,
         ]);
+    }
+
+    /** @param list<array<string, mixed>> $forages */
+    private function correct(int $coverId, array $forages): TestResponse
+    {
+        return $this->api('PUT', "/paddocks/{$this->norte->id}/covers/{$coverId}/forages", ['forages' => $forages]);
     }
 
     private function history(): TestResponse

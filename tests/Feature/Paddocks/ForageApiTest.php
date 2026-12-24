@@ -13,11 +13,11 @@ class ForageApiTest extends PaddockTestCase
 {
     public function test_the_list_shows_the_active_ones_first_and_selectors_get_only_those(): void
     {
-        $all = $this->api('GET', '/forages')->assertOk()->assertJsonCount(59)->json();
+        $all = $this->api('GET', '/forages')->assertOk()->assertJsonCount(68)->json();
 
         $this->assertTrue($all[0]['is_active']);
         $this->assertFalse($all[58]['is_active']);
-        $this->api('GET', '/forages?active=1')->assertOk()->assertJsonCount(45);
+        $this->api('GET', '/forages?active=1')->assertOk()->assertJsonCount(54);
     }
 
     public function test_the_owner_adds_corrects_and_switches_off_a_forage(): void
@@ -35,7 +35,7 @@ class ForageApiTest extends PaddockTestCase
             ->assertJsonPath('life_cycle', 'ANNUAL');
 
         $this->api('PATCH', "/forages/{$id}/active", ['is_active' => false])->assertOk()->assertJsonPath('is_active', false);
-        $this->api('GET', '/forages?active=1')->assertOk()->assertJsonCount(45);
+        $this->api('GET', '/forages?active=1')->assertOk()->assertJsonCount(54);
     }
 
     public function test_the_name_is_unique_per_company_and_the_choices_are_required(): void

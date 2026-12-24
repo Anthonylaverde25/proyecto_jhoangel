@@ -174,6 +174,8 @@ Route::middleware('permission:herd.batches.write')->group(function (): void {
     Route::post('/paddocks/{id}/bring/preview', [PaddockController::class, 'previewBring'])->whereNumber('id');
     Route::post('/paddocks/{id}/bring', [PaddockController::class, 'bring'])->whereNumber('id');
     Route::post('/paddocks/{id}/covers', [PaddockCoverController::class, 'store'])->whereNumber('id');
+    // Its plants, all at once, without closing the use: only the current one.
+    Route::put('/paddocks/{id}/covers/{coverId}/forages', [PaddockCoverController::class, 'correctForages'])->whereNumber(['id', 'coverId']);
     Route::delete('/paddocks/{id}/covers/{coverId}', [PaddockCoverController::class, 'destroy'])->whereNumber(['id', 'coverId']);
     // Its kinds of land, all at once; they are read with the occupancy.
     Route::put('/paddocks/{id}/environments', [PaddockEnvironmentController::class, 'update'])->whereNumber('id');

@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Application\UseCases\Paddocks\CorrectPaddockCoverForagesUseCase;
 use App\Application\UseCases\Paddocks\DeletePaddockCoverUseCase;
 use App\Application\UseCases\Paddocks\GetPaddockCoversUseCase;
 use App\Application\UseCases\Paddocks\RegisterPaddockCoverUseCase;
 use App\Core\Entities\PaddockCoverEntity;
 use App\Http\Controllers\Api\Concerns\ResolvesActiveCompany;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Paddocks\CorrectPaddockCoverForagesRequest;
 use App\Http\Requests\Paddocks\RegisterPaddockCoverRequest;
 use App\Http\Resources\PaddockCoverResource;
 use Illuminate\Http\JsonResponse;
@@ -43,6 +45,13 @@ class PaddockCoverController extends Controller
         );
 
         return response()->json((new PaddockCoverResource($cover))->toArray($request), 201);
+    }
+
+    public function correctForages(CorrectPaddockCoverForagesRequest $request, CorrectPaddockCoverForagesUseCase $correct, int $id, int $coverId): JsonResponse
+    {
+        $cover = $correct($id, $coverId, $this->activeCompanyId(), $request->forages());
+
+        return response()->json((new PaddockCoverResource($cover))->toArray($request));
     }
 
     public function destroy(DeletePaddockCoverUseCase $delete, int $id, int $coverId): Response

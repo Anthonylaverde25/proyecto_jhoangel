@@ -18,6 +18,9 @@ interface IPaddockCoverRepository
     /** The cover with its forages. */
     public function create(PaddockCoverEntity $cover): PaddockCoverEntity;
 
+    /** Leaves the cover with exactly the forages given; nothing else of it changes. */
+    public function replaceForages(PaddockCoverEntity $cover): PaddockCoverEntity;
+
     public function close(int $coverId, int $companyId, string $endedOn): void;
 
     /** Undoes a close: the cover is current again. */

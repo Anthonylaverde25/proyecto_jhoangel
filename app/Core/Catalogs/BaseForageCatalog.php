@@ -9,9 +9,9 @@ use App\Core\Enums\ForageLifeCycle;
 
 /**
  * Forages every company starts with: the ones sown in Argentina according to the INDEC 2018
- * agricultural census, INASE, INTA and UNRC. Pure data; the seeding migration keeps its own frozen
- * copy so later edits here never change what it did. Names say the plant and never its use, which
- * belongs to the paddock's period.
+ * agricultural census, INASE, INTA and UNRC, and a few native grasses of the natural fields. Pure
+ * data; the seeding migrations keep their own frozen copy so later edits here never change what they
+ * did. Names say the plant and never its use, which belongs to the paddock's period.
  *
  * Left out until an agronomist confirms the species: pasto romano, paspalum and aeschynomene.
  */
@@ -27,6 +27,7 @@ final class BaseForageCatalog
             ...$this->rows($this->perennial(), ForageLifeCycle::PERENNIAL, true),
             ...$this->rows($this->lessCommonAnnual(), ForageLifeCycle::ANNUAL, false),
             ...$this->rows($this->lessCommonPerennial(), ForageLifeCycle::PERENNIAL, false),
+            ...$this->rows($this->nativePerennial(), ForageLifeCycle::PERENNIAL, true),
         ];
     }
 
@@ -146,6 +147,27 @@ final class BaseForageCatalog
             ['HUMIDICOLA', 'Brachiaria humidicola', 'Urochloa humidicola', ForageFamily::GRASS],
             ['FESTULOLIUM', 'Festulolium', 'Festuca × Lolium', ForageFamily::GRASS],
             ['HYBRID_RYEGRASS', 'Raigrás híbrido', 'Lolium × hybridum', ForageFamily::GRASS],
+        ];
+    }
+
+    /**
+     * Native grasses of the natural fields: nobody sows them. Active from the start. An agronomist has
+     * yet to confirm the list, above all the poa and the pelo de chancho.
+     *
+     * @return list<array{0:string,1:string,2:string,3:ForageFamily}>
+     */
+    private function nativePerennial(): array
+    {
+        return [
+            ['DALLISGRASS', 'Pasto miel', 'Paspalum dilatatum', ForageFamily::GRASS],
+            ['SILVER_BEARDGRASS', 'Cola de liebre', 'Bothriochloa laguroides', ForageFamily::GRASS],
+            ['CHILEAN_NEEDLEGRASS', 'Flechilla brava', 'Nassella neesiana', ForageFamily::GRASS],
+            ['FINE_NEEDLEGRASS', 'Flechilla fina', 'Nassella tenuis', ForageFamily::GRASS],
+            ['BLACK_NEEDLEGRASS', 'Flechilla negra', 'Piptochaetium napostaense', ForageFamily::GRASS],
+            ['BAHIAGRASS', 'Pasto horqueta', 'Paspalum notatum', ForageFamily::GRASS],
+            ['RED_BLUESTEM', 'Paja colorada', 'Andropogon lateralis', ForageFamily::GRASS],
+            ['NATIVE_BLUEGRASS', 'Poa', 'Poa ligularis', ForageFamily::GRASS],
+            ['SALTGRASS', 'Pelo de chancho', 'Distichlis spicata / D. scoparia', ForageFamily::GRASS],
         ];
     }
 }
