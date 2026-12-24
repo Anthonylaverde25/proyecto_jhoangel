@@ -14,6 +14,7 @@ use App\Models\ServiceOrderBatch;
 use App\Models\ServiceOrderFemale;
 use Database\Seeders\GrowingHeifersServiceResetSeeder;
 use Database\Seeders\GrowingHeifersServiceTestSeeder;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Veterinary\VeterinaryTestCase;
 
 /** The scenario of the manual test: it leaves what the guide says, and running it again touches nothing. */
@@ -41,10 +42,16 @@ class GrowingHeifersServiceTestSeederTest extends VeterinaryTestCase
         $this->assertSame($before, [Batch::count(), ServiceOrder::count()]);
         $this->assertSame(0, BatchPaddockStay::where('batch_id', $moved->id)->whereNull('left_on')->count());
 
+        // Two forages added while testing: the one without the mark is the user's.
+        foreach (['Pasto de prueba (TEST)', 'Pasto del campo'] as $name) {
+            DB::table('forages')->insert(['company_id' => $moved->company_id, 'name' => $name, 'life_cycle' => 'ANNUAL', 'family' => 'GRASS', 'is_active' => true]);
+        }
+
         // Starting over: everything made again, the moved batch back in its paddock.
         $this->seed(GrowingHeifersServiceResetSeeder::class);
         $this->assertSame($before, [Batch::count(), ServiceOrder::count()]);
         $this->assertNotSame($moved->id, Batch::where('name', 'Vaquillonas 1 (TEST)')->sole()->id);
+        $this->assertSame(['Pasto del campo'], DB::table('forages')->whereNull('code')->pluck('name')->all());
     }
 
     public function test_the_batches_ready_to_close_ask_how_they_pass_and_starting_over_takes_the_new_batch(): void

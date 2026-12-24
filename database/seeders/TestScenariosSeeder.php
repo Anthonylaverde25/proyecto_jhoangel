@@ -72,6 +72,9 @@ class TestScenariosSeeder extends Seeder
             // Crías nacidas o destetadas sin pesar (PES-*), una por etapa del plazo: «Por pesar», el
             // aviso del tablero y lo que dice la IA antes de un pesaje (peso de hito o control).
             MilestoneWeighingTestSeeder::class,
+            // Lotes y potreros (TEST) de las planillas de prueba manual (uso de los potreros, vaquillonas de
+            // Recría, suelo y agua). Entre vueltas se rehacen con GrowingHeifersServiceResetSeeder.
+            GrowingHeifersServiceTestSeeder::class,
         ]);
     }
 }

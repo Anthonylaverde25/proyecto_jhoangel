@@ -466,7 +466,7 @@ class TenantSeedTest extends TestCase
     {
         $this->seed(\Database\Seeders\TestScenariosSeeder::class);
 
-        foreach (['LOTE TEST CRIA', 'Lote Testing Parición', 'Srv Rodeo en Servicio', 'Prueba Castración', SanitaryBullsScenarioSeeder::BATCH_NAME, 'Lote Testing Trazabilidad Genética'] as $scenario) {
+        foreach (['LOTE TEST CRIA', 'Lote Testing Parición', 'Srv Rodeo en Servicio', 'Prueba Castración', SanitaryBullsScenarioSeeder::BATCH_NAME, 'Lote Testing Trazabilidad Genética', 'Vaquillonas 9 (TEST)'] as $scenario) {
             $this->assertTrue(DB::table('batches')->where('name', $scenario)->exists(), "Falta {$scenario}");
         }
         foreach (['DST-T-01', 'PAR-V-01', 'TR-030', SanitaryBullsScenarioSeeder::ACT_BULL_PREFIX . '01'] as $tag) {

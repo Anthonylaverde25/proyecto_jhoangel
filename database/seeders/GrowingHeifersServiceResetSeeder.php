@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Starts the scenario of GrowingHeifersServiceTestSeeder over: deletes its batches (every name ending
- * in «(TEST)»), their animals, their service orders and its paddocks, and makes them again. An order
+ * in «(TEST)»), their animals, their service orders, its paddocks and forages, and makes them again. An order
  * that also served a batch of the user, or a document that uses the animals, stops it with nothing
  * deleted. Only for a development database: it never runs with the others.
  *     php artisan tenants:seed --class=GrowingHeifersServiceResetSeeder
@@ -53,7 +53,7 @@ class GrowingHeifersServiceResetSeeder extends Seeder
         }
 
         try {
-            DB::transaction(function () use ($batchIds, $paddockIds, $animalIds, $orderIds, $steps): void {
+            DB::transaction(function () use ($companyId, $batchIds, $paddockIds, $animalIds, $orderIds, $steps): void {
                 DB::table('breeding_step_animals')->whereIn('breeding_step_id', $steps->pluck('id'))->delete();
                 DB::table('breeding_steps')->whereIn('id', $steps->pluck('id'))->delete();
                 // A birth order goes when it only had animals of the scenario.
@@ -80,6 +80,9 @@ class GrowingHeifersServiceResetSeeder extends Seeder
                 DB::table('paddock_water_table_readings')->whereIn('paddock_id', $paddockIds)->delete();
                 DB::table('paddock_water_table_salinities')->whereIn('paddock_id', $paddockIds)->delete();
                 DB::table('paddocks')->whereIn('id', $paddockIds)->delete();
+                // The forages added while testing; one that a paddock of the user has stays.
+                DB::table('forages')->where('company_id', $companyId)->whereNull('code')->where('name', 'like', self::NAMES)
+                    ->whereNotIn('id', DB::table('paddock_cover_forages')->select('forage_id'))->delete();
             });
         } catch (QueryException $e) {
             $this->command?->error('GrowingHeifersServiceResetSeeder: otro registro usa los datos (TEST) y no se borró nada. ' . $e->getMessage());

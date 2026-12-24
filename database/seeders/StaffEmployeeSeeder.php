@@ -21,6 +21,7 @@ class StaffEmployeeSeeder extends Seeder
         'test@example.com' => ['Administrador', 'De Prueba', '+54 9 11 5555-0001'],
         OwnerUserSeeder::EMAIL => ['Dueño', 'De Prueba', '+54 9 11 5555-0002'],
         'anthonylaverde1994@gmail.com' => ['Encargado', 'De Prueba', '+5491138765700'],
+        ForemanUserSeeder::TEST_EMAIL => ['Encargado', 'De Campo', '+54 9 11 5555-0003'],
     ];
 
     public function run(): void
