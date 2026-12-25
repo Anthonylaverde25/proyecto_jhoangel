@@ -31,11 +31,12 @@ final readonly class Cact01SubmissionDTO
 
     /**
      * @param list<array{key: string, target_batch_id: ?int, new_batch: ?array{name: string, activity_id: int, batch_type_id: int, is_confined: ?bool}}> $destinations
-     * @param list<array{caravana: string, peso_actual: ?float, categoria: ?string, dientes: ?string, destination_key: string, manejo: ?bool, observations: ?string, cs_nueva?: ?string, category_id?: ?int, subcategory_id?: ?int}> $rows
+     * @param list<array{caravana: string, caravan_id?: ?int, peso_actual: ?float, categoria: ?string, dientes: ?string, destination_key: string, manejo: ?bool, observations: ?string, cs_nueva?: ?string, category_id?: ?int, subcategory_id?: ?int}> $rows
      *        `categoria` is the current category printed to find the animal, and never overwrites it.
      *        `cs_nueva` is the C/S cell: the new category or subcategory written at the chute, as
      *        read. Resolved against the catalog by the use case, never trusted as an id.
      *        `category_id` / `subcategory_id` are internal: only "Registrar transferencia" sets them.
+     *        `caravan_id` is internal too: a calf without tag, whose `caravana` is only its label.
      */
     public function __construct(
         public int $companyId,
@@ -106,6 +107,36 @@ final readonly class Cact01SubmissionDTO
             observaciones: $this->observaciones,
             destinations: array_values($destinations),
             rows: $this->rows,
+            origin: $this->origin,
+            transferOrderId: $this->transferOrderId,
+            actionUserId: $this->actionUserId,
+            paperOrderCode: $this->paperOrderCode,
+            weaningType: $this->weaningType,
+            completedByEmployeeId: $this->completedByEmployeeId
+        );
+    }
+
+    /**
+     * The same submission with its rows replaced: the calves without tag that go with their mothers.
+     *
+     * @param list<array<string, mixed>> $rows
+     */
+    public function withRows(array $rows): self
+    {
+        return new self(
+            companyId: $this->companyId,
+            sourceBatchId: $this->sourceBatchId,
+            fechaMovimiento: $this->fechaMovimiento,
+            actividadOrigen: $this->actividadOrigen,
+            actividadDestinoId: $this->actividadDestinoId,
+            actividadDestino: $this->actividadDestino,
+            sistemaManejo: $this->sistemaManejo,
+            totalCabezas: $this->totalCabezas,
+            pesoTotal: $this->pesoTotal,
+            responsable: $this->responsable,
+            observaciones: $this->observaciones,
+            destinations: $this->destinations,
+            rows: array_values($rows),
             origin: $this->origin,
             transferOrderId: $this->transferOrderId,
             actionUserId: $this->actionUserId,

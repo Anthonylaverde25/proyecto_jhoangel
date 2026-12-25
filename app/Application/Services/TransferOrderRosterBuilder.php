@@ -46,7 +46,8 @@ final class TransferOrderRosterBuilder
         private readonly ICaravanDeathRepository $deaths,
         private readonly CategoryChangeGuard $categoryGuard,
         private readonly IAnimalCategoryRepository $categoryRepository,
-        private readonly ICaravanCastrationRepository $castrations
+        private readonly ICaravanCastrationRepository $castrations,
+        private readonly UntaggedCalfTravel $untaggedCalves
     ) {
     }
 
@@ -95,7 +96,8 @@ final class TransferOrderRosterBuilder
             $sourceBatch->getName()
         );
 
-        $this->assertTagged(array_map(fn (TransferOrderAnimalEntity $a) => $a->getCaravanId(), $animals));
+        $this->assertAlive(array_map(fn (TransferOrderAnimalEntity $a) => $a->getCaravanId(), $animals));
+        $this->assertUntaggedGoWithMother($destinations, $animals);
 
         if ($checkCategoryFit && $dto->categoryMode !== TransferOrderCategoryMode::AT_CHUTE) {
             $this->assertDestinationsTakeTheAnimals($destinations, $animals, $dto->companyId);
@@ -166,13 +168,11 @@ final class TransferOrderRosterBuilder
     }
 
     /**
-     * A moved calf leaves its mother behind: from then on only its tag tells it apart.
-     *
      * @param int[] $caravanIds
      *
      * @throws TransferOrderDomainException
      */
-    public function assertTagged(array $caravanIds): void
+    private function assertAlive(array $caravanIds): void
     {
         $dead = $this->deaths->deathDates($caravanIds);
 
@@ -183,13 +183,34 @@ final class TransferOrderRosterBuilder
             );
         }
 
-        $untagged = $this->caravans->untaggedLabels($caravanIds);
+    }
 
-        if ($untagged !== []) {
-            throw TransferOrderDomainException::domainError(
-                'Sin caravana: ' . implode(', ', $untagged) . '. Caravanealas antes de trasladarlas.',
-                'UNTAGGED_ANIMAL'
-            );
+    /**
+     * A calf without tag goes where its mother goes: parted from her, only its tag tells it apart.
+     *
+     * @param TransferOrderDestinationEntity[] $destinations
+     * @param TransferOrderAnimalEntity[] $animals
+     *
+     * @throws TransferOrderDomainException
+     */
+    private function assertUntaggedGoWithMother(array $destinations, array $animals): void
+    {
+        $placeByKey = [];
+        foreach ($destinations as $destination) {
+            $placeByKey[$destination->getKey()] = $destination->getTargetBatchId() !== null
+                ? MotherCalfSeparation::batch($destination->getTargetBatchId())
+                : "new:{$destination->getKey()}";
+        }
+
+        $places = [];
+        foreach ($animals as $animal) {
+            $places[$animal->getCaravanId()] = $placeByKey[$animal->getDestinationKey() ?? ''] ?? 'undecided';
+        }
+
+        $refusal = $this->untaggedCalves->refusal($places);
+
+        if ($refusal !== null) {
+            throw TransferOrderDomainException::domainError($refusal, 'UNTAGGED_ANIMAL');
         }
     }
 

@@ -121,6 +121,7 @@ class TransferOrderResource extends JsonResource
             'id' => $a->getId(),
             'caravan_id' => $a->getCaravanId(),
             'identification' => $a->getIdentification(),
+            'label' => $a->getLabel(),
             'sex' => $a->getSex(),
             'category_name' => $a->getCategoryName(),
             'category_label' => $a->getCurrentCategoryLabel(),

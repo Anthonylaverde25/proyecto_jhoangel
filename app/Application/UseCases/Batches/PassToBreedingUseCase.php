@@ -27,6 +27,7 @@ use App\Core\Interfaces\IBatchRepository;
 use App\Core\Interfaces\IBatchTypeRepository;
 use App\Core\Interfaces\IBreedingStepRepository;
 use App\Core\Interfaces\ICaravanLineageRepository;
+use App\Core\Interfaces\ICaravanRepository;
 use App\Core\Services\BreedingStepPolicy;
 use App\Core\ValueObjects\BreedingStepAnimal;
 use App\Core\ValueObjects\Place\PlaceAnimal;
@@ -51,6 +52,7 @@ final class PassToBreedingUseCase
         private readonly IBatchTypeRepository $batchTypes,
         private readonly IActivityRepository $activities,
         private readonly ICaravanLineageRepository $lineage,
+        private readonly ICaravanRepository $caravans,
         private readonly ReplacementHeifers $replacement,
         private readonly HeiferDestinationApplier $heifers,
         private readonly CreateBatchUseCase $createBatch,
@@ -62,7 +64,7 @@ final class PassToBreedingUseCase
     /**
      * @param PlaceBatch $batch the batch with the pregnancies that can be decided (BreedingStepReview)
      * @param list<int> $calvedIds the ones that calved before it was answered
-     * @return array{batch_id: int, batch_name: string, answer: string, step_id: ?int, target_batch_id: ?int, target_batch_name: ?string, passed: int, order_code: ?string, message: string}
+     * @return array{batch_id: int, batch_name: string, answer: string, step_id: ?int, target_batch_id: ?int, target_batch_name: ?string, passed: int, untagged_calves: int, order_code: ?string, message: string}
      *
      * @throws BreedingStepException
      */
@@ -81,7 +83,7 @@ final class PassToBreedingUseCase
         return DB::transaction(function () use ($dto, $batch, $date, $companyId, $userId, $serviceOrderId, $candidates, $answer): array {
             $passing = $this->passing($dto, $batch, $answer, $candidates);
             $staying = array_diff_key($candidates, $passing);
-            $result = ['batch_id' => $batch->id, 'batch_name' => $batch->name, 'answer' => $answer->value, 'step_id' => null, 'target_batch_id' => null, 'target_batch_name' => null, 'passed' => count($passing), 'order_code' => null];
+            $result = ['batch_id' => $batch->id, 'batch_name' => $batch->name, 'answer' => $answer->value, 'step_id' => null, 'target_batch_id' => null, 'target_batch_name' => null, 'passed' => count($passing), 'untagged_calves' => 0, 'order_code' => null];
 
             if ($passing !== []) {
                 $result = $this->pass($dto, $batch, $answer->kind() ?? throw new DomainException('Respuesta sin paso.'), $passing, $date, $companyId, $userId, $serviceOrderId) + $result;
@@ -188,6 +190,8 @@ final class PassToBreedingUseCase
             'target_batch_id' => (int) $target->getId(),
             'target_batch_name' => $target->getName(),
             'order_code' => $order?->getCode(),
+            // They passed at their mother's foot and still wait for their tag.
+            'untagged_calves' => count($this->caravans->untaggedLabels(array_keys($animals))),
         ];
     }
 
@@ -312,6 +316,10 @@ final class PassToBreedingUseCase
             $parts[] = "{$batch->name} pasó a Cría.";
         } elseif ($passed > 0) {
             $parts[] = ($passed === 1 ? '1 pasó' : "{$passed} pasaron") . " de {$batch->name} a {$result['target_batch_name']}, en Cría.";
+        }
+        $untagged = (int) $result['untagged_calves'];
+        if ($untagged > 0) {
+            $parts[] = $untagged === 1 ? '1 cría sigue sin caravana.' : "{$untagged} crías siguen sin caravana.";
         }
         if ($staying > 0) {
             $stay = $staying === 1 ? '1 preñada queda' : "{$staying} preñadas quedan";

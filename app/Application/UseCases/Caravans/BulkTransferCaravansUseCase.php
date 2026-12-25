@@ -8,6 +8,7 @@ use App\Application\DTOs\BulkTransferCaravansDTO;
 use App\Application\DTOs\CreateBatchDTO;
 use App\Application\Services\CaravanBatchMover;
 use App\Application\Services\MotherCalfSeparation;
+use App\Application\Services\UntaggedCalfTravel;
 use App\Application\UseCases\Batches\CreateBatchUseCase;
 use App\Application\UseCases\Batches\GetOrCreateReserveBatchUseCase;
 use App\Core\Exceptions\DomainException;
@@ -23,6 +24,7 @@ final class BulkTransferCaravansUseCase
         private readonly IBatchRepository $batchRepository,
         private readonly CaravanBatchMover $mover,
         private readonly MotherCalfSeparation $separation,
+        private readonly UntaggedCalfTravel $untaggedCalves,
         private readonly GetOrCreateReserveBatchUseCase $getOrCreateReserveBatch,
         private readonly CreateBatchUseCase $createBatch
     ) {
@@ -52,7 +54,7 @@ final class BulkTransferCaravansUseCase
             $targetBatchName = $targetBatch->getName();
 
             // A death is a declared fact with its date and cause, not a move: it goes through
-            // "Registrar muerte". A calf without its tag, or a dead animal, does not move from here.
+            // "Registrar muerte". A dead animal does not move from here, nor a calf without tag away from its mother.
             if ($targetBatch->getBatchTypeCode() === TerminalBatchTypes::DEATH) {
                 throw new DomainException('Para dar de baja por muerte usá «Registrar muerte»: guarda la fecha y la causa.');
             }
@@ -64,7 +66,6 @@ final class BulkTransferCaravansUseCase
             $movementDate = new \DateTime($dto->movementDate ?? (new \DateTimeImmutable())->format('Y-m-d H:i:s'));
 
             $caravans = [];
-            $untagged = [];
             $dead = [];
             foreach ($dto->caravanIds as $caravanId) {
                 $caravan = $this->caravanRepository->findById($caravanId);
@@ -72,9 +73,6 @@ final class BulkTransferCaravansUseCase
                     continue;
                 }
 
-                if (!$caravan->isTagged()) {
-                    $untagged[] = $caravan->label();
-                }
                 if ($caravan->isDead() || $this->inTerminalBatch($caravan->getBatchId())) {
                     $dead[] = $caravan->label();
                 }
@@ -82,17 +80,19 @@ final class BulkTransferCaravansUseCase
                 $caravans[$caravanId] = $caravan;
             }
 
-            if ($untagged !== []) {
-                throw new DomainException('Sin caravana: ' . implode(', ', $untagged) . '. Caravanealas antes de trasladarlas.');
-            }
-
             if ($dead !== []) {
                 throw new DomainException('Ya no están en la hacienda (muertos o egresados): ' . implode(', ', $dead) . '. No se trasladan.');
             }
 
+            $places = array_fill_keys(array_keys($caravans), MotherCalfSeparation::batch((int) $targetBatchId));
+            $refusal = $this->untaggedCalves->refusal($places);
+            if ($refusal !== null) {
+                throw new DomainException($refusal);
+            }
+
             // Parting a mother from her calf at foot weans the calf, of the kind the user chose.
             $this->separation->weanSeparated(
-                array_fill_keys(array_keys($caravans), MotherCalfSeparation::batch((int) $targetBatchId)),
+                $places,
                 $movementDate->format('Y-m-d'),
                 $dto->weaningType
             );

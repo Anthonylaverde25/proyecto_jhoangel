@@ -80,7 +80,9 @@ final class TransferOrderSubmissionBuilder
             $field = $fieldDataByCaravanId[$line->getCaravanId()] ?? null;
 
             return [
-                'caravana' => (string) $line->getIdentification(),
+                'caravana' => $line->getLabel(),
+                // A calf without tag is not found by what the row reads.
+                'caravan_id' => $line->getIdentification() === null ? $line->getCaravanId() : null,
                 'peso_actual' => $field?->weightKg,
                 'categoria' => null,
                 'dientes' => $field?->teeth,

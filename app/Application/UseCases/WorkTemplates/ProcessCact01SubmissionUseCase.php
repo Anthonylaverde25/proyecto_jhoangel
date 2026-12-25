@@ -11,6 +11,7 @@ use App\Application\Services\ReplacementReleaseOnFattening;
 use App\Application\Services\CategoryPairNamer;
 use App\Application\Services\CategoryChangeGuard;
 use App\Application\Services\MotherCalfSeparation;
+use App\Application\Services\UntaggedCalfTravel;
 use App\Application\Services\TransferOrderExecutionService;
 use App\Application\UseCases\Batches\CreateBatchUseCase;
 use App\Core\Entities\BatchEntity;
@@ -90,7 +91,8 @@ final class ProcessCact01SubmissionUseCase
         private readonly ReplacementReleaseOnFattening $replacementRelease,
         private readonly CategoryChangeGuard $categoryGuard,
         private readonly ICaravanCastrationRepository $castrationRepository,
-        private readonly IBatchTypeRepository $batchTypeRepository
+        private readonly IBatchTypeRepository $batchTypeRepository,
+        private readonly UntaggedCalfTravel $untaggedCalves
     ) {
     }
 
@@ -209,6 +211,8 @@ final class ProcessCact01SubmissionUseCase
 
         // One query for the whole troop: a page of 200 head is not 200 round trips.
         $caravansByTag = $this->caravanRepository->findByIdentifications($identifications);
+        $writtenRows = count($dto->rows);
+        $dto = $this->withUntaggedCalves($dto, $caravansByTag, $declaredKeys, $warnings);
 
         /** @var array<int, CaravanEntity> $animalsByRow */
         $animalsByRow = [];
@@ -234,7 +238,9 @@ final class ProcessCact01SubmissionUseCase
                 continue;
             }
 
-            $key = mb_strtoupper($tag);
+            // Two calves of the same mother read the same: without tag, the animal is its id.
+            $caravanId = $row['caravan_id'] ?? null;
+            $key = $caravanId !== null ? "#{$caravanId}" : mb_strtoupper($tag);
             if (isset($seenTags[$key])) {
                 $errorsByRow[$index][] = $this->error('DUPLICATED_IN_SHEET', "La caravana '{$tag}' ya figura en la fila " . ($seenTags[$key] + 1) . '.');
                 continue;
@@ -252,7 +258,7 @@ final class ProcessCact01SubmissionUseCase
                 $errorsByRow[$index][] = $this->error('INVALID_WEIGHT', "El peso de '{$tag}' tiene que ser mayor a cero.");
             }
 
-            $animal = $caravansByTag[$key] ?? null;
+            $animal = $caravanId !== null ? $this->caravanRepository->findById($caravanId) : ($caravansByTag[$key] ?? null);
             if ($animal === null) {
                 $errorsByRow[$index][] = $this->error('NOT_FOUND', "No existe la caravana '{$tag}'.");
                 continue;
@@ -341,11 +347,13 @@ final class ProcessCact01SubmissionUseCase
             }
         }
 
+        // The calves added to the sheet are not on the paper: its totals and its order are read without them.
+        $writtenAnimals = array_filter($animalsByRow, static fn (int $index): bool => $index < $writtenRows, ARRAY_FILTER_USE_KEY);
         $warnings = array_merge(
             $warnings,
             $this->zootechnicalWarnings($dto, $animalsByRow, $categoryByRow, $activitiesById),
-            $this->sheetTotalWarnings($dto, count($animalsByRow)),
-            $this->orderExecution->rowWarnings($order, $animalsByRow)
+            $this->sheetTotalWarnings($dto, count($writtenAnimals)),
+            $this->orderExecution->rowWarnings($order, $writtenAnimals)
         );
 
         $rowErrors = [];
@@ -374,6 +382,59 @@ final class ProcessCact01SubmissionUseCase
             'warnings' => $warnings,
             'order' => $order,
         ];
+    }
+
+    /**
+     * The sheet works by tag, so it cannot name a calf that has none: the one at foot goes with its
+     * mother, to her batch. A screen names every animal itself and is left as it came.
+     *
+     * @param array<string, CaravanEntity> $caravansByTag
+     * @param array<string, true> $declaredKeys
+     * @param list<array{code: string, message: string}> $warnings
+     */
+    private function withUntaggedCalves(Cact01SubmissionDTO $dto, array $caravansByTag, array $declaredKeys, array &$warnings): Cact01SubmissionDTO
+    {
+        if ($dto->origin !== Cact01SubmissionDTO::ORIGIN_SHEET) {
+            return $dto;
+        }
+
+        $destinationByMother = [];
+        foreach ($dto->rows as $row) {
+            $mother = $caravansByTag[mb_strtoupper($row['caravana'])] ?? null;
+
+            // A mother with her own problem in the sheet is told once, on her row.
+            if ($mother !== null && $mother->getBatchId() === $dto->sourceBatchId && isset($declaredKeys[$row['destination_key']])) {
+                $destinationByMother[(int) $mother->getId()] ??= $row['destination_key'];
+            }
+        }
+
+        $followers = $this->untaggedCalves->followers(array_keys($destinationByMother));
+
+        if ($followers === []) {
+            return $dto;
+        }
+
+        $labels = $this->caravanRepository->untaggedLabels(array_keys($followers));
+        $warnings[] = $this->warning(
+            'UNTAGGED_CALF_GOES_WITH_MOTHER',
+            (count($labels) === 1 ? 'Va con su madre, sin caravana: ' : 'Van con su madre, sin caravana: ') . implode(', ', $labels) . '.'
+        );
+
+        $rows = $dto->rows;
+        foreach ($followers as $calfId => $motherId) {
+            $rows[] = [
+                'caravana' => $labels[$calfId],
+                'caravan_id' => $calfId,
+                'peso_actual' => null,
+                'categoria' => null,
+                'dientes' => null,
+                'destination_key' => $destinationByMother[$motherId],
+                'manejo' => null,
+                'observations' => null,
+            ];
+        }
+
+        return $dto->withRows($rows);
     }
 
     /**

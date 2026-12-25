@@ -280,7 +280,7 @@ final class TransferOrderExecutionService
             if ($order->animalByCaravanId((int) $animal->getId()) === null) {
                 $warnings[] = [
                     'code' => 'ANIMAL_NOT_IN_ORDER',
-                    'message' => "La caravana '{$animal->getIdentification()->getValue()}' no estaba en la orden {$order->getCode()}. Se mueve igual.",
+                    'message' => "La caravana '{$animal->label()}' no estaba en la orden {$order->getCode()}. Se mueve igual.",
                 ];
             }
         }
@@ -332,7 +332,7 @@ final class TransferOrderExecutionService
         );
 
         $pending = array_map(
-            fn ($line) => $line->getIdentification() ?? (string) $line->getCaravanId(),
+            fn ($line) => $line->getLabel(),
             $saved->pendingAnimals()
         );
 

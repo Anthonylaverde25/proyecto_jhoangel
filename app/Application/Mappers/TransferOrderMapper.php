@@ -75,7 +75,8 @@ class TransferOrderMapper
                     currentCategoryLabel: $caravan !== null ? self::categoryLabel(
                         $caravan->relationLoaded('categoryRelation') ? $caravan->categoryRelation : null,
                         $caravan->relationLoaded('subcategoryRelation') ? $caravan->subcategoryRelation : null
-                    ) : null
+                    ) : null,
+                    motherIdentification: $caravan !== null && $caravan->relationLoaded('lineage') ? $caravan->lineage?->mother?->identification : null
                 );
             }
         }

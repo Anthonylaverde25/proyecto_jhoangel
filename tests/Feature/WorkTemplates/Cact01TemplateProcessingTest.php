@@ -14,6 +14,7 @@ use App\Models\Batch;
 use App\Models\BatchType;
 use App\Models\BatchWeight;
 use App\Models\Caravan;
+use App\Models\CaravanLineage;
 use App\Models\CaravanMovement;
 use App\Models\CaravanWeight;
 use Tests\Feature\Veterinary\VeterinaryTestCase;
@@ -116,6 +117,28 @@ class Cact01TemplateProcessingTest extends VeterinaryTestCase
 
         $sheet()->assertStatus(201);
         $this->assertNotSame($this->sourceBatch->id, (int) $animal->fresh()->batch_id);
+    }
+
+    public function test_a_calf_without_tag_goes_with_the_mother_the_sheet_names(): void
+    {
+        $mother = $this->animal('CACT-M1', 400, 8, 'H');
+        $calf = Caravan::create(['company_id' => $this->company->id, 'batch_id' => $this->sourceBatch->id, 'identification' => null, 'sex' => 'H', 'teeth' => 0, 'category_id' => $this->ternero->id]);
+        CaravanLineage::create(['caravan_id' => $calf->id, 'mother_id' => $mother->id, 'birth_date' => now()->subDays(8)->toDateString(), 'is_nursing' => true]);
+
+        $response = $this->submit(
+            [$this->newDestination('RECRIA MADRES', 'Recría Madres', 'RECRIA', isConfined: false)],
+            [$this->row('CACT-M1', 'RECRIA MADRES', 410, null)],
+            // The box counts what the paper names.
+            ['total_cabezas' => 1]
+        )->assertStatus(201);
+
+        $this->assertSame(2, $response->json('data.destinations.0.count'));
+        $this->assertSame($mother->fresh()->batch_id, $calf->fresh()->batch_id);
+        $this->assertTrue((bool) CaravanLineage::where('caravan_id', $calf->id)->value('is_nursing'));
+        $warnings = array_column($response->json('data.warnings'), 'message', 'code');
+        $this->assertSame('Va con su madre, sin caravana: Cría de CACT-M1 ♀.', $warnings['UNTAGGED_CALF_GOES_WITH_MOTHER']);
+        $this->assertArrayNotHasKey('SHEET_TOTAL_MISMATCH', $warnings);
+        $this->assertArrayNotHasKey('ANIMAL_NOT_IN_ORDER', $warnings);
     }
 
     public function test_a_dry_run_reports_the_same_row_errors(): void

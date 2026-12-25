@@ -78,6 +78,25 @@ class PassBatchToBreedingTest extends ServiceFieldTestCase
         $this->assertSame([$this->ids[0], $this->ids[1], $calf->id], $this->femaleIds(Batch::where('name', 'Paridas')->sole()));
     }
 
+    public function test_a_calf_without_tag_passes_with_her_and_goes_back_with_her(): void
+    {
+        $calf = Caravan::create(['company_id' => $this->company->id, 'batch_id' => $this->heifers->id, 'identification' => null, 'sex' => 'H', 'teeth' => 0]);
+        CaravanLineage::create(['caravan_id' => $calf->id, 'mother_id' => $this->ids[0], 'birth_date' => $this->day(-5), 'is_nursing' => true]);
+        $this->pregnant($this->ids[1]);
+
+        $step = $this->pass(['date' => $this->day(-4), 'answer' => 'NEW_BATCH', 'new_batch_name' => 'Paridas', 'to_replacement' => true])
+            ->assertStatus(201)
+            ->assertJsonPath('data.message', '2 pasaron de Vaquillonas compradas a Paridas, en Cría. 1 cría sigue sin caravana.')
+            ->json('data');
+        $target = Batch::where('name', 'Paridas')->sole();
+        $this->assertSame($target->id, (int) $calf->fresh()->batch_id);
+        $this->assertCount(1, $this->apiAs('GET', "/batches/{$target->id}/untagged-calves")->assertOk()->json('data'));
+
+        $this->apiAs('POST', "/breeding-steps/{$step['step_id']}/void", ['reason' => 'Me equivoqué de lote'])->assertOk();
+        $this->assertSame($this->heifers->id, (int) $calf->fresh()->batch_id);
+        $this->assertTrue((bool) CaravanLineage::where('caravan_id', $calf->id)->value('is_nursing'));
+    }
+
     public function test_the_day_is_neither_future_nor_before_they_entered(): void
     {
         $this->pregnant($this->ids[0]);

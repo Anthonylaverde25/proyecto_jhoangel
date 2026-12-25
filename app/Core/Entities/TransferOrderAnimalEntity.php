@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Core\Entities;
 
 use App\Core\Enums\TransferOrderAnimalStatus;
+use App\Core\ValueObjects\AnimalLabel;
 use DateTimeImmutable;
 use DateTimeInterface;
 
@@ -35,8 +36,16 @@ final class TransferOrderAnimalEntity
         /** C/S label of the target, e.g. "Vaquillona / Reposición". Read-only, for printing. */
         private readonly ?string $targetCategoryLabel = null,
         /** C/S label of the category the animal has now. Read-only, for printing. */
-        private readonly ?string $currentCategoryLabel = null
+        private readonly ?string $currentCategoryLabel = null,
+        /** The mother's tag: how a calf still without its own is named. */
+        private readonly ?string $motherIdentification = null
     ) {
+    }
+
+    /** The tag, or "Cría de 4521 ♂" for a calf that travels with its mother before having one. */
+    public function getLabel(): string
+    {
+        return AnimalLabel::of($this->identification, $this->motherIdentification, $this->sex);
     }
 
     public function getTargetCategoryId(): ?int

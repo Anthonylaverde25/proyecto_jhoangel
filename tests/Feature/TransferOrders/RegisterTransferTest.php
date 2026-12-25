@@ -61,9 +61,61 @@ class RegisterTransferTest extends VeterinaryTestCase
         }
     }
 
-    public function test_a_calf_without_its_tag_cannot_be_moved(): void
+    public function test_a_calf_without_its_tag_is_not_moved_away_from_its_mother(): void
     {
-        [$mother] = $this->animals(['REG-U1']);
+        [$mother, $other] = $this->animals(['REG-U1', 'REG-U2']);
+        $calf = $this->untaggedCalf($mother);
+        $target = $this->existingBatch('Recría Sin Caravana REG');
+
+        // Alone, or with a cow that is not its mother.
+        foreach ([[$calf], [$calf, $other]] as $animals) {
+            $this->register($animals, ['target_batch_id' => $target->id])
+                ->assertStatus(422)
+                ->assertJsonPath('code', 'UNTAGGED_ANIMAL')
+                ->assertJsonPath('message', 'Sin caravana: Cría de REG-U1 ♂. Van junto con su madre, o caravanealas antes de separarlas.');
+        }
+
+        $this->assertSame($this->source->id, (int) $calf->fresh()->batch_id);
+    }
+
+    public function test_calves_without_tag_go_with_their_mother(): void
+    {
+        [$mother] = $this->animals(['REG-U3']);
+        // Twins of the same sex read the same: "Cría de REG-U3 ♂".
+        $twins = [$this->untaggedCalf($mother), $this->untaggedCalf($mother)];
+        $target = $this->existingBatch('Recría Con Madre REG');
+
+        $response = $this->register([$mother, ...$twins], ['target_batch_id' => $target->id])->assertStatus(201);
+
+        $this->assertSame(3, $response->json('order.moved_head_count'));
+        $this->assertSame(['REG-U3', 'Cría de REG-U3 ♂', 'Cría de REG-U3 ♂'], array_column($response->json('order.animals'), 'label'));
+        foreach ($twins as $calf) {
+            $this->assertSame($target->id, (int) $calf->fresh()->batch_id);
+            $this->assertNull($calf->fresh()->identification);
+            $this->assertTrue((bool) CaravanLineage::where('caravan_id', $calf->id)->value('is_nursing'));
+        }
+    }
+
+    public function test_an_issued_order_moves_the_calf_without_tag_when_it_is_executed(): void
+    {
+        [$mother] = $this->animals(['REG-U4']);
+        $calf = $this->untaggedCalf($mother);
+        $target = $this->existingBatch('Recría Emitida REG');
+
+        $orderId = (int) $this->apiAs('POST', '/transfer-orders', [
+            ...$this->header(now()->toDateString(), 'single'),
+            'destinations' => [['key' => 'dest-single', 'label' => '', 'target_batch_id' => $target->id]],
+            'animals' => array_map(fn (Caravan $c) => ['caravan_id' => $c->id, 'destination_key' => 'dest-single'], [$mother, $calf]),
+            'issue' => true,
+        ])->assertStatus(201)->json('id');
+
+        $this->apiAs('POST', "/transfer-orders/{$orderId}/execute")->assertSuccessful();
+        $this->assertSame('EXECUTED', TransferOrder::findOrFail($orderId)->status);
+        $this->assertSame($target->id, (int) $calf->fresh()->batch_id);
+    }
+
+    private function untaggedCalf(Caravan $mother): Caravan
+    {
         $calf = Caravan::create([
             'company_id' => $this->company->id,
             'batch_id' => $this->source->id,
@@ -77,14 +129,8 @@ class RegisterTransferTest extends VeterinaryTestCase
             'birth_date' => now()->subDays(10)->toDateString(),
             'is_nursing' => true,
         ]);
-        $target = $this->existingBatch('Recría Sin Caravana REG');
 
-        $this->register([$calf], ['target_batch_id' => $target->id])
-            ->assertStatus(422)
-            ->assertJsonPath('code', 'UNTAGGED_ANIMAL')
-            ->assertJsonPath('message', 'Sin caravana: Cría de REG-U1 ♂. Caravanealas antes de trasladarlas.');
-
-        $this->assertSame($this->source->id, (int) $calf->fresh()->batch_id);
+        return $calf;
     }
 
     public function test_the_movement_keeps_the_declared_date_and_the_order_its_loading_date(): void

@@ -28,6 +28,7 @@ class EloquentTransferOrderRepository implements ITransferOrderRepository
         'destinations.newBatchType',
         'animals.caravan.categoryRelation',
         'animals.caravan.subcategoryRelation',
+        'animals.caravan.lineage.mother:id,identification',
         'animals.targetCategory',
         'animals.targetSubcategory',
         'history.actionUser',

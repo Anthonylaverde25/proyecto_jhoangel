@@ -126,6 +126,20 @@ class MotherNursingStateTest extends BirthOrderTestCase
         $this->assertFalse((bool) CaravanLineage::where('caravan_id', $calf->id)->value('is_nursing'));
     }
 
+    public function test_a_calf_without_tag_moves_only_with_its_mother(): void
+    {
+        [$mother, $calf] = $this->calving('MN-M9', 'MN-C9');
+        $calf->update(['identification' => null]);
+        $move = fn (array $ids) => $this->apiAs('POST', '/caravans/bulk-transfer', ['caravan_ids' => $ids, 'target_batch_id' => $this->breedingB->id]);
+
+        $this->assertStringContainsString('Sin caravana: Cría de MN-M9', (string) $move([$calf->id])->assertStatus(422)->json('message'));
+        $this->assertSame($this->breedingA->id, (int) $calf->fresh()->batch_id);
+
+        $move([$mother->id, $calf->id])->assertOk();
+        $this->assertSame($this->breedingB->id, (int) $calf->fresh()->batch_id);
+        $this->assertTrue((bool) CaravanLineage::where('caravan_id', $calf->id)->value('is_nursing'));
+    }
+
     public function test_a_registered_transfer_that_parts_them_needs_the_kind_of_weaning(): void
     {
         [, $calf] = $this->calving('MN-M8', 'MN-C8');
