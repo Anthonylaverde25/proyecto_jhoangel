@@ -52,6 +52,18 @@ class StockReadingsTest extends StockTestCase
         $this->assertContains($item, array_column($alerts, 'id'));
     }
 
+    public function test_the_item_file_carries_the_same_balance_as_the_list(): void
+    {
+        [$item] = $this->stockedItem();
+        $this->consume([$this->stockLine($item, '5')])->assertStatus(201);
+
+        $row = collect($this->apiAs('GET', '/items?search=Ivermectina test')->assertOk()->json())->firstWhere('id', $item);
+        $file = $this->apiAs('GET', "/items/{$item}")->assertOk()->json();
+
+        $this->assertSame('-5.0000', $file['stock']['quantity']);
+        $this->assertSame($row['stock'], $file['stock']);
+    }
+
     public function test_the_item_file_shows_movements_last_purchase_and_preloads_vat(): void
     {
         [$item, $bottle] = $this->stockedItem();

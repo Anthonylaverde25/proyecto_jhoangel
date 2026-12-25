@@ -85,9 +85,15 @@ class ItemController extends Controller
         return response()->json($this->detail($item));
     }
 
-    /** The item file with what B2 adds: movements (frozen fields) and last purchase per provider. */
+    /** The item file: its balance as in the list, plus movements (frozen fields) and last purchase per provider. */
     private function detail(ItemEntity $item): ItemDetailResource
     {
-        return (new ItemDetailResource($item))->withUsage(($this->stock->describeItem)((int) $item->getId(), $this->activeCompanyId()));
+        $id = (int) $item->getId();
+        $companyId = $this->activeCompanyId();
+        $context = ($this->stock->summarizeItems)([$id], $companyId);
+
+        return (new ItemDetailResource($item))
+            ->withStock($context['stock'][$id] ?? null, $context['vat'][$id] ?? null)
+            ->withUsage(($this->stock->describeItem)($id, $companyId));
     }
 }
