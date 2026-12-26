@@ -140,6 +140,11 @@ final class CloseServiceOrderDiagnosisUseCase
 
         // 2. Every female with a final verdict as of the closing day.
         $order = $this->loadOrder($dto);
+        // Checked with the verdicts of this closing in: one stated again counts on its new day.
+        $dayProblem = $order->closingDayProblem($closingDate);
+        if ($dayProblem !== null) {
+            throw ServiceOrderDomainException::domainError($dayProblem);
+        }
         $summary = $order->getDiagnosisSummary($closingDate);
         if ($summary->pendingCount() > 0) {
             throw ServiceOrderDomainException::pendingDiagnoses($summary->getPendingFemaleIds());

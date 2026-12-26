@@ -408,6 +408,45 @@ final class ServiceOrderEntity
         return $dates === [] ? null : max($dates);
     }
 
+    /**
+     * The day of the latest tacto that counts in the order, or null before the first one.
+     *
+     * @param int[] $exceptFemaleIds females whose verdict is about to be stated again
+     */
+    public function getLastDiagnosisDate(array $exceptFemaleIds = []): ?string
+    {
+        $dates = [];
+        foreach ($this->femaleExposures as $female) {
+            $diagnosedAt = $female['diagnosed_at'] ?? null;
+            if ($diagnosedAt !== null && !in_array((int) $female['female_caravan_id'], $exceptFemaleIds, true)) {
+                $dates[] = substr((string) $diagnosedAt, 0, 10);
+            }
+        }
+
+        return $dates === [] ? null : max($dates);
+    }
+
+    /**
+     * Why the order cannot be closed on that day, or null: it closes with its verdicts, so never
+     * before the latest one. Bulls that left earlier are recorded with their own withdrawal.
+     *
+     * @param int[] $exceptFemaleIds females whose verdict is about to be stated again
+     */
+    public function closingDayProblem(string $closingDate, array $exceptFemaleIds = []): ?string
+    {
+        $lastTacto = $this->getLastDiagnosisDate($exceptFemaleIds);
+        if ($lastTacto === null || substr($closingDate, 0, 10) >= $lastTacto) {
+            return null;
+        }
+
+        $day = (new DateTimeImmutable($lastTacto))->format('d/m/Y');
+        $problem = "La fecha de cierre no puede ser anterior al último tacto de la orden ({$day}).";
+
+        return $this->status === ServiceOrderStatus::APPROVED && $this->getActiveMaleCaravanIds() !== []
+            ? "{$problem} Si los toros salieron antes, registrá su retiro con esa fecha y después cerrá la orden."
+            : $problem;
+    }
+
     public function getDiagnosisCompletedAt(): ?string
     {
         return $this->diagnosisCompletedAt;
@@ -884,7 +923,8 @@ final class ServiceOrderEntity
 
     /**
      * Closes the order by its diagnosis (-> SUCCESS): every female has a final verdict, and the
-     * pregnancy rate is fixed once, here. An order still in service ends its service the same day.
+     * pregnancy rate is fixed once, here, from the day of its last tacto on. An order still in
+     * service ends its service the same day.
      *
      * @throws ServiceOrderDomainException
      */
@@ -895,6 +935,11 @@ final class ServiceOrderEntity
         }
 
         $closingDate = substr($closingDate, 0, 10);
+        $dayProblem = $this->closingDayProblem($closingDate);
+        if ($dayProblem !== null) {
+            throw ServiceOrderDomainException::domainError($dayProblem);
+        }
+
         $summary = $this->getDiagnosisSummary($closingDate);
         if ($summary->pendingCount() > 0) {
             throw ServiceOrderDomainException::pendingDiagnoses($summary->getPendingFemaleIds());

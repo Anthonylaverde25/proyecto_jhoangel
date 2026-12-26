@@ -75,7 +75,8 @@ final class PreviewServiceOrderClosingUseCase
             'pending' => $named($summary->getPendingFemaleIds()),
             // Empties scanned before an early pregnancy is detectable: re-check them or close anyway.
             'empties_to_confirm' => $named($summary->toArray()['empty_to_confirm_female_ids']),
-            'blocker' => $this->policy->blocker($order, $summary->pendingCount()),
+            'blocker' => $this->policy->blocker($order, $summary->pendingCount())
+                ?? $order->closingDayProblem($closingDate, array_keys($loading)),
             // Pregnant ones that were with other bulls before: when it happened is the user's word.
             'conception_questions' => $this->conceptionOrigins->questions($order, $loading, $closingDate),
             // Pregnant ones in Recría batches: how they become Cría is the user's word.

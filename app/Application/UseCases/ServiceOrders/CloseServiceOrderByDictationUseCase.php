@@ -99,6 +99,11 @@ final class CloseServiceOrderByDictationUseCase
             $unnamed = [];
         }
 
+        $dayProblem = $order->closingDayProblem($dto->closingDate, $named);
+        if ($dayProblem !== null) {
+            $problems[] = ['said' => null, 'message' => $dayProblem];
+        }
+
         $missing = [];
         if ($unnamed !== []) {
             $missing[] = self::MISSING_PENDING;

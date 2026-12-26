@@ -131,6 +131,52 @@ class ServiceOrderDiagnosisClosingTest extends VeterinaryTestCase
         $this->assertSame('BULLS_WITHDRAWN', ServiceOrder::find($orderId)->status);
     }
 
+    public function test_an_order_is_not_closed_before_its_last_tacto(): void
+    {
+        [$orderId, $cows] = $this->withdrawnService(2);
+        $this->diagnose($orderId, $cows[0], true, $this->day(-12));
+        $this->diagnose($orderId, $cows[1], true, $this->day(-5));
+
+        $refused = $this->apiAs('POST', "/service-orders/{$orderId}/close-diagnosis", ['closing_date' => $this->day(-10)])
+            ->assertStatus(422);
+
+        $this->assertStringContainsString('no puede ser anterior al último tacto', (string) $refused->json('message'));
+        $this->assertStringContainsString(now()->subDays(5)->format('d/m/Y'), (string) $refused->json('message'));
+        $this->assertSame('BULLS_WITHDRAWN', ServiceOrder::findOrFail($orderId)->status);
+
+        // The very day of the last tacto is fine.
+        $this->apiAs('POST', "/service-orders/{$orderId}/close-diagnosis", ['closing_date' => $this->day(-5)])
+            ->assertStatus(200)
+            ->assertJsonPath('order.diagnosis_completed_at', $this->day(-5));
+    }
+
+    public function test_closing_in_service_before_the_last_tacto_moves_no_bull(): void
+    {
+        [$orderId, $cows, $bull] = $this->runningService(1);
+        $sale = $this->batch('Toros Venta Test', (int) $this->rodeo->activity_id);
+        $this->diagnose($orderId, $cows[0], true, $this->day(-5));
+
+        $refused = $this->apiAs('POST', "/service-orders/{$orderId}/close-diagnosis", [
+            'closing_date' => $this->day(-10),
+            'bull_action' => 'MOVE_NOW',
+            'bull_destination_batch_id' => $sale->id,
+        ])->assertStatus(422);
+
+        // The bulls may have left before: that is recorded with their withdrawal.
+        $this->assertStringContainsString('registrá su retiro', (string) $refused->json('message'));
+        $this->assertSame('APPROVED', ServiceOrder::findOrFail($orderId)->status);
+        $this->assertSame('ACTIVE', ServiceOrderMale::where('service_order_id', $orderId)->value('status'));
+        $this->assertSame($this->bullPaddock->id, $bull->fresh()->batch_id);
+
+        // And that way works: withdrawn on their day, closed from the tacto on.
+        $this->apiAs('POST', "/service-orders/{$orderId}/close-service", [
+            'withdrawal_date' => $this->day(-10),
+            'default_destination_batch_id' => $sale->id,
+        ])->assertStatus(200);
+        $this->apiAs('POST', "/service-orders/{$orderId}/close-diagnosis", ['closing_date' => $this->day(-5)])->assertStatus(200);
+        $this->assertSame($this->day(-10), ServiceOrder::findOrFail($orderId)->actual_end_date->format('Y-m-d'));
+    }
+
     public function test_closing_after_withdrawal_with_screen_verdicts_fixes_the_rate(): void
     {
         [$orderId, $cows] = $this->withdrawnService(4);

@@ -468,6 +468,21 @@ class AiTactoTest extends McpTestCase
         $this->assertSame(['service_order', $orderId, $this->codeOf($orderId)], [$close[0]->subject_type, (int) $close[0]->subject_id, $close[0]->subject_label]);
     }
 
+    public function test_an_ai_closing_before_the_last_tacto_is_told_from_the_preview_on(): void
+    {
+        [$orderId, $cows] = $this->withdrawnService(1);
+        $this->dictate($orderId, [['caravan_id' => $cows[0]->id, 'is_pregnant' => true]])->assertCreated();
+        $before = $this->day(-3);
+        $told = 'no puede ser anterior al último tacto';
+
+        $preview = $this->callWith($this->mcpToken, 'GET', "/service-orders/{$orderId}/closing-preview?closing_date={$before}")->assertOk();
+        $this->assertStringContainsString($told, (string) $preview->json('data.blocker'));
+
+        $refused = $this->closeByAi($orderId, ['closing_date' => $before])->assertStatus(422);
+        $this->assertStringContainsString($told, (string) $refused->json('data.problems.0.message'));
+        $this->assertSame('BULLS_WITHDRAWN', ServiceOrder::findOrFail($orderId)->status);
+    }
+
     public function test_the_preview_names_what_is_pending_and_what_must_be_decided(): void
     {
         [$orderId, $cows, $bull] = $this->runningService(3);
